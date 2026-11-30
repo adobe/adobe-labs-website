@@ -7,6 +7,13 @@
   --globe-content-inset: calc(max(0px, 100% - var(--globe-copy-max)) / 2 + var(--globe-copy-pad));
 }
 
+/* Full bleed. The runtime sizes its canvas to the viewport, so an inset wrapper squeezes the
+   globe and lands the quote particles off the text. */
+.globe-gallery-wrapper {
+  max-inline-size: unset;
+  padding: 0;
+}
+
 @media (width >= 768px) {
   .globe-gallery {
     --globe-formation-vh: 360vh;
