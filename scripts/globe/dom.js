@@ -1,4 +1,8 @@
 /**
+ * @file Small DOM helpers shared by the globe modules.
+ */
+
+/**
  * Creates an element, sets attributes, and appends children.
  * @param {string} tag Tag name
  * @param {Object<string, string>} [attributes] Attribute map

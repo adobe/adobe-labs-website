@@ -1,3 +1,12 @@
+/**
+ * @file Globe gallery block. Cards fan in on an arc, peel into a grid, fold into
+ * a sphere the reader can spin and open, then the camera flies through it into
+ * the pull quote. Card content comes from a same-origin data page.
+ *
+ * Authored rows, in order: arc copy, data-page link, hint text, accessible
+ * labels (separated by `||`), pull quote.
+ */
+
 import * as THREE from '../../deps/three/dist/index.js';
 import { createTag, resolveContentUrl } from '../../scripts/globe/dom.js';
 import {
@@ -101,10 +110,22 @@ const BREAKPOINTS = {
   },
 };
 
+/**
+ * The SVG URL in a badge link: its href or its text, whichever ends in `.svg`.
+ *
+ * @param {HTMLAnchorElement} a Badge link
+ * @returns {string}
+ */
 function badgeSvgUrl(a) {
   return [a.getAttribute('href'), a.textContent.trim()].find((s) => s?.includes('.svg')) ?? '';
 }
 
+/**
+ * Reads the arc-copy title and body paragraphs from the first row.
+ *
+ * @param {Element} [row] Arc-copy row
+ * @returns {{ title: string, body: HTMLParagraphElement[] }}
+ */
 function parseArcCopy(row) {
   if (!row) return { title: '', body: [] };
   const heading = row.querySelector('h1,h2,h3,h4,h5,h6');
@@ -116,12 +137,26 @@ function parseArcCopy(row) {
   };
 }
 
+/**
+ * Text of a paragraph's `selector` child, only when it makes up the whole paragraph.
+ *
+ * @param {HTMLParagraphElement} p Paragraph
+ * @param {string} selector Child selector, such as `em`
+ * @returns {string}
+ */
 function wholeParaChild(p, selector) {
   const child = p.querySelector(selector);
   const text = child?.textContent.trim();
   return text && text === p.textContent.trim() ? text : '';
 }
 
+/**
+ * Parses one card from a data-page segment: image, name (heading or bold paragraph), role
+ * (italic paragraph), description and badge list.
+ *
+ * @param {Node[]} nodes Segment nodes
+ * @returns {object|null} Card, or null when the segment has no image
+ */
 function parseFragmentCardSegment(nodes) {
   let img = null;
   let role = '';
@@ -189,6 +224,12 @@ function parseFragmentCardSegment(nodes) {
   };
 }
 
+/**
+ * Splits a data-page section into cards at each `<hr>`, recursing into nested divs.
+ *
+ * @param {Element} row Section or row
+ * @returns {object[]}
+ */
 function parseFragmentCards(row) {
   const hasDirectContent = [...row.children].some((n) => CARD_CONTENT_TAGS.test(n.nodeName));
 
@@ -264,6 +305,14 @@ export async function fetchFragmentCards(href) {
   });
 }
 
+/**
+ * Requests an EDS media image at a given size in WebP. Other URLs pass through.
+ *
+ * @param {string} src Image URL
+ * @param {number} px Size in pixels
+ * @param {string} [axis] `width` or `height`
+ * @returns {string}
+ */
 export function optimizeImgUrl(src, px, axis = 'width') {
   if (!src) return src;
   try {
@@ -275,7 +324,13 @@ export function optimizeImgUrl(src, px, axis = 'width') {
   }
 }
 
-// Positional rows. Row 1 is a link to the authored data page. The hash is stripped before fetching.
+/**
+ * Reads the block's positional rows. Row 2 links to the authored data page; its hash is
+ * stripped before fetching.
+ *
+ * @param {Element} el Block element
+ * @returns {object} Arc copy, data-page href, and the shared rows from `parseCommonRows`
+ */
 export function parseAuthoredContent(el) {
   const [arcCopyRow, cardsRow, hintTextRow, a11yRow, pullQuoteRow] = [...el.children];
   const fragmentLink = cardsRow?.querySelector('a[href]');
@@ -286,6 +341,12 @@ export function parseAuthoredContent(el) {
   };
 }
 
+/**
+ * Modal info panel markup for one globe instance.
+ *
+ * @param {number} gid Instance id, for unique ids
+ * @returns {string}
+ */
 const modalInfoHtml = (gid) => `
     <div class="globe-modal-info" data-lenis-prevent>
       <h2 class="globe-modal-name" id="globe-modal-name-${gid}" tabindex="-1" autofocus aria-describedby="globe-modal-role-${gid} globe-modal-position-${gid}"></h2>
@@ -296,6 +357,13 @@ const modalInfoHtml = (gid) => `
     </div>
 `;
 
+/**
+ * Renders the globe skeleton and fills the arc copy.
+ *
+ * @param {Element} el Block element
+ * @param {object} content Parsed authored content
+ * @returns {number} Instance id
+ */
 export function buildGlobeDom(el, {
   labels, arcCopy, pullQuote, touchHint,
 }) {
@@ -311,6 +379,13 @@ export function buildGlobeDom(el, {
   return gid;
 }
 
+/**
+ * Fills the modal info panel for a card.
+ *
+ * @param {Element} targetEl Modal dialog
+ * @param {object} meta Card content
+ * @returns {{ descEl: Element, speech: Array }} Description element, and what to announce
+ */
 export function renderModalContent(targetEl, meta) {
   targetEl.querySelector('.globe-modal-role-label').textContent = meta.role;
   targetEl.querySelector('.globe-modal-name').textContent = meta.name;
@@ -338,6 +413,12 @@ export function renderModalContent(targetEl, meta) {
   return { descEl, speech: [[meta.name], [meta.role]] };
 }
 
+/**
+ * Scroll progress at which a card starts folding onto the sphere.
+ *
+ * @param {number} gpDelay The card's peel delay
+ * @returns {number}
+ */
 export function cardFoldStartProgress(gpDelay) {
   const foldStartFormT = gpDelay + FOLD_START_LOCAL_T * GRID_PEEL_WINDOW;
   const foldStartArcT = PROGRESS_GRID_ARC_START + Math.min(1, foldStartFormT) * GRID_ARC_RANGE;
@@ -348,6 +429,12 @@ const FOLD_FIRST_PROGRESS = cardFoldStartProgress(0);
 export const SPHERE_FORMED_PROGRESS = cardFoldStartProgress(GRID_PEEL_STAGGER) + PROGRESS_FOLD_DUR;
 const FOLD_WINDOW = SPHERE_FORMED_PROGRESS - FOLD_FIRST_PROGRESS;
 
+/**
+ * Scroll progress at a sphere-formation progress.
+ *
+ * @param {number} t Formation progress, 0–1
+ * @returns {number}
+ */
 const progressAtFormT = (t) => FOLD_FIRST_PROGRESS + t * FOLD_WINDOW;
 
 const BROWSE_VIEW_SCROLL_FRAC = progressAtFormT(BROWSE_VIEW_T) / SPHERE_FORMED_PROGRESS;
@@ -355,6 +442,11 @@ const BROWSE_VIEW_SCROLL_FRAC = progressAtFormT(BROWSE_VIEW_T) / SPHERE_FORMED_P
 const ARC_COPY_OUT_START = progressAtFormT(ARC_COPY_OUT_FORM_START);
 const ARC_COPY_OUT_END = progressAtFormT(ARC_COPY_OUT_FORM_END);
 
+/**
+ * Creates the gallery's frame: the base frame plus arc, grid and fold progress.
+ *
+ * @returns {object}
+ */
 export function createFrame() {
   return {
     ...createBaseFrame(),
@@ -366,10 +458,23 @@ export function createFrame() {
   };
 }
 
+/**
+ * Creates the gallery's frame input.
+ *
+ * @returns {object}
+ */
 export function createFrameInput() {
   return { ...createBaseFrameInput(), entryLeadVh: 0 };
 }
 
+/**
+ * Derives this frame's clocks from scroll: entry, arc pan, grid peel, sphere formation, hint
+ * entry and camera travel.
+ *
+ * @param {object} frame Frame from `createFrame`
+ * @param {object} input Input from `createFrameInput`
+ * @returns {object} The frame
+ */
 export function deriveFrame(frame, input) {
   const {
     blockDocTop, formPx, viewportH, entryLeadVh,
@@ -407,9 +512,21 @@ export function deriveFrame(frame, input) {
   return frame;
 }
 
+/**
+ * Quintic ease-in-out.
+ *
+ * @param {number} t Progress, 0–1
+ * @returns {number}
+ */
 export function easeInOutQuint(t) { return t < 0.5 ? 16 * t ** 5 : 1 - (-2 * t + 2) ** 5 / 2; }
 
-// Quadratic ramp over the first `k`, then linear (C1 at the seam).
+/**
+ * Quadratic ramp over the first `k`, then linear (continuous in slope at the seam).
+ *
+ * @param {number} t Progress
+ * @param {number} k Ramp length
+ * @returns {number}
+ */
 export function arcRotationEase(t, k) {
   const a = 1 / (k * (2 - k));
   const v0 = a * k * k;
@@ -417,6 +534,16 @@ export function arcRotationEase(t, k) {
   return t <= k ? a * t * t : v0 + s * (t - k);
 }
 
+/**
+ * Geometry of the entry arc for this frame.
+ *
+ * @param {number} arcPanT Arc pan progress
+ * @param {number} W Viewport width
+ * @param {number} H Viewport height
+ * @param {number} arcSpan Arc span in radians
+ * @param {number} rampT Rotation ramp length
+ * @returns {object} Radius, centre, mid-angle, rotation offset and span
+ */
 export function buildArcCtx(arcPanT, W, H, arcSpan, rampT) {
   const arcRot0 = arcRotationEase(arcPanT, rampT);
   const R = Math.max(W, H) * 1.5; // smaller radius = more visible arc curvature
@@ -431,6 +558,14 @@ export function buildArcCtx(arcPanT, W, H, arcSpan, rampT) {
   };
 }
 
+/**
+ * Position and rotation of a point along the arc.
+ *
+ * @param {number} t Position along the arc, 0–1
+ * @param {object} arcCtx Arc geometry from `buildArcCtx`
+ * @param {object} [out] Reused result object
+ * @returns {{ px: number, py: number, rx: number, ry: number, cssRot: number }}
+ */
 export function getFanData(t, arcCtx, out = {}) {
   const angle = arcCtx.thetaM + arcCtx.effectiveSpan * (0.5 - t) + arcCtx.rotOffset;
   const rx = Math.cos(angle);
@@ -443,13 +578,34 @@ export function getFanData(t, arcCtx, out = {}) {
   return out;
 }
 
-// CSS screen coords → world coords (origin at screen centre, Y flipped).
+/**
+ * Converts CSS screen coordinates to world coordinates (origin at screen centre, y flipped).
+ *
+ * @param {number} px Screen x
+ * @param {number} py Screen y
+ * @param {number} W Viewport width
+ * @param {number} H Viewport height
+ * @param {object} [out] Reused result object
+ * @returns {{ x: number, y: number }}
+ */
 export function cssToWorld(px, py, W, H, out = {}) {
   out.x = px - W / 2;
   out.y = -(py - H / 2);
   return out;
 }
 
+/**
+ * Rotates a screen point about the arc centre, then converts it to world coordinates.
+ *
+ * @param {number} px Screen x
+ * @param {number} py Screen y
+ * @param {number} angle Rotation in radians
+ * @param {object} arcCtx Arc geometry
+ * @param {number} W Viewport width
+ * @param {number} H Viewport height
+ * @param {object} [out] Reused result object
+ * @returns {{ x: number, y: number }}
+ */
 export function rotateArcPoint(px, py, angle, arcCtx, W, H, out = {}) {
   const dx = px - arcCtx.fanCX;
   const dy = py - arcCtx.fanCY;
@@ -460,11 +616,23 @@ export function rotateArcPoint(px, py, angle, arcCtx, W, H, out = {}) {
   return cssToWorld(rpx, rpy, W, H, out);
 }
 
-// Frustum height = H at z=0, so 1 world unit = 1 CSS pixel.
+/**
+ * Camera distance at which the frustum height equals `H`, so 1 world unit is 1 CSS pixel.
+ *
+ * @param {number} H Viewport height
+ * @returns {number}
+ */
 export function arcCamZ(H) {
   return H / (2 * TAN_HALF_FOV);
 }
 
+/**
+ * Creates the gallery's runtime hooks: the arc and grid phases before the sphere, the
+ * orthographic arc camera, and the arc copy.
+ *
+ * @param {object} ctx Shared globe context
+ * @returns {object}
+ */
 function createHooks(ctx) {
   let cameraOrtho;
   let arcCtx = null;
@@ -480,6 +648,10 @@ function createHooks(ctx) {
     gpE: 0, fdE: 0, baseCA: 0, entry: {},
   };
 
+  /**
+   * Lays the cards out as a grid, column-major from the lower right. Writes through to each
+   * card's `gridPos`, because it reruns on every resize.
+   */
   function computeGridLayout() {
     const { GRID_WINDOW_COLS, GRID_ROWS, CARD_W_SPHERE } = ctx.bp;
     const gridCardW = ctx.bp.name === 'sm'
@@ -504,7 +676,12 @@ function createHooks(ctx) {
     });
   }
 
-  // Cards not yet on the sphere subtract sphGroupZ. Must run at sphereFormT===0 too.
+  /**
+   * Moves the sphere group so cards not yet on the sphere sit at the fold distance. Must run at
+   * `sphereFormT` 0 too.
+   *
+   * @param {object} frame Frame
+   */
   function updateSphereGroupDepth(frame) {
     const { sphereFormT, scrollT } = frame;
     const { FOLD_SPHERE_DIST, CAM_Z_SPHERE } = ctx.bp;
@@ -515,12 +692,23 @@ function createHooks(ctx) {
     ctx.sphereGroup.position.z = frame.sphGroupZ;
   }
 
+  /**
+   * Sets an arc-copy style, only when it changes.
+   *
+   * @param {string} prop Style property
+   * @param {string} value Value
+   */
   function setArcCopyStyle(prop, value) {
     if (arcCopy.applied[prop] === value) return;
     arcCopy.applied[prop] = value;
     arcCopy.el.style[prop] = value;
   }
 
+  /**
+   * Fades and slides the arc copy in on entry and out as the sphere forms.
+   *
+   * @param {object} frame Frame
+   */
   function updateArcCopy(frame) {
     if (ctx.reducedMotion) return;
     const arcCopyInE = easeOutCubic(Math.min(1, frame.arcCopyEntryT / ARC_COPY_IN_ENTRY_T));
@@ -535,6 +723,15 @@ function createHooks(ctx) {
     setArcCopyStyle('transform', `translateY(${arcCopySlide.toFixed(1)}px)`);
   }
 
+  /**
+   * Places a card part-way from its grid or arc stage onto its sphere slot.
+   *
+   * @param {object} card Card
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {number} fdE Eased fold progress
+   * @param {object} stage Stage transform from `computeCardStage`
+   * @param {object} frame Frame
+   */
   function placeFoldingCard(card, mesh, fdE, stage, frame) {
     const { sphereRotActive } = frame;
     // Sphere endpoint is fully rotated; the lerp itself unwinds it.
@@ -557,6 +754,13 @@ function createHooks(ctx) {
     ctx.field.applyCardFacing(mesh, fdE);
   }
 
+  /**
+   * Places a card at its settled grid position.
+   *
+   * @param {object} card Card
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {object} frame Frame
+   */
   function placeGridCard(card, mesh, frame) {
     mesh.position.set(card.gridPos.x, card.gridPos.y, -frame.sphGroupZ);
     mesh.scale.setScalar(card.gridScale);
@@ -564,8 +768,13 @@ function createHooks(ctx) {
     mesh.quaternion.copy(card.gridQuat);
   }
 
-  // Transform on the arc→grid continuum at peel ease gpE (0 = arc, 1 = grid). Serves the
-  // arc/peel render AND the origin of the fold lerp.
+  /**
+   * Computes a card's place along the arc and its entry rotation.
+   *
+   * @param {number} i Card index
+   * @param {object} frame Frame
+   * @param {object} out Entry to fill: `fanT` and `rot`
+   */
   function computeCardEntry(i, frame, out) {
     const last = Math.max(1, ctx.count - 1);
     const rawT = i / last;
@@ -578,6 +787,16 @@ function createHooks(ctx) {
     out.rot = (1 - easeInOutQuint(rotT)) * ENTRY_ROT_MAX;
   }
 
+  /**
+   * Transform on the arc-to-grid continuum at peel ease `gpE` (0 is arc, 1 is grid). Serves the
+   * arc and peel render, and is the origin of the fold.
+   *
+   * @param {object} card Card
+   * @param {number} gpE Eased peel progress
+   * @param {object} frame Frame
+   * @param {object} entry Entry from `computeCardEntry`
+   * @returns {object} Position, scale and z rotation
+   */
   function computeCardStage(card, gpE, frame, entry) {
     const { sphGroupZ } = frame;
     const arcScale = ctx.bp.CARD_W_ARC / ctx.bp.CARD_W_SPHERE;
@@ -605,6 +824,13 @@ function createHooks(ctx) {
     return stageScratch;
   }
 
+  /**
+   * Places a card on the arc. This is the first phase a card renders in, so it fits here.
+   *
+   * @param {object} card Card
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {object} stage Stage transform
+   */
   function placeArcCard(card, mesh, stage) {
     ctx.field.applyCardFit(mesh, card, CARD_ASPECT); // first phase a card renders in: must fit here
     mesh.position.set(stage.x, stage.y, stage.z);
@@ -612,6 +838,14 @@ function createHooks(ctx) {
     mesh.rotation.set(0, 0, stage.rotZ);
   }
 
+  /**
+   * Draws cards in index order early on, then by depth once the sphere is half formed.
+   *
+   * @param {object} card Card
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {number} i Card index
+   * @param {object} frame Frame
+   */
   function applyCardOrder(card, mesh, i, frame) {
     if (frame.sphereFormT <= CARD_ORDER_HANDOVER_T) mesh.renderOrder = CARD_ORDER_BASE + i;
     else ctx.field.applyDepthOrder(card, mesh, frame);
@@ -720,6 +954,11 @@ function createHooks(ctx) {
   };
 }
 
+/**
+ * Runtime spec for the gallery variant.
+ *
+ * @type {object}
+ */
 const SPEC = {
   name: NAME,
   breakpoints: BREAKPOINTS,

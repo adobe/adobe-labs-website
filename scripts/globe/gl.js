@@ -1,3 +1,8 @@
+/**
+ * @file WebGL building blocks for the globe: GLSL chunks, card, modal and hint
+ * materials, the renderer, and texture loading.
+ */
+
 import * as THREE from '../../deps/three/dist/index.js';
 import { CARD_RADIUS, logGlobe } from './core.js';
 
@@ -7,7 +12,12 @@ const TEXT_MAX_SIDE = 2048;
 const HINT_FILL = 0.9;
 const HINT_FALLBACK = 'adobe-clean-display, sans-serif';
 
-// Signed-distance rounded rect (the corner mask). `b` is the FULL half-extent, radius included.
+/**
+ * GLSL signed-distance rounded rect (the corner mask). `b` is the full half-extent,
+ * radius included.
+ *
+ * @type {string[]}
+ */
 export const RR_SDF = [
   'float rrSDF(vec2 p, vec2 b, float r) {',
   '  vec2 q = abs(p) - b + r;',
@@ -15,7 +25,11 @@ export const RR_SDF = [
   '}',
 ];
 
-// Inputs scaled first to dodge precision loss at large coords.
+/**
+ * GLSL 2D → 1D hash. Inputs are scaled first to dodge precision loss at large coordinates.
+ *
+ * @type {string[]}
+ */
 export const HASH21 = [
   'float hash21(vec2 p) {',
   '  p = fract(p * vec2(0.1031, 0.1030));',
@@ -24,6 +38,11 @@ export const HASH21 = [
   '}',
 ];
 
+/**
+ * GLSL barrel (fisheye) warp of a UV around a centre.
+ *
+ * @type {string[]}
+ */
 const BARREL_WARP = [
   'vec2 barrelWarp(vec2 uv, vec2 center, float k) {',
   '  vec2 d = uv - center;',
@@ -31,6 +50,11 @@ const BARREL_WARP = [
   '}',
 ];
 
+/**
+ * GLSL linear → sRGB conversion (gamma 2.2).
+ *
+ * @type {string[]}
+ */
 export const TO_SRGB = ['vec3 toSrgb(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }'];
 
 const PLANE_VERT = [
@@ -41,8 +65,12 @@ const PLANE_VERT = [
   '}',
 ].join('\n');
 
-// Rounded rect computed in the fragment shader, so it stays sharp at any zoom.
-// uAspect = card world-space width/height; uRadius = fraction of height.
+/**
+ * Modal card fragment shader. The rounded rect is computed here so it stays sharp at any
+ * zoom. `uAspect` is the card's world-space width ÷ height; `uRadius` is a fraction of height.
+ *
+ * @type {string}
+ */
 const MODAL_FRAG = [
   'uniform sampler2D map;',
   'uniform float uAspect;',
@@ -78,10 +106,20 @@ const MODAL_FRAG = [
   '}',
 ].join('\n');
 
+/**
+ * Formats a number as a GLSL float literal (a bare `2` is an int in GLSL).
+ *
+ * @param {number} n Value
+ * @returns {string}
+ */
 export const glf = (n) => n.toFixed(3); // GLSL float literal (a bare `2` is an int there)
 
-// uRepeat/uOffset apply the cover-crop by hand — ShaderMaterial does not auto-apply
-// texture.repeat/offset.
+/**
+ * Globe card fragment shader. `uRepeat` and `uOffset` apply the cover-crop by hand, because
+ * ShaderMaterial does not apply `texture.repeat` or `texture.offset`.
+ *
+ * @type {string}
+ */
 const CARD_FRAG = [
   'uniform sampler2D uMap;',
   'uniform float uOpacity;',
@@ -206,7 +244,15 @@ const TEXT_FRAG = [
   '}',
 ].join('\n');
 
-// Property proxies let the tick loop drive this via MeshBasicMaterial's opacity/map API.
+/**
+ * Creates a globe card material. Property proxies let the tick loop drive it through
+ * MeshBasicMaterial's `opacity` and `map` API.
+ *
+ * @param {object} opts
+ * @param {THREE.Texture} opts.texture Card photo
+ * @param {number} opts.aspect Card width ÷ height
+ * @returns {THREE.ShaderMaterial}
+ */
 export function createCardMaterial({ texture, aspect }) {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
@@ -240,8 +286,14 @@ export function createCardMaterial({ texture, aspect }) {
   });
 }
 
-// `aspect` is the card's world-space width/height; uRadius is a fraction of card height and is
-// owned by modal.js.
+/**
+ * Creates the modal card material. The modal owns `uRadius`.
+ *
+ * @param {object} opts
+ * @param {THREE.Texture} opts.texture Card photo
+ * @param {number} opts.aspect Card world-space width ÷ height
+ * @returns {THREE.ShaderMaterial}
+ */
 export function createModalMaterial({ texture, aspect }) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -265,6 +317,15 @@ export function createModalMaterial({ texture, aspect }) {
   });
 }
 
+/**
+ * Creates the hint text material, which dissolves and warps as the camera zooms.
+ *
+ * @param {object} opts
+ * @param {THREE.Texture} opts.texture Hint text texture
+ * @param {number} opts.aspect Plane width ÷ height
+ * @param {{ x: number, y: number }} opts.resolution Drawing-buffer size in pixels
+ * @returns {THREE.ShaderMaterial}
+ */
 export function createTextMaterial({ texture, aspect, resolution }) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -285,19 +346,51 @@ export function createTextMaterial({ texture, aspect, resolution }) {
   });
 }
 
+/**
+ * Scales dimensions down by `s`; never scales up.
+ *
+ * @param {number} w Width
+ * @param {number} h Height
+ * @param {number} s Scale
+ * @returns {{ w: number, h: number }}
+ */
 function scaleDims(w, h, s) {
   if (s >= 1) return { w, h };
   return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
 }
 
+/**
+ * Fits dimensions inside a square texture limit.
+ *
+ * @param {number} w Width
+ * @param {number} h Height
+ * @param {number} maxTex Longest side allowed
+ * @returns {{ w: number, h: number }}
+ */
 const fitDims = (w, h, maxTex) => scaleDims(w, h, maxTex / Math.max(w, h));
 
+/**
+ * Fits card dimensions to a height limit, letting wide images run to `WIDE_TEX_RATIO` × that.
+ *
+ * @param {number} w Width
+ * @param {number} h Height
+ * @param {number} maxH Height limit
+ * @returns {{ w: number, h: number }}
+ */
 const fitCardDims = (w, h, maxH) => scaleDims(
   w,
   h,
   Math.min(maxH / Math.max(1, h), (maxH * WIDE_TEX_RATIO) / Math.max(1, w)),
 );
 
+/**
+ * Creates a three.js renderer on a WebGL2 context, falling back to WebGL1.
+ *
+ * @param {HTMLCanvasElement} canvas Target canvas
+ * @param {boolean} antialias Whether to antialias
+ * @returns {THREE.WebGLRenderer}
+ * @throws {Error} When no context can be created, or it is already lost
+ */
 export function createRenderer(canvas, antialias) {
   const attrs = { antialias, stencil: true };
   const gl = canvas.getContext('webgl2', attrs) || canvas.getContext('webgl', attrs);
@@ -306,16 +399,37 @@ export function createRenderer(canvas, antialias) {
   return new THREE.WebGLRenderer({ canvas, context: gl, antialias });
 }
 
+/**
+ * Creates a canvas of a given size.
+ *
+ * @param {number} w Width in pixels
+ * @param {number} h Height in pixels
+ * @returns {HTMLCanvasElement}
+ */
 export function createCanvas(w, h) {
   return Object.assign(document.createElement('canvas'), { width: w, height: h });
 }
 
+/**
+ * Wraps a canvas in an sRGB texture.
+ *
+ * @param {HTMLCanvasElement} canvas Source canvas
+ * @returns {THREE.CanvasTexture}
+ */
 function srgbTexture(canvas) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
+/**
+ * Creates a solid-colour texture, used as a fallback.
+ *
+ * @param {number} w Width in pixels
+ * @param {number} h Height in pixels
+ * @param {string} color CSS colour
+ * @returns {THREE.CanvasTexture}
+ */
 function makeSolidTexture(w, h, color) {
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d');
@@ -324,6 +438,15 @@ function makeSolidTexture(w, h, color) {
   return srgbTexture(canvas);
 }
 
+/**
+ * Rasterises an image to a resized texture, falling back to a solid grey on failure.
+ *
+ * @param {HTMLImageElement} img Loaded image
+ * @param {number} cap Size limit passed to `fit`
+ * @param {string} name Block name, for log messages
+ * @param {Function} [fit] Sizing function, `fitDims` by default
+ * @returns {Promise<THREE.Texture>}
+ */
 async function imageToTexture(img, cap, name, fit = fitDims) {
   const { w, h } = fit(img.naturalWidth || 512, img.naturalHeight || 512, cap);
   try {
@@ -342,12 +465,31 @@ async function imageToTexture(img, cap, name, fit = fitDims) {
   }
 }
 
-// Lets a card mesh be built before its photo loads. Its pixels are never shown — the contour
-// hides them until uReveal > 0.
+/**
+ * Creates a 1px texture so a card mesh can be built before its photo loads. Its pixels are
+ * never shown: the contour hides them until `uReveal` > 0.
+ *
+ * @returns {THREE.CanvasTexture}
+ */
 export const createPlaceholderTexture = () => makeSolidTexture(1, 1, '#555');
 
+/**
+ * A texture's width ÷ height.
+ *
+ * @param {THREE.Texture} tex Texture
+ * @returns {number}
+ */
 const texAspect = (tex) => (tex.image?.width || 1) / (tex.image?.height || 1);
 
+/**
+ * Starts loading an image.
+ *
+ * @param {string} src Image URL
+ * @param {string} [crossOrigin] CORS mode
+ * @param {(img: HTMLImageElement) => void} onLoad Called on load
+ * @param {() => void} onError Called on error
+ * @returns {HTMLImageElement}
+ */
 function loadImage(src, crossOrigin, onLoad, onError) {
   const img = new Image();
   if (crossOrigin) img.crossOrigin = crossOrigin;
@@ -357,11 +499,29 @@ function loadImage(src, crossOrigin, onLoad, onError) {
   return img;
 }
 
+/**
+ * Loads every card photo as a texture, substituting a fallback for any that fail.
+ *
+ * @param {object} opts
+ * @param {number} opts.count Card count
+ * @param {(i: number) => string} opts.getSrc Image URL per card
+ * @param {number} opts.maxTexH Texture height limit
+ * @param {(i: number) => string} opts.getCrossOrigin CORS mode per card
+ * @param {string} opts.name Block name, for log messages
+ * @param {(i: number, tex: THREE.Texture, aspect: number) => void} onEach Called per card
+ * @param {() => void} onDone Called once every card has a texture
+ */
 export function loadCardTextures({
   count, getSrc, maxTexH, getCrossOrigin, name,
 }, onEach, onDone) {
   let loaded = 0;
 
+  /**
+   * Hands one card's texture over and fires `onDone` after the last.
+   *
+   * @param {number} i Card index
+   * @param {THREE.Texture} tex Texture
+   */
   function done(i, tex) {
     onEach(i, tex, texAspect(tex));
     loaded += 1;
@@ -379,7 +539,19 @@ export function loadCardTextures({
   }
 }
 
-// Returns the Image so a pending load can be cancelled; caller owns disposal.
+/**
+ * Loads a full-resolution texture for the modal. Returns the Image so a pending load can be
+ * cancelled; the caller owns disposal.
+ *
+ * @param {object} opts
+ * @param {string} opts.src Image URL
+ * @param {number} opts.maxTex Longest side allowed
+ * @param {string} [opts.crossOrigin] CORS mode
+ * @param {string} opts.name Block name, for log messages
+ * @param {(tex: THREE.Texture) => void} onReady Called with the texture
+ * @param {() => void} [onError] Called on failure
+ * @returns {HTMLImageElement}
+ */
 export function loadModalTexture({
   src, maxTex, crossOrigin, name,
 }, onReady, onError) {
@@ -391,16 +563,33 @@ export function loadModalTexture({
   });
 }
 
+/**
+ * The heading font stack for the hint, from `--heading-font-family`.
+ *
+ * @returns {string}
+ */
 function hintFamilies() {
   return getComputedStyle(document.documentElement)
     .getPropertyValue('--heading-font-family') || HINT_FALLBACK;
 }
 
+/**
+ * Loads the hint font for the given text.
+ *
+ * @param {string} text Hint text
+ * @returns {Promise<FontFace[]>}
+ */
 export function loadHintFont(text) {
   return document.fonts.load(`900 100px ${hintFamilies()}`, text);
 }
 
-// canvas silently keeps its 10px default when the shorthand does not parse.
+/**
+ * Returns a font stack the canvas accepts. The canvas silently keeps its 10px default when
+ * the shorthand does not parse.
+ *
+ * @param {CanvasRenderingContext2D} ctx Canvas context
+ * @returns {string|null} Authored stack, fallback stack, or null if neither parses
+ */
 function usableFamilies(ctx) {
   const authored = hintFamilies();
   ctx.font = `900 100px ${authored}`;
@@ -409,7 +598,14 @@ function usableFamilies(ctx) {
   return ctx.font.includes('100px') ? HINT_FALLBACK : null;
 }
 
-// `aspect` is the camera aspect, so texture pixels stay square. Null when no font parses.
+/**
+ * Draws the hint text ("Click & Drag") to a texture sized to the camera aspect, so texture
+ * pixels stay square.
+ *
+ * @param {number} aspect Camera aspect
+ * @param {string} hintText Text to draw
+ * @returns {THREE.CanvasTexture|null} Null when no font parses
+ */
 export function createClickDragTexture(aspect, hintText) {
   const canvasW = aspect >= 1 ? TEXT_MAX_SIDE : Math.max(1, Math.round(TEXT_MAX_SIDE * aspect));
   const canvasH = aspect >= 1 ? Math.max(1, Math.round(TEXT_MAX_SIDE / aspect)) : TEXT_MAX_SIDE;
@@ -422,6 +618,11 @@ export function createClickDragTexture(aspect, hintText) {
   const families = usableFamilies(ctx);
   if (!families) return null;
 
+  /**
+   * Sets the canvas font and the matching tight letter spacing.
+   *
+   * @param {number} px Font size in pixels
+   */
   const setFont = (px) => {
     ctx.font = `900 ${px}px ${families}`;
     if ('letterSpacing' in ctx) ctx.letterSpacing = `-${Math.round(px * 0.04)}px`;

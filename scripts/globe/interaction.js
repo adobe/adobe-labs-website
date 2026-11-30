@@ -1,3 +1,9 @@
+/**
+ * @file Pointer and keyboard interaction for the globe: drag-to-rotate with
+ * inertia, card picking, the on-canvas controls, the custom cursor, and the
+ * keyboard-browsable card list for assistive tech.
+ */
+
 import * as THREE from '../../deps/three/dist/index.js';
 import { createTag } from './dom.js';
 import {
@@ -16,6 +22,16 @@ const RETIRE_FADE_MS = 420;
 const CURSOR_GAP_PX = 32;
 const CURSOR_HALF_H_PX = 11;
 
+/**
+ * Creates the drag, hover and tap handling for the globe canvas.
+ *
+ * @param {object} ctx Shared globe context (drag state, cards, camera, renderer, disposer)
+ * @param {object} hooks
+ * @param {(i: number, x: number, y: number) => void} hooks.openModal Opens card `i` from a point
+ * @param {() => boolean} hooks.isGlobeLive Whether the globe accepts input right now
+ * @param {() => void} hooks.onDrag Called once a gesture becomes a drag
+ * @returns {{ setup: (canvas: HTMLCanvasElement) => void, applyCursor: () => void }}
+ */
 export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag }) {
   const { drag } = ctx;
   const raycaster = new THREE.Raycaster();
@@ -39,7 +55,10 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
   let hoveringCard = false;
   let appliedCursor = null;
 
-  // Sole writer of the canvas cursor. Also called per-frame: the gate flips on scroll alone.
+  /**
+   * Sets the canvas cursor; the only writer of it. Also called every frame, because the live
+   * gate can flip on scroll alone.
+   */
   function applyCursor() {
     if (!canvasEl) return;
     let want = '';
@@ -52,44 +71,83 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
     canvasEl.style.cursor = want;
   }
 
+  /**
+   * Largest distance the pointer has moved from its down position on either axis.
+   *
+   * @param {PointerEvent} e Pointer event
+   * @returns {number} CSS pixels
+   */
   const travelled = (e) => Math.max(
     Math.abs(e.clientX - pointerDownX),
     Math.abs(e.clientY - pointerDownY),
   );
 
+  /**
+   * Latches a touch drag to the x or y axis once it has moved far enough.
+   * Touch gets yaw only; a vertical drag is page scroll.
+   *
+   * @param {PointerEvent} e Pointer event
+   */
   function resolveAxisLock(e) {
     if (!isTouchDrag || axisLock || travelled(e) < AXIS_LOCK_THRESHOLD) return;
     axisLock = Math.abs(e.clientX - pointerDownX) > Math.abs(e.clientY - pointerDownY) ? 'x' : 'y';
   }
 
+  /**
+   * Whether an event belongs to the gesture in flight.
+   *
+   * @param {PointerEvent} e Pointer event
+   * @returns {boolean}
+   */
   const ownsDrag = (e) => activePointerId === e.pointerId;
 
+  /**
+   * Drops pending travel and the banked velocity sample.
+   */
   function resetTravel() {
     dropTravel(drag);
     sampX = 0;
     sampY = 0;
   }
 
+  /**
+   * Marks the gesture finished without touching velocity.
+   */
   function releaseGesture() {
     drag.isDragging = false;
     activePointerId = -1;
     axisLock = null;
   }
 
-  // NOT called on pointerup — release keeps velX/velY as inertia.
+  /**
+   * Ends the gesture and clears all travel. Not called on pointerup, where release keeps
+   * `velX`/`velY` as inertia.
+   */
   function resetDrag() {
     releaseGesture();
     resetTravel();
     applyCursor();
   }
 
-  // Abort outright: no inertia, no tap.
+  /**
+   * Aborts the gesture outright: no inertia, no tap.
+   */
   function cancelDrag() {
     if (drag.isDragging) resetDrag();
   }
 
-  // Fold banked travel into the velocity EMA, sampled by elapsed time, not per event.
+  /**
+   * Clamps a velocity to ±`MAX_VEL`.
+   *
+   * @param {number} v Velocity
+   * @returns {number}
+   */
   const clampVel = (v) => clamp(v, -MAX_VEL, MAX_VEL);
+  /**
+   * Folds banked travel into the velocity EMA, sampled by elapsed time rather than per event.
+   *
+   * @param {number} t Current timestamp
+   */
   function flushVel(t) {
     const dtMs = t - lastMoveT;
     if (dtMs <= 0) return;
@@ -101,8 +159,12 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
     lastMoveT = t;
   }
 
-  // Keeps velX/velY as inertia, decayed across the idle gap since the last move. False when
-  // there was no gesture to end.
+  /**
+   * Ends the gesture, keeping `velX`/`velY` as inertia decayed across the idle gap since the
+   * last move.
+   *
+   * @returns {boolean} False when there was no gesture to end
+   */
   function endGesture() {
     if (!drag.isDragging) return false;
     releaseGesture();
@@ -111,6 +173,12 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
     return true;
   }
 
+  /**
+   * Raycasts from a pointer position against visible, opaque-enough cards.
+   *
+   * @param {PointerEvent} e Pointer event
+   * @returns {THREE.Intersection[]} Hits, nearest first
+   */
   function pickCards(e) {
     const { renderer, camera } = ctx;
     const rect = renderer.domElement.getBoundingClientRect();
@@ -126,11 +194,19 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
     return raycaster.intersectObjects(pickable, false);
   }
 
+  /**
+   * Clears hover on every card.
+   */
   function clearHover() {
     hoveringCard = false;
     ctx.cards.forEach((card) => { card.hoverTarget = 0; });
   }
 
+  /**
+   * Starts a gesture on primary-button press while the globe is live.
+   *
+   * @param {PointerEvent} e Pointer event
+   */
   function onPointerDown(e) {
     if (e.button !== 0 || !e.isPrimary || !isGlobeLive()) return;
     canvasEl.setPointerCapture(e.pointerId);
@@ -150,6 +226,11 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
     applyCursor();
   }
 
+  /**
+   * Turns pointer movement into rotation travel and velocity samples.
+   *
+   * @param {PointerEvent} e Pointer event
+   */
   function onPointerMove(e) {
     if (!ownsDrag(e)) return;
     resolveAxisLock(e);
@@ -175,18 +256,33 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
     lastMY = e.clientY;
   }
 
+  /**
+   * Opens the card under a tap, if any.
+   *
+   * @param {PointerEvent} e Pointer event
+   */
   function handleCardClick(e) {
     const [hit] = pickCards(e);
     const i = hit ? ctx.cards.findIndex((card) => card.mesh === hit.object) : -1;
     if (i >= 0) openModal(i, e.clientX, e.clientY);
   }
 
+  /**
+   * Ends the gesture and treats a short, still press as a tap.
+   *
+   * @param {PointerEvent} e Pointer event
+   */
   function onPointerUp(e) {
     if (!ownsDrag(e) || !endGesture()) return;
     const isTap = travelled(e) < CLICK_MAX_MOVE && performance.now() - pointerDownT < CLICK_MAX_MS;
     if (isTap && isGlobeLive()) handleCardClick(e);
   }
 
+  /**
+   * Updates the hovered card and cursor for mouse pointers.
+   *
+   * @param {PointerEvent} e Pointer event
+   */
   function onHover(e) {
     if (e.pointerType !== 'mouse' || drag.isDragging) return;
     if (!isGlobeLive()) {
@@ -204,6 +300,9 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
     });
   }
 
+  /**
+   * Removes the cursor style and resets gesture state.
+   */
   function teardown() {
     canvasEl.style.cursor = '';
     appliedCursor = null;
@@ -212,6 +311,11 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
     resetDrag();
   }
 
+  /**
+   * Attaches the pointer listeners to the canvas.
+   *
+   * @param {HTMLCanvasElement} canvas Globe canvas
+   */
   function setup(canvas) {
     const { disposer } = ctx;
     canvasEl = canvas;
@@ -231,6 +335,18 @@ export default function createInteraction(ctx, { openModal, isGlobeLive, onDrag 
   return { setup, applyCursor };
 }
 
+/**
+ * Creates the on-canvas spin toggle and rotate buttons.
+ *
+ * @param {object} ctx Shared globe context
+ * @param {object} opts
+ * @param {string} opts.name Block name, for analytics labels
+ * @param {object} opts.labels Accessible labels
+ * @param {() => boolean} opts.getVisible Whether the controls should show
+ * @param {() => boolean} opts.getHintDismissed Whether the hint text has been dismissed
+ * @param {(dir: number) => void} opts.rotate Rotates the globe one step, −1 or 1
+ * @returns {{ setup: () => void, update: () => void, isSpinPaused: () => boolean }}
+ */
 export function createGlobeControls(ctx, {
   name, labels, getVisible, getHintDismissed, rotate,
 }) {
@@ -244,21 +360,35 @@ export function createGlobeControls(ctx, {
   let appliedVisible = null;
   let appliedDismissed = null;
 
+  /**
+   * Syncs the spin toggle's label, analytics label and paused class.
+   */
   function renderSpinState() {
     spinBtn.setAttribute('aria-label', paused ? labels.resumeSpin : labels.pauseSpin);
     spinBtn.setAttribute('daa-ll', paused ? SPIN_DAA_RESUME : SPIN_DAA_PAUSE);
     spinBtn.classList.toggle('is-paused', paused);
   }
 
+  /**
+   * Toggles the spin pause.
+   */
   function onSpinClick() {
     paused = !paused;
     renderSpinState();
   }
 
+  /**
+   * Rotates in the clicked button's `data-dir` direction.
+   *
+   * @param {MouseEvent} e Click event
+   */
   function onRotateClick(e) {
     rotate(Number(e.currentTarget.dataset.dir));
   }
 
+  /**
+   * Hides the controls and drops element references.
+   */
   function teardown() {
     layerEl.classList.remove('is-visible');
     layerEl.inert = true;
@@ -268,6 +398,9 @@ export function createGlobeControls(ctx, {
     hintEl = null;
   }
 
+  /**
+   * Wires up the controls and moves them after the a11y nodes in tab order.
+   */
   function setup() {
     const { disposer } = ctx;
     layerEl = ctx.q('.globe-controls');
@@ -285,6 +418,9 @@ export function createGlobeControls(ctx, {
     renderSpinState();
   }
 
+  /**
+   * Applies visibility and hint-dismissed state when they change.
+   */
   function update() {
     if (!layerEl) return;
     const visible = getVisible();
@@ -303,6 +439,11 @@ export function createGlobeControls(ctx, {
   return { setup, update, isSpinPaused: () => paused };
 }
 
+/**
+ * Fresh cursor state.
+ *
+ * @returns {object}
+ */
 const initialState = () => ({
   onCanvas: false,
   suppressed: false,
@@ -315,30 +456,64 @@ const initialState = () => ({
   hasCoords: false,
 });
 
+/**
+ * Creates the custom cursor label that follows the mouse over the globe.
+ *
+ * @param {object} ctx Shared globe context
+ * @param {object} opts
+ * @param {() => boolean} opts.getGlobeLive Whether the globe accepts input
+ * @param {() => boolean} opts.getCursorRetired Whether the cursor label should fade out
+ * @param {string} opts.labelText Label text
+ * @returns {{ setup: (canvas: HTMLCanvasElement) => void, update: () => void }}
+ */
 export function createCursor(ctx, { getGlobeLive, getCursorRetired, labelText }) {
   let els = null;
   let state = initialState();
   let textWidth = 0;
 
+  /**
+   * Records the mouse position.
+   *
+   * @param {MouseEvent} e Mouse event
+   */
   function onMove(e) {
     state.mx = e.clientX;
     state.my = e.clientY;
     state.hasCoords = true;
     state.suppressed = false;
   }
+  /**
+   * Marks the mouse as over the canvas.
+   *
+   * @param {MouseEvent} e Mouse event
+   */
   function onEnter(e) {
     state.onCanvas = true;
     onMove(e);
   }
+  /**
+   * Marks the mouse as off the canvas.
+   */
   function onLeave() { state.onCanvas = false; }
+  /**
+   * Hides the cursor label until the mouse moves again (focus moved or window blurred).
+   */
   function onSuppress() { state.suppressed = true; }
 
+  /**
+   * Removes the cursor label and resets state.
+   */
   function teardown() {
     els.container.remove();
     els = null;
     state = initialState();
   }
 
+  /**
+   * Builds the cursor label on fine-pointer devices and attaches its listeners.
+   *
+   * @param {HTMLCanvasElement} canvas Globe canvas
+   */
   function setup(canvas) {
     if (els || !mediaMatches('(hover: hover) and (pointer: fine)')) return;
 
@@ -359,6 +534,9 @@ export function createCursor(ctx, { getGlobeLive, getCursorRetired, labelText })
     disposer.listen(window, 'blur', onSuppress);
   }
 
+  /**
+   * Shows, hides, retires and positions the cursor label for this frame.
+   */
   function update() {
     if (!els) return;
 
@@ -389,6 +567,23 @@ export function createCursor(ctx, { getGlobeLive, getCursorRetired, labelText })
   return { setup, update };
 }
 
+/**
+ * Creates the keyboard and screen-reader layer: an entry button plus one hidden button per
+ * card, positioned over the focused card.
+ *
+ * @param {object} ctx Shared globe context
+ * @param {object} opts
+ * @param {string} opts.name Block name, for analytics labels
+ * @param {number} opts.gid Globe instance id, for unique ids
+ * @param {string} [opts.galleryInstructions] Instructions shown on focus and used as the label
+ * @param {() => number} opts.getModalIdx Open modal card index, or −1
+ * @param {() => boolean} opts.isGlobeFormed Whether the sphere has formed
+ * @param {(idx: number) => void} opts.centerCard Turns the globe to a card
+ * @param {(idx: number) => void} opts.openCard Opens a card's modal
+ * @param {() => void} opts.onFocus Called when the gallery takes focus
+ * @returns {object} `setup`, `updateTabStops`, `isBrowsing`, `getFocusedIdx`, `setFocusRect`,
+ *   `focusCard` and `trackCardOpen`
+ */
 export function createGalleryA11y(ctx, {
   name,
   gid,
@@ -412,14 +607,25 @@ export function createGalleryA11y(ctx, {
   let appliedModalOpen = null;
   let appliedEntered = null;
 
+  /**
+   * Makes the card buttons reachable or inert.
+   *
+   * @param {boolean} active Whether browsing is active
+   */
   function setBrowseActive(active) {
     if (cardsEl) cardsEl.inert = !active;
   }
 
+  /**
+   * Keeps the entry button in tab order only while not browsing and no modal is open.
+   */
   function syncWidgetTab() {
     if (widgetEl) widgetEl.tabIndex = getModalIdx() < 0 && !entered ? 0 : -1;
   }
 
+  /**
+   * Leaves browse mode.
+   */
   function collapse() {
     entered = false;
     focusedIdx = -1;
@@ -427,17 +633,41 @@ export function createGalleryA11y(ctx, {
     syncWidgetTab();
   }
 
+  /**
+   * Card index from an event inside a card button.
+   *
+   * @param {Event} e Event
+   * @returns {number} Index, or −1
+   */
   const cardIdx = (e) => Number(e.target.closest('.globe-a11y-card')?.dataset.idx ?? -1);
 
+  /**
+   * Turns the globe to the focused card.
+   *
+   * @param {FocusEvent} e Focus event
+   * @param {number} idx Card index
+   */
   function onCardFocus(e, idx) {
     focusedIdx = idx;
     centerCard(idx);
     onFocus();
   }
+  /**
+   * Opens a card from a trusted click. Untrusted clicks come from `trackCardOpen` and only report.
+   *
+   * @param {MouseEvent} e Click event
+   * @param {number} idx Card index
+   */
   function onCardClick(e, idx) {
     // Untrusted = synthesized by trackCardOpen(), report-only.
     if (e.isTrusted && isGlobeFormed()) openCard(idx);
   }
+  /**
+   * Handles Escape (leave browse) and Tab (move in globe order, not DOM order).
+   *
+   * @param {KeyboardEvent} e Key event
+   * @param {number} idx Card index
+   */
   function onCardKeydown(e, idx) {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -451,7 +681,12 @@ export function createGalleryA11y(ctx, {
     e.preventDefault();
     next.focus({ preventScroll: true });
   }
-  // Skip the collapse while the modal is open, so focus returns to the image on close.
+  /**
+   * Collapses browse mode when focus leaves the cards. Skipped while the modal is open, so
+   * focus returns to the image on close.
+   *
+   * @param {FocusEvent} e Focus event
+   */
   function onCardsFocusOut(e) {
     const idx = cardIdx(e);
     if (idx >= 0) {
@@ -463,6 +698,9 @@ export function createGalleryA11y(ctx, {
     if (!cardsEl.contains(to)) collapse();
   }
 
+  /**
+   * Enters browse mode and focuses the first card.
+   */
   function enterBrowse() {
     if (!isGlobeFormed() || !cardButtons.length) return;
     entered = true;
@@ -471,6 +709,9 @@ export function createGalleryA11y(ctx, {
     cardButtons[cardOrder[0]].focus({ preventScroll: true });
   }
 
+  /**
+   * Removes the a11y nodes and resets state.
+   */
   function teardown() {
     widgetEl?.remove();
     cardsEl?.remove();
@@ -481,6 +722,9 @@ export function createGalleryA11y(ctx, {
     focusedIdx = -1;
   }
 
+  /**
+   * Builds the entry button and card buttons next to the canvas.
+   */
   function setup() {
     const parent = ctx.q('.globe-canvas').parentNode;
     ctx.disposer.add(teardown);
@@ -515,6 +759,12 @@ export function createGalleryA11y(ctx, {
       cardButtons[i] = btn;
       cardsEl.append(btn);
     });
+    /**
+     * Wraps a handler so it only runs for events inside a card button.
+     *
+     * @param {(e: Event, idx: number) => void} handler Card handler
+     * @returns {(e: Event) => void}
+     */
     const onCard = (handler) => (e) => {
       const idx = cardIdx(e);
       if (idx >= 0) handler(e, idx);
@@ -530,6 +780,9 @@ export function createGalleryA11y(ctx, {
     appliedEntered = null;
   }
 
+  /**
+   * Updates tab stops when the modal or browse state changes.
+   */
   function updateTabStops() {
     if (!widgetEl) return;
     const modalOpen = getModalIdx() >= 0;
@@ -540,6 +793,11 @@ export function createGalleryA11y(ctx, {
     setBrowseActive(!modalOpen && entered);
   }
 
+  /**
+   * Focuses a card's button while browsing.
+   *
+   * @param {number} idx Card index
+   */
   function focusCard(idx) {
     const btn = cardButtons[idx];
     if (!entered || !btn) return;
@@ -547,7 +805,11 @@ export function createGalleryA11y(ctx, {
     btn.focus({ preventScroll: true });
   }
 
-  // Report a canvas card open by clicking that card's button.
+  /**
+   * Reports a canvas card open by clicking that card's button.
+   *
+   * @param {number} idx Card index
+   */
   function trackCardOpen(idx) {
     const btn = cardButtons[idx];
     if (!btn || !cardsEl) return;
@@ -557,6 +819,14 @@ export function createGalleryA11y(ctx, {
     cardsEl.inert = wasInert;
   }
 
+  /**
+   * Positions the focused card's button over the card on screen.
+   *
+   * @param {number} cx Left, CSS pixels
+   * @param {number} cy Top, CSS pixels
+   * @param {number} w Width, CSS pixels
+   * @param {number} h Height, CSS pixels
+   */
   function setFocusRect(cx, cy, w, h) {
     const btn = cardButtons[focusedIdx];
     if (!btn) return;

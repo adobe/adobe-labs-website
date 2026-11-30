@@ -1,3 +1,9 @@
+/**
+ * @file Globe runtime: builds the scene, runs the per-frame tick, and wires
+ * orientation, the card field, the hint text, the modal, the pull quote and the
+ * accessibility layer together. `initGlobeBlock` is the entry point a block calls.
+ */
+
 import * as THREE from '../../deps/three/dist/index.js';
 import {
   CAM_FOV, CARD_ASPECT, COLUMN_EPS, GLOBE_SEED, MAX_VEL, TAN_HALF_FOV, WORLD_UP, YAW_ONLY_GEOMETRY,
@@ -97,9 +103,21 @@ const RM_GLOBE_SCALE_MD = 0.9; // sm stays at 1
 
 const CANVAS_HIDE_MARGIN_T = 0.05;
 
+/**
+ * Creates a scroll reader that prefers Lenis's animated position when it agrees with the
+ * DOM, and otherwise smooths out the DOM's whole-pixel steps.
+ *
+ * @returns {() => number} Reads the current scroll position
+ */
 export function createScrollReader() {
   let smoothY = window.scrollY;
 
+  /**
+   * Eases toward the DOM scroll position, jumping straight there on large moves.
+   *
+   * @param {number} y DOM scroll position
+   * @returns {number}
+   */
   function deQuantize(y) {
     const err = y - smoothY;
     const mag = Math.abs(err);
@@ -118,6 +136,11 @@ export function createScrollReader() {
   };
 }
 
+/**
+ * Creates the sphere orientation state: rotation, drag, nudge tween, pitch cap and warp.
+ *
+ * @returns {object}
+ */
 export function createOrientationState() {
   return {
     // x = pitch, y = yaw, z = keyboard-uprighting roll.
@@ -145,9 +168,19 @@ export function createOrientationState() {
   };
 }
 
+/**
+ * Whether an orientation is anything but upright.
+ *
+ * @param {{ x: number, y: number, z: number }} orient Pitch, yaw and roll
+ * @returns {boolean}
+ */
 const isRotated = ({ x, y, z }) => x !== 0 || y !== 0 || z !== 0;
 
-// Does NOT touch drag velocity or warp.
+/**
+ * Resets orientation to upright and cancels any nudge. Does not touch drag velocity or warp.
+ *
+ * @param {object} state Orientation state
+ */
 function resetOrient(state) {
   state.orient.x = 0;
   state.orient.y = 0;
@@ -156,8 +189,23 @@ function resetOrient(state) {
   state.nudge.active = false;
 }
 
-// One frame of sphere rotation. Mutates state in place; no THREE, no DOM. Returns whether the
-// orientation is non-identity, so callers can skip the rotation math when upright.
+/**
+ * Advances sphere rotation one frame: nudge tween, drag, inertia, auto-spin, pitch limits and
+ * drag warp. Mutates `state` in place; uses no THREE and no DOM.
+ *
+ * @param {object} state Orientation state
+ * @param {object} input
+ * @param {number} input.dtScale Frame time as a multiple of 60fps
+ * @param {boolean} input.interactive Whether the sphere has formed
+ * @param {boolean} input.orientReset Reset fully (at the very top of the block)
+ * @param {boolean} input.frozen Hold rotation (modal open)
+ * @param {boolean} input.browsing Keyboard browsing is active
+ * @param {boolean} input.spinEnabled Auto-spin allowed
+ * @param {boolean} input.quoteOwnsCards The pull quote has taken the cards
+ * @param {number} input.restK How much drag warp to allow, 0–1
+ * @returns {boolean} Whether the orientation is non-identity, so callers can skip rotation
+ *   math when upright
+ */
 export function stepOrientation(state, {
   dtScale, interactive, orientReset, frozen, browsing, spinEnabled, quoteOwnsCards, restK,
 }) {
@@ -250,7 +298,13 @@ export function stepOrientation(state, {
   return isRotated(orient);
 }
 
-// Euler order 'XYZ' is load-bearing.
+/**
+ * Wraps the orientation state with three.js rotation and the nudges used by keyboard
+ * browsing, the modal and the rotate buttons. Euler order 'XYZ' is load-bearing.
+ *
+ * @param {object} ctx Shared globe context
+ * @returns {object}
+ */
 function createOrientation(ctx) {
   const state = createOrientationState();
   const { orient, drag, nudge } = state;
@@ -261,6 +315,9 @@ function createOrientation(ctx) {
   const targetEuler = new THREE.Euler(0, 0, 0, 'XYZ');
   const cardUp = new THREE.Vector3();
 
+  /**
+   * Rebuilds the rotation quaternion from pitch, yaw and roll.
+   */
   function refreshQuat() {
     rotEuler.set(orient.x, orient.y, 0);
     rotQuat.setFromEuler(rotEuler);
@@ -270,8 +327,15 @@ function createOrientation(ctx) {
     }
   }
 
-  // Shortest signed yaw bringing a slot front-centre. Scale-invariant, so on the barrel it
-  // depends only on the column — rotateStep relies on that.
+  /**
+   * Shortest signed yaw that brings a slot front and centre. Scale-invariant, so on the barrel
+   * it depends only on the column, which `rotateStep` relies on.
+   *
+   * @param {THREE.Vector3} spherePos Slot position
+   * @param {number} [fromYaw] Starting yaw
+   * @param {boolean} [inside] Whether the camera is inside the globe
+   * @returns {number} Radians
+   */
   function yawDeltaToCenter(spherePos, fromYaw = orient.y, inside = state.inside) {
     const cy = Math.cos(fromYaw);
     const sy = Math.sin(fromYaw);
@@ -280,6 +344,15 @@ function createOrientation(ctx) {
     return wrapAngle(-Math.atan2(px, pz) + (inside ? Math.PI : 0));
   }
 
+  /**
+   * Yaw and pitch that centre a card.
+   *
+   * @param {number} idx Card index
+   * @param {number} pitchCap Largest pitch allowed
+   * @param {boolean} yawOnly Keep the current pitch
+   * @param {boolean} [inside] Whether the camera is inside the globe
+   * @returns {{ targetYaw: number, targetPitch: number }}
+   */
   function cardCenterYawPitch(idx, pitchCap, yawOnly, inside = state.inside) {
     const { spherePos } = ctx.cards[idx];
     const targetYaw = orient.y + yawDeltaToCenter(spherePos, orient.y, inside);
@@ -290,6 +363,15 @@ function createOrientation(ctx) {
     return { targetYaw, targetPitch };
   }
 
+  /**
+   * Starts an eased rotation toward a target.
+   *
+   * @param {string} kind Who armed it: `browse`, `modal` or `rotate`
+   * @param {number} frames Duration in 60fps frames
+   * @param {number} targetX Target pitch
+   * @param {number} targetY Target yaw
+   * @param {number} targetZ Target roll
+   */
   function armNudge(kind, frames, targetX, targetY, targetZ) {
     nudge.targetX = targetX;
     nudge.targetY = targetY;
@@ -303,12 +385,22 @@ function createOrientation(ctx) {
     nudge.active = true;
   }
 
+  /**
+   * Turns the globe so the modal's card sits front and centre behind it.
+   *
+   * @param {number} idx Card index
+   */
   function centerModalCard(idx) {
     const { targetYaw, targetPitch } = cardCenterYawPitch(idx, RESTING_PITCH, ctx.bp.CYLINDER);
     armNudge('modal', KEY_MODAL_FRAMES, targetPitch, targetYaw, orient.z);
   }
 
-  // Ease to the next column BOUNDARY (never `y += pitch`); dir −1 = surface travels screen-left.
+  /**
+   * Eases to the next column boundary in a direction (never `y += pitch`). Measured from where
+   * the last press is headed, so taps queue instead of re-targeting.
+   *
+   * @param {number} dir −1 moves the surface screen-left, 1 screen-right
+   */
   function rotateStep(dir) {
     // Measure from where the last press is HEADED, so taps queue instead of re-targeting.
     const from = nudge.active && nudge.kind === 'rotate' ? nudge.targetY : orient.y;
@@ -328,7 +420,13 @@ function createOrientation(ctx) {
     stopInertia(drag);
   }
 
-  // snapPending: focus is about to scroll to the formed position, where the camera is outside.
+  /**
+   * Turns the globe so a focused card faces the camera upright.
+   *
+   * @param {number} idx Card index
+   * @param {boolean} [snapPending] Focus is about to scroll to the formed position, where the
+   *   camera is outside the globe
+   */
   function centerCardOnScreen(idx, snapPending = false) {
     const card = ctx.cards[idx];
     const inside = !snapPending && state.inside;
@@ -370,10 +468,24 @@ function createOrientation(ctx) {
   };
 }
 
-// lookAt target is INSIDE the surface so local +Z points out.
+/**
+ * Rotation that faces a card outward from a point inside the surface. The `lookAt` target
+ * is inside, so local +Z points out.
+ *
+ * @param {THREE.Vector3} pos Card position
+ * @param {THREE.Vector3} inward A point inside the surface
+ * @returns {THREE.Quaternion}
+ */
 const facingOut = (pos, inward) => new THREE.Quaternion()
   .setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, inward, WORLD_UP));
 
+/**
+ * Card slots on a Fibonacci sphere, back to front, each with a seeded random roll.
+ *
+ * @param {object} bp Band profile
+ * @param {number} count Card count
+ * @returns {object[]} Position, rotation, scale and world height per slot
+ */
 function sphereSlots(bp, count) {
   const rollRandom = seededRandom(GLOBE_SEED);
   const center = new THREE.Vector3();
@@ -390,6 +502,13 @@ function sphereSlots(bp, count) {
     });
 }
 
+/**
+ * Card slots on the masonry barrel.
+ *
+ * @param {object} bp Band profile
+ * @param {number[]} aspects Card aspects
+ * @returns {object[]} Position, rotation, scale and world height per slot
+ */
 function barrelSlots(bp, aspects) {
   return cylinderMasonryLayout({
     aspects,
@@ -409,6 +528,18 @@ function barrelSlots(bp, aspects) {
   }));
 }
 
+/**
+ * Creates the card field: places, fades, tilts and orders every card each frame, and owns
+ * the depth thresholds the drag flip and pull-quote cue hang off.
+ *
+ * @param {object} opts
+ * @param {object} opts.ctx Shared globe context
+ * @param {object} opts.frame Current frame
+ * @param {object} opts.orientation Orientation from `createOrientation`
+ * @param {object} opts.pullQuote Pull-quote controller
+ * @param {number} opts.easePow Camera ease exponent
+ * @returns {object}
+ */
 function createCardField({
   ctx, frame, orientation, pullQuote, easePow,
 }) {
@@ -426,14 +557,21 @@ function createCardField({
   const tmpVec3 = new THREE.Vector3();
   const uvScratch = {};
 
-  // Depth (world units, from the camera) at which a card has faded out completely. placeSphereCard
-  // owns the rule; dragFlipZ and the pull-quote cue are both anchored to it. NOTE: those two apply
-  // the sphere group's scale differently — see the call sites.
+  /**
+   * Depth (world units from the camera) at which a card has fully faded. `placeSphereCard` owns
+   * the rule; the drag flip and the pull-quote cue are both anchored to it. Note: those two
+   * apply the sphere group's scale differently; see the call sites.
+   *
+   * @returns {number}
+   */
   const cardVanishDepth = () => ctx.bp.NEAR_FADE_END * fadeRefH;
 
-  // The cue is where the last card leaves the SCREEN, not where the camera clears the shell:
-  // placeSphereCard hides a card bp.NEAR_FADE_END card-heights out, and the deepest card centre
-  // sits at -SPHERE_R under any rotation. fadeRefH 0 falls back to -SPHERE_R, which errs late.
+  /**
+   * Tells the pull quote when to appear: where the last card leaves the screen, not where the
+   * camera clears the shell. `placeSphereCard` hides a card `NEAR_FADE_END` card-heights out,
+   * and the deepest card centre sits at −`SPHERE_R` under any rotation. A `fadeRefH` of 0 falls
+   * back to −`SPHERE_R`, which errs late.
+   */
   function publishCue() {
     const { bp } = ctx;
     const clearZ = -bp.SPHERE_R + cardVanishDepth();
@@ -441,8 +579,10 @@ function createCardField({
     pullQuote.setCue(pqAppearT);
   }
 
-  // Camera z below which drag inverts, anchored to where cards VANISH. Sole writer of fadeRefH.
-  // Rerun once textures land (sphereWorldH starts as a placeholder).
+  /**
+   * Sets the camera z below which drag inverts, anchored to where cards vanish. The only writer
+   * of `fadeRefH`. Rerun once textures land, because `sphereWorldH` starts as a placeholder.
+   */
   function recomputeDragFlip() {
     const { cards } = ctx;
     const groupScale = ctx.sphereGroup.scale.x;
@@ -458,6 +598,12 @@ function createCardField({
     publishCue();
   }
 
+  /**
+   * Sizes a sphere card to its photo's aspect.
+   *
+   * @param {object} card Card
+   * @param {number} srcAspect Photo aspect
+   */
   function updateCardSphereSizing(card, srcAspect) {
     const { sX, sY } = sphereCardScale(srcAspect);
     card.sphereScaleSX = sX;
@@ -465,6 +611,9 @@ function createCardField({
     card.sphereWorldH = ctx.bp.CARD_H_SPHERE * sY;
   }
 
+  /**
+   * Re-solves the barrel packing with the real photo aspects and starts morphing to it.
+   */
   function resolveMasonryLayout() {
     const { cards } = ctx;
     const slots = barrelSlots(ctx.bp, cards.map((card) => card.srcAspect));
@@ -487,8 +636,13 @@ function createCardField({
     masonryMorph.t = 0;
   }
 
-  // Tilts limb cards toward the camera; MUTATES the quat in place. Target is sign(n.z) × view
-  // dir so back cards keep facing away.
+  /**
+   * Tilts limb cards toward the camera, mutating the quaternion in place. The target is
+   * sign(n.z) × view direction, so back cards keep facing away.
+   *
+   * @param {THREE.Quaternion} quat Card rotation
+   * @param {number} [amount] Strength multiplier
+   */
   function applySphereFacing(quat, amount = 1) {
     let k = ctx.bp.CARD_FACE_CAMERA * amount;
     if (!k) return;
@@ -503,8 +657,22 @@ function createCardField({
     quat.premultiply(facingPartial);
   }
 
+  /**
+   * Applies `applySphereFacing` to a mesh.
+   *
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {number} [amount] Strength multiplier
+   */
   const applyCardFacing = (mesh, amount = 1) => applySphereFacing(mesh.quaternion, amount);
 
+  /**
+   * A card's slot position and rotation, with the globe's rotation applied when it has one.
+   *
+   * @param {object} card Card
+   * @param {boolean} rotated Whether to apply the globe rotation
+   * @param {THREE.Vector3} pos Position to fill
+   * @param {THREE.Quaternion} quat Rotation to fill
+   */
   function slotPose(card, rotated, pos, quat) {
     pos.copy(card.spherePos);
     quat.copy(card.sphereQuat);
@@ -513,7 +681,12 @@ function createCardField({
     quat.premultiply(rotQuat);
   }
 
-  // Sphere slot with the live drag rotation baked in, so a reparent can't flash it unrotated.
+  /**
+   * Snaps a card to its sphere slot with the live drag rotation baked in, so a reparent can't
+   * flash it unrotated.
+   *
+   * @param {object} card Card
+   */
   function snapCardToSphereSlot(card) {
     const rotated = orientation.isRotated();
     if (rotated) orientation.refreshQuat();
@@ -524,6 +697,14 @@ function createCardField({
     card.hoverT = 0;
   }
 
+  /**
+   * Sets a card's motion-blur colour split from its movement this frame.
+   *
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {number} dx World x movement
+   * @param {number} dy World y movement
+   * @param {number} [ampOverride] Fixed strength instead of one from scroll and drag speed
+   */
   function applyMotionCA(mesh, dx, dy, ampOverride) {
     const { bp } = ctx;
     const s = bp.CA_MOTION_CAP;
@@ -541,6 +722,13 @@ function createCardField({
     mesh.material.uniforms.uMotionDir.value.set(mx, my);
   }
 
+  /**
+   * Cover-crops a card's photo to the shape it is drawn at.
+   *
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {object} card Card
+   * @param {number} [fixedAspect] Plane aspect; derived from the mesh scale by default
+   */
   function applyCardFit(mesh, card, fixedAspect) {
     const aspect = fixedAspect ?? planeAspect(mesh.scale);
     const uv = coverFit(card.srcAspect, aspect, uvScratch);
@@ -550,6 +738,12 @@ function createCardField({
     u.uAspect.value = aspect;
   }
 
+  /**
+   * Advances a card's texture reveal and its masonry morph.
+   *
+   * @param {object} card Card
+   * @param {number} dtScale Frame time as a multiple of 60fps
+   */
   function advanceCard(card, dtScale) {
     if (card.hasTexture) card.revealT = Math.min(1, card.revealT + REVEAL_RATE * dtScale);
     if (masonryMorph.active && card.morph) {
@@ -563,17 +757,30 @@ function createCardField({
     }
   }
 
-  // Gates on the GLOBAL live predicate, not per-card progress. Must match interaction.js:
-  // hoverTarget is only rewritten on pointermove, so a pointer parked over a card while the page
-  // scrolls past the cue would otherwise hold its hover.
+  /**
+   * Eases a card's hover. Gates on the global live predicate, not per-card progress, to match
+   * interaction.js: `hoverTarget` is only rewritten on pointermove, so a pointer parked over a
+   * card while the page scrolls past the cue would otherwise hold its hover.
+   *
+   * @param {object} card Card
+   * @param {object} frame `dtScale` and `scrollT`
+   * @param {boolean} live Whether the globe is live to the pointer
+   */
   function updateCardHover(card, { dtScale, scrollT }, live) {
     if (!live || ctx.reducedMotion) card.hoverTarget = 0;
     card.hoverT += (card.hoverTarget - card.hoverT) * (1 - (1 - HOVER_RATE) ** dtScale);
     card.hoverT = Math.min(card.hoverT, pullQuote.handoffEase(scrollT));
   }
 
-  // Applied per card, not in placeSphereCard: the hover gate is global but sphere placement can be
-  // per-card, so a card still folding at 0.999 would raise hoverT and render nothing.
+  /**
+   * Applies hover and drag colour split and warp. Done per card rather than in
+   * `placeSphereCard`: the hover gate is global but placement can be per card, so a card still
+   * folding at 0.999 would raise `hoverT` and render nothing.
+   *
+   * @param {object} card Card
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {number} [baseCA] Colour split from the card's phase
+   */
   function applyCardCA(card, mesh, baseCA = 0) {
     const { uniforms } = mesh.material;
     uniforms.uCA.value = baseCA + card.hoverT * HOVER_CA + orientation.warp() * SPHERE_DRAG_CA_MUL;
@@ -582,6 +789,14 @@ function createCardField({
     else uniforms.uHoverPos.value.set(0.5, 0.5);
   }
 
+  /**
+   * Places a card on the sphere for this frame and fades it near the camera, handing it to the
+   * scatter when it gets too close.
+   *
+   * @param {object} card Card
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {object} frame `sphereRotActive` and `sphGroupZ`
+   */
   function placeSphereCard(card, mesh, { sphereRotActive, sphGroupZ }) {
     const { bp } = ctx;
     const hs = 1 + card.hoverT * HOVER_SCALE;
@@ -613,6 +828,13 @@ function createCardField({
     );
   }
 
+  /**
+   * Sets a card's draw order from its depth, lifting hovered front cards above the rest.
+   *
+   * @param {object} card Card
+   * @param {THREE.Mesh} mesh Card mesh
+   * @param {object} frame `sphereRotActive`
+   */
   function applyDepthOrder(card, mesh, { sphereRotActive }) {
     tmpVec3.copy(card.spherePos);
     if (sphereRotActive) tmpVec3.applyQuaternion(rotQuat);
@@ -624,6 +846,12 @@ function createCardField({
     mesh.renderOrder = order;
   }
 
+  /**
+   * Advances the masonry morph and updates every card.
+   *
+   * @param {object} currentFrame Frame
+   * @param {(i: number, frame: object) => void} updateCard Per-card update
+   */
   function updateAll(currentFrame, updateCard) {
     if (masonryMorph.active) {
       masonryMorph.t = Math.min(1, masonryMorph.t + MASONRY_MORPH_RATE * currentFrame.dtScale);
@@ -658,6 +886,17 @@ function createCardField({
   };
 }
 
+/**
+ * Creates the "Click & Drag" hint plane behind the globe, which warps in on entry and
+ * dissolves as the camera travels.
+ *
+ * @param {object} opts
+ * @param {object} opts.ctx Shared globe context
+ * @param {object} opts.frame Current frame
+ * @param {string} opts.text Hint text
+ * @param {() => number} opts.getCueT Travel progress of the pull-quote cue
+ * @returns {object} `setup`, `onResize`, `update`, `retire` and `isRetired`
+ */
 function createHintText({
   ctx, frame, text, getCueT,
 }) {
@@ -666,8 +905,16 @@ function createHintText({
   let exitT = 0;
   let rebuildTimer = 0;
 
+  /**
+   * Distance from the camera to the hint plane when the sphere is formed.
+   *
+   * @returns {number}
+   */
   const restDist = () => ctx.bp.CAM_Z_SPHERE + ctx.bp.SPHERE_R + TEXT_BEHIND_GAP;
 
+  /**
+   * Removes and disposes the hint mesh.
+   */
   function disposeMesh() {
     if (!mesh) return;
     mesh.removeFromParent();
@@ -677,11 +924,16 @@ function createHintText({
     mesh = null;
   }
 
-  // See README (Hint plane).
+  /**
+   * Builds the hint plane once fonts load. See README (Hint plane).
+   */
   function build() {
     const replacing = !!mesh;
     disposeMesh();
     const targetGroup = ctx.sphereGroup;
+    /**
+     * Creates the plane, unless the globe was rebuilt meanwhile or the entry has already begun.
+     */
     const create = () => {
       if (ctx.sphereGroup !== targetGroup) return;
       if (!replacing && !ctx.reducedMotion && frame.hintEntryT > 0) return;
@@ -708,7 +960,9 @@ function createHintText({
     Promise.all([document.fonts?.ready, loadHintFont(text)]).then(create, () => {});
   }
 
-  // Deferred only while off-screen.
+  /**
+   * Rebuilds the hint for a new size: at once while visible, debounced while off-screen.
+   */
   function onResize() {
     if (!mesh) return;
     clearTimeout(rebuildTimer);
@@ -723,7 +977,12 @@ function createHintText({
     }
   }
 
-  // sphereDist: the live camera↔sphere distance, which the plane's scale tracks.
+  /**
+   * Scales, warps and fades the hint for this frame.
+   *
+   * @param {object} frame `dtScale`, `scrollT` and `hintEntryT`
+   * @param {number} sphereDist Live camera-to-sphere distance, which the plane's scale tracks
+   */
   function update({ dtScale, scrollT, hintEntryT }, sphereDist) {
     if (retired) exitT = Math.min(1, exitT + dtScale * HINT_EXIT_RATE);
     if (!mesh) return;
@@ -757,11 +1016,17 @@ function createHintText({
     uniforms.uCA.value = txtWarpEntrance * TEXT_CA_WARP_MUL;
   }
 
+  /**
+   * Cancels a pending rebuild and disposes the mesh.
+   */
   function dispose() {
     clearTimeout(rebuildTimer);
     disposeMesh();
   }
 
+  /**
+   * Builds the hint on the sphere layout (the barrel has none).
+   */
   function setup() {
     ctx.disposer.add(dispose);
     if (!ctx.bp.CYLINDER) build();
@@ -776,22 +1041,66 @@ function createHintText({
   };
 }
 
+/**
+ * Creates a globe runtime for one block.
+ *
+ * @param {object} spec Variant spec: breakpoints, timeline, hooks, URLs and options
+ * @param {object} opts
+ * @param {object[]} opts.cards Shuffled card content
+ * @param {string} opts.hintText Hint text
+ * @param {string} opts.instructions Gallery instructions
+ * @param {Element} opts.root Block element
+ * @param {number} opts.gid Instance id
+ * @param {object} opts.labels Accessible labels
+ * @returns {{ init: () => (boolean|undefined), destroy: (finalize?: boolean) => void }}
+ */
 function createGlobeRuntime(spec, {
   cards: CARD_CONTENT, hintText, instructions, root, gid, labels,
 }) {
   const { name, breakpoints, timeline } = spec;
   const easePow = timeline.TRAVEL_EASE_POW;
   const { hoistToBody = false } = spec.modal;
+  /**
+   * Finds an element inside the block.
+   *
+   * @param {string} sel Selector
+   * @returns {Element|null}
+   */
   const q = (sel) => root.querySelector(sel);
 
+  /**
+   * Authored position of a shuffled card.
+   *
+   * @param {number} i Card index
+   * @returns {number}
+   */
   const authoredIdx = (i) => CARD_CONTENT[i].authoredIndex;
 
   const AUTHORED_ORDER = [];
   CARD_CONTENT.forEach((_, i) => { AUTHORED_ORDER[authoredIdx(i)] = i; });
 
+  /**
+   * Content for a card.
+   *
+   * @param {number} i Card index
+   * @returns {object}
+   */
   const cardMeta = (i) => CARD_CONTENT[i];
+  /**
+   * 1-based authored number of a card, for the counter.
+   *
+   * @param {number} i Card index
+   * @returns {number}
+   */
   const authoredNo = (i) => authoredIdx(i) + 1;
 
+  /**
+   * The next or previous card in authored order, wrapping.
+   *
+   * @param {number} i Card index
+   * @param {number} dir −1 or 1
+   * @returns {number} Card index
+   */
   function stepCard(i, dir) {
     const n = AUTHORED_ORDER.length;
     return AUTHORED_ORDER[(authoredIdx(i) + dir + n) % n];
@@ -802,6 +1111,14 @@ function createGlobeRuntime(spec, {
   // Frozen within a band; rebuilt on a crossing. null until initRuntime runs.
   let bp = null;
 
+  /**
+   * Builds the frozen profile for a band from defaults, the block's config and render caps.
+   *
+   * @param {string} bandName `sm` or `md`
+   * @param {object} cfg The block's config for the band
+   * @param {boolean} cylinder Whether the band uses the barrel
+   * @returns {object}
+   */
   function resolveBpProfile(bandName, cfg, cylinder) {
     return Object.freeze({
       ...YAW_ONLY_GEOMETRY,
@@ -824,6 +1141,11 @@ function createGlobeRuntime(spec, {
   let renderer = null;
   const rendererDisposer = createDisposer();
   const contextLoss = { active: false, rebuildPending: false };
+  /**
+   * Whether the WebGL context is lost.
+   *
+   * @returns {boolean}
+   */
   const contextLost = () => contextLoss.active || !!renderer?.getContext().isContextLost();
 
   let blockDocTop = 0;
@@ -835,6 +1157,11 @@ function createGlobeRuntime(spec, {
 
   const worldEl = q('.globe-world');
 
+  /**
+   * Scroll distance into the block at which the sphere has formed.
+   *
+   * @returns {number}
+   */
   function formedScrollPx() {
     return Math.min((formationVh / 100) * H, blockHeight);
   }
@@ -878,6 +1205,9 @@ function createGlobeRuntime(spec, {
 
   let suppressFocusSnap = false;
 
+  /**
+   * Records the block's document top and height.
+   */
   function measureBlock() {
     blockDocTop = root.getBoundingClientRect().top + window.scrollY;
     blockHeight = root.offsetHeight;
@@ -890,6 +1220,11 @@ function createGlobeRuntime(spec, {
     onHeightChange: measureBlock,
   });
 
+  /**
+   * Creates the per-build state that a rebuild throws away.
+   *
+   * @returns {object}
+   */
   function createBuild() {
     // The single source for the clocks — never cache them.
     const frame = timeline.createFrame();
@@ -920,6 +1255,9 @@ function createGlobeRuntime(spec, {
   }
   build = createBuild();
 
+  /**
+   * Creates a card mesh per slot on a placeholder texture.
+   */
   function buildCards() {
     const { CARD_W_SPHERE, CARD_H_SPHERE } = bp;
     const {
@@ -992,13 +1330,24 @@ function createGlobeRuntime(spec, {
     restoreFocusOnClose: (idx) => a11y.focusCard(idx),
   });
 
+  /**
+   * Reads `--globe-formation-vh` and `--globe-nav-h`.
+   */
   function readCssVars() {
     formationVh = cssNumber(root, '--globe-formation-vh', formationVh);
     navH = cssNumber(root, '--globe-nav-h', navH);
   }
 
+  /**
+   * Viewport height, from the sticky world element.
+   *
+   * @returns {number}
+   */
   const measureViewportH = () => Math.max(1, worldEl.offsetHeight);
 
+  /**
+   * Scrolls to where keyboard browsing happens, unless a tab-return suppressed it.
+   */
   function snapToBrowseView() {
     if (suppressFocusSnap) return;
     const top = build.hooks.browseScrollTop();
@@ -1006,35 +1355,70 @@ function createGlobeRuntime(spec, {
     else window.scrollTo(0, top);
   }
 
-  // Armed on blur/hidden, disarmed a frame after focus, so a tab-return can't re-snap.
+  /**
+   * Suppresses the focus snap. Armed on blur or hide, disarmed a frame after focus, so
+   * returning to the tab can't re-snap.
+   */
   const armFocusGuard = () => { suppressFocusSnap = true; };
+  /**
+   * Allows the focus snap again from the next frame.
+   */
   const disarmFocusGuard = () => { requestAnimationFrame(() => { suppressFocusSnap = false; }); };
+  /**
+   * Arms the focus guard when the page hides and disarms it when it shows.
+   */
   const onVisibilityChange = () => {
     if (document.visibilityState === 'hidden') armFocusGuard();
     else disarmFocusGuard();
   };
 
+  /**
+   * Retires the hint, once it is allowed to.
+   */
   const retireHint = () => { if (build.frame.hintRetirable) build.hint.retire(); };
 
+  /**
+   * Opens a card and retires the hint.
+   *
+   * @param {number} idx Card index
+   * @param {number} x Viewport x the open started from
+   * @param {number} y Viewport y the open started from
+   */
   const openModalAndDismissHint = (idx, x, y) => {
     retireHint();
     modal.open(idx, x, y);
   };
 
-  // Canvas taps only — the keyboard path reports itself.
+  /**
+   * Opens a card from a canvas tap and reports it. Canvas taps only; the keyboard path reports
+   * itself.
+   *
+   * @param {number} idx Card index
+   * @param {number} x Viewport x
+   * @param {number} y Viewport y
+   */
   const openModalFromCanvas = (idx, x, y) => {
     openModalAndDismissHint(idx, x, y);
     if (modal.getModalIdx() >= 0) a11y.trackCardOpen(idx);
   };
 
-  // The globe is on screen and nothing is covering it. The keyboard path stays on THIS even past
-  // the pull-quote cue: focusing a card runs snapToBrowseView, which scrolls back into range, so
-  // retiring the tab stops early would remove the entry point before the snap could use it.
+  /**
+   * Whether the globe is formed and no modal covers it. The keyboard path stays on this even
+   * past the pull-quote cue: focusing a card runs `snapToBrowseView`, which scrolls back into
+   * range, so retiring the tab stops early would remove the entry point before the snap could
+   * use it.
+   *
+   * @returns {boolean}
+   */
   const globeFormed = () => build.frame.interactive && modal.getModalIdx() < 0;
 
-  // Live to the pointer: drag, tap-to-open, canvas cursor and the on-canvas controls all retire
-  // together. Interactivity saturates for the whole travel tail, so the pull-quote cue is what
-  // actually ends the pointer-interactive stretch.
+  /**
+   * Whether the globe is live to the pointer. Drag, tap-to-open, the canvas cursor and the
+   * on-canvas controls all retire together. Interactivity saturates for the whole travel tail,
+   * so the pull-quote cue is what ends the pointer-interactive stretch.
+   *
+   * @returns {boolean}
+   */
   const globeLive = () => globeFormed() && build.frame.scrollT < pullQuote.liveUntil();
 
   a11y = createGalleryA11y(ctx, {
@@ -1074,6 +1458,12 @@ function createGlobeRuntime(spec, {
 
   const readScrollY = createScrollReader();
 
+  /**
+   * Reads scroll and time into the frame input and derives this frame.
+   *
+   * @param {number} [now] Frame timestamp
+   * @returns {object} Frame
+   */
   function computeFrame(now) {
     const { frame, frameInput, hooks } = build;
     frameInput.scrollY = readScrollY();
@@ -1091,6 +1481,11 @@ function createGlobeRuntime(spec, {
     return frame;
   }
 
+  /**
+   * Shifts the camera view vertically, only when the offset changes.
+   *
+   * @param {number} offY Offset in CSS pixels; 0 clears it
+   */
   function applyCentringOffset(offY) {
     if (offY === build.appliedViewOffsetY) return;
     build.appliedViewOffsetY = offY;
@@ -1099,6 +1494,12 @@ function createGlobeRuntime(spec, {
     else camera.clearViewOffset();
   }
 
+  /**
+   * Moves the camera for this frame and flips drag direction once it is inside the globe.
+   *
+   * @param {object} frame Frame
+   * @returns {THREE.Camera} The camera to render with
+   */
   function updateActiveCamera(frame) {
     const { sphereFormT, scrollT } = frame;
     const { CAM_Z_SPHERE, CAM_Z_END } = bp;
@@ -1112,6 +1513,12 @@ function createGlobeRuntime(spec, {
     return hooks.activeCamera?.(frame) ?? camera;
   }
 
+  /**
+   * Steps the orientation for this frame.
+   *
+   * @param {object} frame Frame
+   * @returns {boolean} Whether the sphere is rotated
+   */
   function updateSphereRotation(frame) {
     return orientation.update({
       dtScale: frame.dtScale,
@@ -1127,6 +1534,9 @@ function createGlobeRuntime(spec, {
 
   const ringWorld = new THREE.Vector3();
   const ringEdge = new THREE.Vector3();
+  /**
+   * Positions the focused card's a11y button over the card on screen.
+   */
   function updateA11yFocusRing() {
     const {
       camera, canvasHidden, cards, sphereGroup,
@@ -1155,6 +1565,12 @@ function createGlobeRuntime(spec, {
     a11y.setFocusRect(cx, cy, wPx, hPx);
   }
 
+  /**
+   * Hides the canvas before the block and after the quote takes over. It stays shown while the
+   * modal is open, because the modal's backdrop blurs it.
+   *
+   * @param {object} frame `scrollY`, `scrollT` and `beforeEntry`
+   */
   function updateCanvasVisibility({ scrollY, scrollT, beforeEntry }) {
     const pastEnd = pullQuote.isOn()
       ? pullQuote.isDone(scrollY)
@@ -1164,11 +1580,22 @@ function createGlobeRuntime(spec, {
     renderer.domElement.style.display = build.canvasHidden ? 'none' : 'block';
   }
 
+  /**
+   * Renders the globe (when shown) and the modal.
+   *
+   * @param {THREE.Camera} activeCamera Camera
+   */
   function renderScene(activeCamera) {
     if (!build.canvasHidden) renderer.render(build.scene, activeCamera);
     modal.render();
   }
 
+  /**
+   * Updates one card for this frame, unless the modal owns it.
+   *
+   * @param {number} i Card index
+   * @param {object} frame Frame
+   */
   function updateCardTransform(i, frame) {
     const { cards, field, hooks } = build;
     const card = cards[i];
@@ -1191,7 +1618,11 @@ function createGlobeRuntime(spec, {
     }
   }
 
-  // Stage order is load-bearing.
+  /**
+   * Runs one frame. Stage order is load-bearing.
+   *
+   * @param {number} now Frame timestamp
+   */
   function tick(now) {
     const {
       camera, field, hint, hooks,
@@ -1223,11 +1654,19 @@ function createGlobeRuntime(spec, {
   }
 
   let rafId = 0;
+  /**
+   * Animation-frame loop; skips frames while the context is lost.
+   *
+   * @param {number} now Frame timestamp
+   */
   function rafLoop(now) {
     rafId = requestAnimationFrame(rafLoop);
     if (contextLost()) return;
     tick(now);
   }
+  /**
+   * Starts the loop, re-baselining scroll and the frame clock (the parked interval isn't a dt).
+   */
   function startTicker() {
     if (rafId) return;
     // Re-baseline scroll and the frame clock; the parked interval isn't a dt.
@@ -1235,6 +1674,9 @@ function createGlobeRuntime(spec, {
     build.frameInput.prevNow = 0;
     rafId = requestAnimationFrame(rafLoop);
   }
+  /**
+   * Stops the loop and drops drag travel, since inertia can't coast while parked.
+   */
   function stopTicker() {
     if (!rafId) return;
     cancelAnimationFrame(rafId);
@@ -1242,6 +1684,9 @@ function createGlobeRuntime(spec, {
     // Inertia can't coast while the loop is parked — retire it.
     orientation.dropTravel();
   }
+  /**
+   * Runs the loop only while ready and on screen; hides the canvas otherwise.
+   */
   function syncTicker() {
     if (build.renderReady && build.onScreen) {
       startTicker();
@@ -1251,11 +1696,19 @@ function createGlobeRuntime(spec, {
     }
   }
 
+  /**
+   * Hides the block after a failure.
+   *
+   * @returns {false}
+   */
   function collapse() {
     root.classList.add('globe-empty');
     return false;
   }
 
+  /**
+   * Disposes the current build and starts a fresh one.
+   */
   function teardownBuild() {
     stopTicker();
     build.disposer.dispose();
@@ -1263,13 +1716,20 @@ function createGlobeRuntime(spec, {
     orientation.reset();
   }
 
-  // finalize also removes a modal hoisted out of the block.
+  /**
+   * Tears the globe down.
+   *
+   * @param {boolean} [finalize] Also remove a modal hoisted out of the block
+   */
   function destroy(finalize = hoistToBody) {
     teardownBuild();
     modal.destroy(finalize);
     rendererDisposer.dispose();
   }
 
+  /**
+   * Rebuilds the scene, keeping `bp` so `doLayout` can compare against it.
+   */
   function rebuild() {
     teardownBuild();
     modal.reset();
@@ -1278,12 +1738,20 @@ function createGlobeRuntime(spec, {
     initRuntime();
   }
 
+  /**
+   * Pauses rendering when the WebGL context is lost.
+   *
+   * @param {Event} e `webglcontextlost` event
+   */
   function onContextLost(e) {
     e.preventDefault();
     contextLoss.active = true;
     build.renderReady = false;
     syncTicker();
   }
+  /**
+   * Resumes after a restore, rebuilding if a rebuild was requested while lost.
+   */
   function onContextRestored() {
     contextLoss.active = false;
     if (contextLoss.rebuildPending) {
@@ -1297,6 +1765,12 @@ function createGlobeRuntime(spec, {
     syncTicker();
   }
 
+  /**
+   * Re-measures after a resize or layout change, rebuilding on a band or reduced-motion change
+   * and resizing in place otherwise.
+   *
+   * @param {{ fromResize?: boolean }} [opts] Whether a resize triggered it
+   */
   function doLayout({ fromResize = false } = {}) {
     readCssVars();
     measureBlock();
@@ -1333,6 +1807,9 @@ function createGlobeRuntime(spec, {
     pullQuote.layout();
   }
 
+  /**
+   * Loads the card photos for the current build, then re-solves sizing once all have landed.
+   */
   function loadTextures() {
     const owner = build;
     const { cards, textures, field } = owner;
@@ -1364,6 +1841,12 @@ function createGlobeRuntime(spec, {
     });
   }
 
+  /**
+   * Creates the renderer once and listens for context loss.
+   *
+   * @param {HTMLCanvasElement} canvas Globe canvas
+   * @returns {boolean} Whether a renderer exists
+   */
   function ensureRenderer(canvas) {
     if (renderer) return true;
     try {
@@ -1383,6 +1866,12 @@ function createGlobeRuntime(spec, {
     return true;
   }
 
+  /**
+   * Builds the globe: waits for a non-zero box, resolves the band, creates the renderer,
+   * camera, cards, hint and a11y layer, and starts the loop.
+   *
+   * @returns {boolean|undefined} False on failure; undefined while waiting
+   */
   function initRuntime() {
     const canvas = q('.globe-canvas');
     if (!canvas) return collapse();
@@ -1432,7 +1921,9 @@ function createGlobeRuntime(spec, {
 
     pullQuote.setup();
     doLayout();
-    // A webfont landing after first layout retypesets the quote.
+    /**
+     * Re-lays the quote when a webfont lands after first layout.
+     */
     const afterFonts = () => pullQuote.layout(true);
     document.fonts?.ready.then(afterFonts, afterFonts);
     disposer.listen(window, 'resize', () => doLayout({ fromResize: true }), { passive: true });
@@ -1482,7 +1973,14 @@ function createGlobeRuntime(spec, {
   return { init: initRuntime, destroy };
 }
 
-// A block's `init`. parseContent runs before buildDom replaces the rows; both before any await.
+/**
+ * A globe block's `init`. `parseContent` runs before `buildDom` replaces the rows, and both
+ * run before any await.
+ *
+ * @param {Element} el Block element
+ * @param {object} spec Variant spec
+ * @returns {Promise<Element>} The block
+ */
 export async function initGlobeBlock(el, spec) {
   const styles = loadGlobeStyles();
   el.classList.toggle('globe-reduced', prefersReducedMotion());

@@ -1,3 +1,9 @@
+/**
+ * @file Card modal for the globe: flies a card from the globe to a full view on
+ * its own WebGL canvas, shows the info chrome in a native dialog, and handles
+ * swipe, pull-to-close, cross-fade navigation and the hi-res texture upgrade.
+ */
+
 import * as THREE from '../../deps/three/dist/index.js';
 import {
   easeInOutCubic, easeOutCubic, clamp01, cssNumber, decayToZero, coverFit, pxPerWorldAt, capDpr,
@@ -38,10 +44,40 @@ const CHROME_FADE_SEL = [
   '.globe-modal-info', '.globe-modal-close', '.globe-modal-nav', '.globe-modal-counter',
 ].join();
 
+/**
+ * Zero-pads a number to two digits for the counter.
+ *
+ * @param {number} n Number
+ * @returns {string}
+ */
 const pad = (n) => String(n).padStart(2, '0');
 
+/**
+ * Card scale for a pull-to-close distance, shrinking toward `PULL_SCALE_MIN`.
+ *
+ * @param {number} pullY Pull distance in CSS pixels
+ * @returns {number}
+ */
 const pullScale = (pullY) => Math.max(PULL_SCALE_MIN, 1 - pullY / PULL_SCALE_DAMPING);
 
+/**
+ * Creates the card modal.
+ *
+ * @param {object} ctx Shared globe context
+ * @param {object} opts
+ * @param {Function} opts.renderContent `(chromeEl, meta) => { descEl, speech }`
+ *   Fills the info panel and returns the description element and what to announce
+ * @param {boolean} [opts.hoistToBody] Move the modal and its canvas to `<body>`
+ * @param {boolean} [opts.bodyOpenClass] Also toggle `globe-modal-open` on `<body>`
+ * @param {boolean} [opts.tracksCanvasTop] Offset the fly-in by the canvas's top position
+ * @param {(index: number, count: number) => string} opts.cardLabel Formats the position label
+ * @param {Function} [opts.loadModalUpgrade] Loads a hi-res texture; returns a cancellable Image
+ * @param {(idx: number) => void} opts.requestNavNudge Keeps the globe in step after navigation
+ * @param {(idx: number) => void} [opts.restoreFocusOnClose] Moves focus back after closing
+ * @param {string} opts.name Block name, for log messages
+ * @returns {object} `setup`, `resize`, `render`, `updateAnimation`, `updateCrossNav`, `open`,
+ *   `navigate`, `close`, `getModalIdx`, `isCardManaged`, `reset` and `destroy`
+ */
 export default function createGlobeModal(ctx, {
   renderContent,
   hoistToBody = false,
@@ -54,6 +90,11 @@ export default function createGlobeModal(ctx, {
   name,
 }) {
   const { q } = ctx;
+  /**
+   * The globe canvas's top in the viewport, when the modal tracks it; otherwise 0.
+   *
+   * @returns {number}
+   */
   const canvasTop = () => (tracksCanvasTop
     ? ctx.renderer.domElement.getBoundingClientRect().top : 0);
   let modalRenderer = null;
@@ -72,6 +113,11 @@ export default function createGlobeModal(ctx, {
   let modalTexCard = null;
   let modalAnimT0 = 0;
   let modalAnimMs = MODAL_ANIM_FALLBACK_MS;
+  /**
+   * Creates an empty position, rotation and scale pose.
+   *
+   * @returns {{ pos: THREE.Vector3, quat: THREE.Quaternion, scale: THREE.Vector3 }}
+   */
   const newPose = () => ({
     pos: new THREE.Vector3(),
     quat: new THREE.Quaternion(),
@@ -101,21 +147,37 @@ export default function createGlobeModal(ctx, {
 
   let crossNav = null;
 
-  // Shared by close-finalize and destroy().
+  /**
+   * Marks the modal closed with no card. Shared by close-finalise and `destroy()`.
+   */
   function closeModalIdentity() {
     modalPhase = MODAL_PHASE.CLOSED;
     modalCard = null;
     modalIdx = -1;
   }
 
+  /**
+   * Resets the chrome fade so the next open reveals it from the start.
+   */
   function resetChromeReveal() {
     modalChromeRevealT0 = -1;
     modalChromeFadeT = 0;
     if (chromeNodes) chromeNodes.settled = false; // else the next reveal would early-out at once
   }
 
+  /**
+   * Open card index.
+   *
+   * @returns {number} Index, or −1 when closed
+   */
   const getModalIdx = () => modalIdx;
 
+  /**
+   * Copies a mesh's world transform into a pose.
+   *
+   * @param {THREE.Object3D} mesh Mesh
+   * @param {object} pose Pose to fill
+   */
   function capturePose(mesh, pose) {
     mesh.updateWorldMatrix(true, false);
     mesh.getWorldPosition(pose.pos);
@@ -123,39 +185,77 @@ export default function createGlobeModal(ctx, {
     mesh.getWorldScale(pose.scale);
   }
 
+  /**
+   * Applies a pose to a mesh's local transform.
+   *
+   * @param {THREE.Object3D} mesh Mesh
+   * @param {object} pose Pose
+   */
   function setPose(mesh, pose) {
     mesh.position.copy(pose.pos);
     mesh.quaternion.copy(pose.quat);
     mesh.scale.copy(pose.scale);
   }
 
+  /**
+   * Interpolates a mesh between two poses.
+   *
+   * @param {THREE.Object3D} mesh Mesh
+   * @param {object} from Start pose
+   * @param {object} to End pose
+   * @param {number} t Progress, 0–1
+   */
   function blendPose(mesh, from, to, t) {
     mesh.position.lerpVectors(from.pos, to.pos, t);
     mesh.quaternion.slerpQuaternions(from.quat, to.quat, t);
     mesh.scale.lerpVectors(from.scale, to.scale, t);
   }
 
+  /**
+   * Card height on desktop: the largest that fits the viewport with a margin.
+   *
+   * @param {number} uAspect Card aspect
+   * @returns {number} CSS pixels
+   */
   function desktopCardHPx(uAspect) {
     const { W, H } = ctx;
     return Math.min(H - 2 * DESKTOP_IMG_MARGIN, (W - 2 * DESKTOP_IMG_MARGIN) / uAspect);
   }
 
-  // The uRadius fraction that holds MODAL_RADIUS_PX constant.
+  /**
+   * The `uRadius` fraction that holds the corner at `MODAL_RADIUS_PX`. Square on mobile.
+   *
+   * @param {number} uAspect Card aspect
+   * @returns {number}
+   */
   const modalRadiusFrac = (uAspect) => (
     ctx.bp.name === 'sm' ? 0 : MODAL_RADIUS_PX / desktopCardHPx(uAspect)
   );
 
-  // The DISPLAYED texture's aspect, else the base texture's.
+  /**
+   * Aspect of the texture being shown: the hi-res one when loaded, else the base.
+   *
+   * @param {object} [card] Card
+   * @returns {number}
+   */
   function modalUAspect(card) {
     return card?.modalAspect || card?.srcAspect || CARD_ASPECT;
   }
 
-  // Active modal card or a swipe-neighbour in modalScene; the runtime loop skips these.
+  /**
+   * Whether the modal owns a card: the active one or a swipe neighbour in its scene. The
+   * runtime loop skips these.
+   *
+   * @param {object} card Card
+   * @returns {boolean}
+   */
   function isCardManaged(card) {
     return card === modalCard || (!!modalScene && card.mesh.parent === modalScene);
   }
 
-  // Cancel a pending hi-res load + dispose the owned texture, resetting the card to its base.
+  /**
+   * Cancels a pending hi-res load and disposes the owned texture, resetting the card to its base.
+   */
   function releaseModalTexture() {
     if (modalTexImg) {
       modalTexImg.onload = null;
@@ -173,6 +273,13 @@ export default function createGlobeModal(ctx, {
     modalTexCard = null;
   }
 
+  /**
+   * Returns the card's modal material, creating it on first use and resetting it to the base
+   * texture in case a previous open left a disposed hi-res one.
+   *
+   * @param {object} card Card
+   * @returns {THREE.ShaderMaterial}
+   */
   function getModalMaterial(card) {
     const aspect = modalUAspect(card);
     card.modalMat ||= createModalMaterial({ texture: card.mesh.material.map, aspect });
@@ -184,7 +291,12 @@ export default function createGlobeModal(ctx, {
     return card.modalMat;
   }
 
-  // ACTIVE modal card only, not swipe-neighbours.
+  /**
+   * Starts the hi-res texture load for the active modal card (not swipe neighbours).
+   *
+   * @param {object} card Card
+   * @param {number} idx Card index
+   */
   function requestModalUpgrade(card, idx) {
     releaseModalTexture();
     if (!loadModalUpgrade) return;
@@ -206,7 +318,13 @@ export default function createGlobeModal(ctx, {
     modalTexImg = img;
   }
 
-  // A stale mid-fade value would ghost otherwise. uWarpCenter is left to the callers.
+  /**
+   * Resets a modal material's effect uniforms; a stale mid-fade value would ghost otherwise.
+   * `uWarpCenter` is left to the callers.
+   *
+   * @param {THREE.ShaderMaterial} material Modal material
+   * @param {number} opacity Opacity to set
+   */
   function resetModalMaterialUniforms(material, opacity) {
     const u = material.uniforms;
     u.uOpacity.value = opacity;
@@ -216,7 +334,11 @@ export default function createGlobeModal(ctx, {
     u.uOffset.value.set(0, 0);
   }
 
-  // Crop to the aspect the plane is drawn at THIS frame. Call after the frame's scale write.
+  /**
+   * Crops to the aspect the plane is drawn at this frame. Call after the frame's scale write.
+   *
+   * @param {object} card Card
+   */
   function pushModalCoverUV(card) {
     const u = card.mesh.material.uniforms;
     const c = coverFit(modalUAspect(card), planeAspect(card.mesh.scale), coverScratch);
@@ -224,11 +346,21 @@ export default function createGlobeModal(ctx, {
     u.uOffset.value.set(c.ox, c.oy);
   }
 
+  /**
+   * Converts a viewport point to the warp centre's UV.
+   *
+   * @param {number} clientX Viewport x
+   * @param {number} clientY Viewport y
+   * @param {THREE.Vector2} out Vector to fill
+   */
   function touchToWarpUV(clientX, clientY, out) {
     const { W, H } = ctx;
     out.set(clamp01(clientX / W), clamp01(1 - clientY / H));
   }
 
+  /**
+   * Writes the current warp amount and centre to the active card.
+   */
   function pushModalWarpUniforms() {
     if (!modalCard) return;
     const u = modalCard.mesh.material.uniforms;
@@ -236,18 +368,34 @@ export default function createGlobeModal(ctx, {
     u.uWarpCenter.value.copy(modalWarpCenter);
   }
 
+  /**
+   * Moves a world position down by the canvas's viewport offset at its depth.
+   *
+   * @param {THREE.Vector3} pos Position, changed in place
+   */
   function shiftForCanvasOffset(pos) {
     if (!modalCanvasTopPx) return;
     const depth = ctx.camera.position.z - pos.z;
     if (depth > 0.01) pos.y -= modalCanvasTopPx / pxPerWorldAt(depth, ctx.H);
   }
 
+  /**
+   * Vertical view offset the globe camera is applying, in CSS pixels.
+   *
+   * @returns {number}
+   */
   function skewOffsetPx() {
     const { view } = ctx.camera;
     return view?.enabled ? -view.offsetY : 0;
   }
 
-  // Visible photo contain-fit to the viewport, native aspect kept. Recomputed per-frame.
+  /**
+   * Computes the open pose: the photo contain-fitted to the viewport at its native aspect.
+   * Recomputed every frame, because the hi-res texture can change the aspect mid-flight.
+   *
+   * @param {object} out Pose to fill
+   * @param {object} [card] Card, the active one by default
+   */
   function computeModalTarget(out, card = modalCard) {
     const { W, H } = ctx;
     const pxPerWorld = pxPerWorldAt(MODAL_CAM_DIST, H);
@@ -267,6 +415,11 @@ export default function createGlobeModal(ctx, {
     out.scale.set((scaleY * uAspect) / CARD_ASPECT, scaleY, 1);
   }
 
+  /**
+   * The open photo's rectangle on screen.
+   *
+   * @returns {{ left: number, right: number, top: number, bottom: number }|null} Null unless open
+   */
   function photoRectPx() {
     if (!modalCard || modalPhase !== MODAL_PHASE.OPEN) return null;
     const { W, H } = ctx;
@@ -282,7 +435,9 @@ export default function createGlobeModal(ctx, {
     };
   }
 
-  // Reveal fade only (opacity + an 8px slide-up). Placement is pure CSS.
+  /**
+   * Applies the chrome's reveal fade (opacity and an 8px slide-up). Placement is pure CSS.
+   */
   function revealModalChrome() {
     chromeNodes ||= { els: [...chromeEl.querySelectorAll(CHROME_FADE_SEL)] };
     // transition:none while animating so CSS hover can't fight the per-frame write; cleared on
@@ -301,6 +456,12 @@ export default function createGlobeModal(ctx, {
     });
   }
 
+  /**
+   * Toggles the description's top and bottom fade classes, and makes it focusable only when it
+   * scrolls.
+   *
+   * @param {Element} descEl Description element
+   */
   function updateDescFade(descEl) {
     const overflow = descEl.scrollHeight - descEl.clientHeight;
     const canScroll = overflow > 1;
@@ -312,11 +473,19 @@ export default function createGlobeModal(ctx, {
     else if (document.activeElement !== descEl) descEl.removeAttribute('tabindex');
   }
 
+  /**
+   * Updates the description fade on the next frame, after layout.
+   */
   function scheduleDescFade() {
     const descEl = q('.globe-modal-description');
     if (descEl) requestAnimationFrame(() => { if (modalIdx >= 0) updateDescFade(descEl); });
   }
 
+  /**
+   * Replaces the live-region text, each part in its own language.
+   *
+   * @param {Array<[string, string?]>} [parts] Text and optional language pairs
+   */
   function announce(parts = []) {
     const el = chromeEl.querySelector('.globe-modal-announce');
     el.replaceChildren(...parts.filter(([t]) => t).flatMap(([t, lang], n) => {
@@ -327,6 +496,12 @@ export default function createGlobeModal(ctx, {
     }));
   }
 
+  /**
+   * Fills the dialog for a card: image alt, info, counter and position.
+   *
+   * @param {number} i Card index
+   * @param {boolean} [speak] Whether to announce the change
+   */
   function populateModal(i, speak) {
     const meta = ctx.cardMeta(i);
     // Text alternative for the WebGL photo; there is no src, the photo is the canvas.
@@ -352,6 +527,13 @@ export default function createGlobeModal(ctx, {
     scheduleDescFade();
   }
 
+  /**
+   * Swaps a card onto its modal material and starts the hi-res load.
+   *
+   * @param {object} card Card
+   * @param {number} idx Card index
+   * @param {number} opacity Starting opacity
+   */
   function takeIntoModal(card, idx, opacity) {
     card.mesh.origMaterial = card.mesh.material;
     card.mesh.material = getModalMaterial(card);
@@ -359,8 +541,12 @@ export default function createGlobeModal(ctx, {
     resetModalMaterialUniforms(card.mesh.material, opacity);
   }
 
-  // Uniforms reset before the card material comes back, else it ghosts later. Drag rotation is
-  // baked into the slot, so no flash.
+  /**
+   * Puts a card back on the globe. Uniforms are reset before the card material comes back,
+   * else it ghosts later. Drag rotation is baked into the slot, so there is no flash.
+   *
+   * @param {object} card Card
+   */
   function returnCardToSphere(card) {
     resetModalMaterialUniforms(card.modalMat, 1);
     if (card.mesh.origMaterial) {
@@ -372,6 +558,9 @@ export default function createGlobeModal(ctx, {
     card.mesh.renderOrder = 0;
   }
 
+  /**
+   * Finishes an in-flight cross-fade at once.
+   */
   function finishCrossNav() {
     if (!crossNav) return;
     const { oldCard, newCard } = crossNav;
@@ -381,8 +570,12 @@ export default function createGlobeModal(ctx, {
     crossNav = null;
   }
 
-  // Old card warps + fades out, new warps + fades in at the same screen position; renderOrder
-  // controls draw order during the blend.
+  /**
+   * Cross-fades to another card: the old card warps and fades out while the new one warps and
+   * fades in at the same screen position. `renderOrder` sets draw order during the blend.
+   *
+   * @param {number} newIdx Card to show
+   */
   function startCrossNav(newIdx) {
     const oldCard = modalCard;
     const newCard = ctx.cards[newIdx];
@@ -413,11 +606,19 @@ export default function createGlobeModal(ctx, {
     crossNav = { oldCard, newCard, t0: performance.now() };
   }
 
+  /**
+   * Cancels the deferred end of a close.
+   */
   function cancelPendingClose() {
     clearTimeout(closeTimeoutId);
     closeTimeoutId = null;
   }
 
+  /**
+   * Locks or unlocks page scroll while the modal is open.
+   *
+   * @param {boolean} locked Whether to lock
+   */
   function setPageLocked(locked) {
     document.documentElement.classList.toggle('globe-modal-open', locked);
     if (bodyOpenClass) document.body.classList.toggle('globe-modal-open', locked);
@@ -425,6 +626,9 @@ export default function createGlobeModal(ctx, {
     else window.lenis?.start();
   }
 
+  /**
+   * Creates the modal renderer and scene on first use.
+   */
   function ensureModalRenderer() {
     if (!modalCanvasEl) return;
     if (!modalRenderer) {
@@ -441,15 +645,30 @@ export default function createGlobeModal(ctx, {
     modalScene ||= new THREE.Scene();
   }
 
-  // A context lost before the first open leaves no renderer to recover it; create one on restore.
+  /**
+   * Keeps a lost modal context restorable.
+   *
+   * @param {Event} e `webglcontextlost` event
+   */
   function onModalContextLost(e) {
     e.preventDefault();
   }
+  /**
+   * Recreates the renderer after a restore. A context lost before the first open leaves no
+   * renderer to recover, so one is created here when the modal is open.
+   */
   function onModalContextRestored() {
     if (modalRenderer || modalIdx < 0) return;
     ensureModalRenderer();
   }
 
+  /**
+   * Opens the modal on a card, flying it from its place on the globe.
+   *
+   * @param {number} i Card index
+   * @param {number} [originX] Viewport x the open started from, for the warp centre
+   * @param {number} [originY] Viewport y the open started from
+   */
   function open(i, originX, originY) {
     const { cards } = ctx;
     if (!modalEl || !cards[i]) return;
@@ -500,6 +719,12 @@ export default function createGlobeModal(ctx, {
     setPageLocked(true);
   }
 
+  /**
+   * Flies the card back to the globe and closes the dialog once the animation ends.
+   *
+   * @param {boolean} [viaPointer] True for a trusted pointer click, which is ignored for 200ms
+   *   after opening to swallow the synthetic click after touch pointerup
+   */
   function close(viaPointer) {
     // Only the synthetic click after touch pointerup. Escape / pull-to-close are deliberate and
     // must not be swallowed inside this window.
@@ -534,11 +759,18 @@ export default function createGlobeModal(ctx, {
     }, modalAnimMs);
   }
 
-  // Close via the button so Escape / pull-to-close report it.
+  /**
+   * Closes through the close button so Escape and pull-to-close report it.
+   */
   function clickClose() {
     closeBtn.click();
   }
 
+  /**
+   * Closes on a tap outside the photo and the chrome.
+   *
+   * @param {{ clientX: number, clientY: number, target: EventTarget }} touch Tap point
+   */
   function backdropTap(touch) {
     const rect = photoRectPx();
     if (!rect) return;
@@ -548,15 +780,24 @@ export default function createGlobeModal(ctx, {
     clickClose();
   }
 
-  // Navigating while closing would flip CLOSING→OPEN and orphan the close animation, leaving the
-  // card floating in modalScene.
+  /**
+   * Moves to the previous or next card. Ignored while closing, which would flip CLOSING to OPEN
+   * and orphan the close animation, leaving the card floating in the modal scene.
+   *
+   * @param {number} direction −1 or 1
+   */
   function navigate(direction) {
     if (modalIdx < 0 || !modalCard || modalPhase === MODAL_PHASE.CLOSING || ctx.count <= 1) return;
     startCrossNav(ctx.stepCard(modalIdx, direction));
   }
 
-  // Captured world transform → target near camera (open), or back to the live sphere slot
-  // (close), which tracks the slot as the sphere keeps rotating.
+  /**
+   * Advances the open or close flight one frame: from the captured transform to the target
+   * near the camera, or back to the live sphere slot, which keeps moving as the globe turns.
+   *
+   * @param {boolean} sphereRotActive Whether the globe is rotating
+   * @param {number} [dtScale] Frame time as a multiple of 60fps
+   */
   function updateAnimation(sphereRotActive, dtScale = 1) {
     if (!modalCard || !modalPhase) return;
     const { mesh } = modalCard;
@@ -625,13 +866,22 @@ export default function createGlobeModal(ctx, {
     if (!crossNav) pushModalWarpUniforms();
   }
 
+  /**
+   * Sets a cross-fading card's warp and opacity.
+   *
+   * @param {object} card Card
+   * @param {number} warp Warp amount
+   * @param {number} opacity Opacity
+   */
   function fadeNavCard(card, warp, opacity) {
     const u = card.mesh.material.uniforms;
     u.uWarp.value = warp;
     u.uOpacity.value = opacity;
   }
 
-  // Both cards' uWarp on a sin bell curve; opacity cross-fades.
+  /**
+   * Advances the cross-fade: both cards' warp on a sine bell curve while opacity cross-fades.
+   */
   function updateCrossNav() {
     if (!crossNav) return;
     const t = ctx.reducedMotion ? 1 : clamp01((performance.now() - crossNav.t0) / CROSS_NAV_MS);
@@ -645,11 +895,20 @@ export default function createGlobeModal(ctx, {
     fadeNavCard(crossNav.newCard, warp, e);
   }
 
+  /**
+   * Renders the modal scene when there is a live context and a card.
+   */
   function render() {
     if (!modalRenderer || !modalCard || modalRenderer.getContext().isContextLost()) return;
     modalRenderer.render(modalScene, ctx.camera);
   }
 
+  /**
+   * Resizes the modal renderer.
+   *
+   * @param {number} w Width in CSS pixels
+   * @param {number} h Height in CSS pixels
+   */
   function resize(w, h) {
     if (!modalRenderer) return;
     const dpr = capDpr();
@@ -662,14 +921,27 @@ export default function createGlobeModal(ctx, {
     if (modalIdx >= 0) scheduleDescFade();
   }
 
+  /**
+   * Clears the pull transform on the modal canvas.
+   *
+   * @param {string} [transition] Transition to use, `none` by default
+   */
   function resetCanvasTransform(transition = 'none') {
     Object.assign(modalCanvasEl.style, { transition, transform: '' });
   }
 
+  /**
+   * Moves an element to `<body>` when the modal is hoisted.
+   *
+   * @param {Element} [el] Element
+   */
   const hoist = (el) => {
     if (hoistToBody && el && el.parentNode !== document.body) document.body.append(el);
   };
 
+  /**
+   * Finds the modal elements and wires the dialog, nav buttons and touch gestures once.
+   */
   function setup() {
     modalCanvasEl ||= q('.globe-modal-canvas');
     hoist(modalCanvasEl);
@@ -707,7 +979,15 @@ export default function createGlobeModal(ctx, {
     // Live 1:1 drag (CSS transform on the canvas) with rubber-band release. Horizontal =
     // swipe/navigate, vertical pull-down = close. Chrome stays put.
     const swipe = { active: false, axis: null };
+    /**
+     * Animates the pulled canvas back into place.
+     */
     const springBack = () => resetCanvasTransform('transform 0.25s cubic-bezier(0.25, 0.1, 0.25, 1)');
+    /**
+     * Ends the swipe gesture.
+     *
+     * @returns {string|null} The locked axis, or null for a tap
+     */
     const endSwipe = () => {
       const { axis } = swipe;
       swipe.active = false;
@@ -833,7 +1113,10 @@ export default function createGlobeModal(ctx, {
     }, { passive: true });
   }
 
-  // Synchronous, so a breakpoint re-init on the same DOM can't leave it stuck open.
+  /**
+   * Resets the modal DOM. Synchronous, so a breakpoint re-init on the same DOM can't leave it
+   * stuck open.
+   */
   function resetModalDom() {
     modalEl?.classList.remove('is-visible', 'is-open');
     chromeEl?.classList.remove('is-open');
@@ -846,6 +1129,9 @@ export default function createGlobeModal(ctx, {
     resetChromeReveal();
   }
 
+  /**
+   * Closes the modal at once and releases its card and texture.
+   */
   function reset() {
     cancelPendingClose();
     resetModalDom();
@@ -855,6 +1141,11 @@ export default function createGlobeModal(ctx, {
     crossNav = null;
   }
 
+  /**
+   * Resets the modal and disposes its renderer.
+   *
+   * @param {boolean} [finalize] Also remove the modal elements, when the block is going away
+   */
   function destroy(finalize) {
     reset();
     modalCanvasEl?.removeEventListener('webglcontextlost', onModalContextLost);

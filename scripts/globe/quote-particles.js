@@ -1,3 +1,10 @@
+/**
+ * @file Pull-quote particles. As the camera flies through the globe, the cards
+ * break into particles that fly to the pull quote and assemble into its text and
+ * rules, then hand off to the real DOM quote. Also scatters cards that pass too
+ * close to the camera into points.
+ */
+
 import * as THREE from '../../deps/three/dist/index.js';
 import {
   FRAME_MS, camZAtT, capDpr, clamp, clamp01, cssNumber, nextFrame, scrollYAtTravelT, seededRandom,
@@ -61,6 +68,11 @@ const SLOT = 2 ** 20;
 
 const TEXT_SEL = '.globe-pullquote-quote, .globe-pullquote-name, .globe-pullquote-role';
 
+/**
+ * GLSL value noise and its curl, for the swirl particles follow in flight.
+ *
+ * @type {string[]}
+ */
 const CURL_NOISE = [
   'float vnoise(vec2 p) {',
   '  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);',
@@ -77,12 +89,24 @@ const CURL_NOISE = [
   '}',
 ];
 
+/**
+ * GLSL conversion from CSS-pixel position to clip space.
+ *
+ * @type {string[]}
+ */
 const PX_TO_CLIP = [
   'vec4 pxToClip(vec2 p, vec2 view) {',
   '  return vec4(p.x / view.x * 2.0 - 1.0, 1.0 - p.y / view.y * 2.0, 0.0, 1.0);',
   '}',
 ];
 
+/**
+ * Builds the particle vertex shader. Each particle starts on its card (projected from world
+ * space, or from a screen position) and flies to its target pixel in the quote.
+ *
+ * @param {number} easePow Camera ease exponent, baked into the shader
+ * @returns {string}
+ */
 const pointsVert = (easePow) => [
   'uniform float uP;',
   'uniform vec2 uView;',
@@ -183,6 +207,12 @@ const pointsVert = (easePow) => [
   '}',
 ].join('\n');
 
+/**
+ * Particle fragment shader: samples the card photo under each particle while it is attached,
+ * then fades to the quote's ink colour as it lands.
+ *
+ * @type {string}
+ */
 const POINTS_FRAG = [
   'uniform sampler2D uMap;',
   'uniform vec2 uRepeat;',
@@ -234,6 +264,11 @@ const POINTS_FRAG = [
   '}',
 ].join('\n');
 
+/**
+ * Vertex shader for the flat quote plane, positioned in CSS pixels.
+ *
+ * @type {string}
+ */
 const PLANE_VERT = [
   'uniform vec2 uView;',
   'varying vec2 vUv;',
@@ -244,6 +279,11 @@ const PLANE_VERT = [
   '}',
 ].join('\n');
 
+/**
+ * Fragment shader that reveals the rasterised quote in landing order, behind the particles.
+ *
+ * @type {string}
+ */
 const PLANE_FRAG = [
   'uniform sampler2D uMap;',
   'uniform sampler2D uOrder;',
@@ -257,11 +297,24 @@ const PLANE_FRAG = [
   '}',
 ].join('\n');
 
+/**
+ * Resolves when the browser is idle, or after `IDLE_TIMEOUT_MS`.
+ *
+ * @returns {Promise<void>}
+ */
 const idle = () => new Promise((res) => {
   if (!window.requestIdleCallback) setTimeout(res, 0);
   else window.requestIdleCallback(() => res(), { timeout: IDLE_TIMEOUT_MS });
 });
 
+/**
+ * Splits an element's text into laid-out lines and words, with positions relative to an origin.
+ *
+ * @param {Element} el Text element
+ * @param {number} ox Origin x in viewport pixels
+ * @param {number} oy Origin y in viewport pixels
+ * @returns {object[]} One run per line: text, font, colour, ascent, box and words
+ */
 function textLines(el, ox, oy) {
   const cs = getComputedStyle(el);
   const style = {
@@ -339,13 +392,32 @@ function textLines(el, ox, oy) {
   }));
 }
 
+/**
+ * The quote's text elements: quote, name and role.
+ *
+ * @param {Element} figureEl Pull-quote figure
+ * @returns {Element[]}
+ */
 const textEls = (figureEl) => [...figureEl.querySelectorAll(TEXT_SEL)];
 
+/**
+ * The font and text of each quote element, for preloading.
+ *
+ * @param {Element} figureEl Pull-quote figure
+ * @returns {{ font: string, text: string }[]}
+ */
 function fontsFor(figureEl) {
   return textEls(figureEl)
     .map((el) => ({ font: cssFont(getComputedStyle(el)), text: el.textContent }));
 }
 
+/**
+ * Measures the quote figure relative to the rail: its box, text runs and rules.
+ *
+ * @param {Element} figureEl Pull-quote figure
+ * @param {Element} railEl Sticky rail the particles are positioned against
+ * @returns {object|null} Measurement, or null when the figure has no size
+ */
 function measure(figureEl, railEl) {
   const origin = railEl.getBoundingClientRect();
   const fig = figureEl.getBoundingClientRect();
@@ -377,6 +449,15 @@ function measure(figureEl, railEl) {
   };
 }
 
+/**
+ * Draws the measured quote (text and rules) to a canvas at device resolution. Each run's
+ * width is fitted to the DOM, word by word when the whole line drifts.
+ *
+ * @param {object} m Measurement from `measure`
+ * @param {number} dpr Device pixel ratio
+ * @returns {{ canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, x0: number, y0: number,
+ *   w: number, h: number }}
+ */
 function rasterize(m, dpr) {
   const x0 = Math.floor(m.box.x * dpr);
   const y0 = Math.floor(m.box.y * dpr);
@@ -435,6 +516,17 @@ function rasterize(m, dpr) {
   };
 }
 
+/**
+ * Computes when each inked pixel lands: the rules sweep across first, then the text from
+ * start to end and top to bottom.
+ *
+ * @param {object} m Measurement from `measure`
+ * @param {object} r Raster from `rasterize`
+ * @param {number} dpr Device pixel ratio
+ * @param {Uint8ClampedArray} data Raster pixels
+ * @returns {{ bytes: Uint8Array, rule: Uint8Array }} Landing order per pixel (0–255), and
+ *   whether each pixel is on a rule
+ */
 function landingOrders(m, r, dpr, data) {
   const [top, bottom, left, right] = m.rules;
   const rw = left[2];
@@ -481,6 +573,14 @@ function landingOrders(m, r, dpr, data) {
   return { bytes, rule };
 }
 
+/**
+ * Compiles shaders for objects that are hidden, so their first visible frame doesn't stall.
+ *
+ * @param {THREE.WebGLRenderer} renderer Renderer
+ * @param {THREE.Camera} camera Camera
+ * @param {THREE.Object3D} root Object to compile
+ * @param {THREE.Object3D[]} shown Objects to make visible during the compile
+ */
 function compileShown(renderer, camera, root, shown) {
   const was = shown.map((o) => o.visible);
   shown.forEach((o) => { o.visible = true; });
@@ -488,6 +588,14 @@ function compileShown(renderer, camera, root, shown) {
   shown.forEach((o, i) => { o.visible = was[i]; });
 }
 
+/**
+ * Creates the particle material.
+ *
+ * @param {object} shared Uniforms shared by every draw
+ * @param {number} easePow Camera ease exponent
+ * @param {number} [scatterP] Scatter progress; −1 for quote particles
+ * @returns {THREE.ShaderMaterial}
+ */
 function createCardPointsMaterial(shared, easePow, scatterP = -1) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -514,6 +622,14 @@ function createCardPointsMaterial(shared, easePow, scatterP = -1) {
   });
 }
 
+/**
+ * Creates particle geometry with per-particle UV, cell size, colour and timing attributes.
+ *
+ * @param {Float32Array} uvs Source UV per particle
+ * @param {Float32Array} cells Cell size per particle, in UV
+ * @param {Float32Array} [rand] Timing per particle (depart, release, unused, arrive)
+ * @returns {THREE.BufferGeometry}
+ */
 function pointsGeometry(uvs, cells, rand) {
   const k = uvs.length / 2;
   const geo = new THREE.BufferGeometry();
@@ -525,6 +641,12 @@ function pointsGeometry(uvs, cells, rand) {
   return geo;
 }
 
+/**
+ * Copies a card plane's texture and placement into particle uniforms.
+ *
+ * @param {object} u Material uniforms
+ * @param {object} card Card plane from `cardPlane`
+ */
 function setCardUniforms(u, card) {
   u.uMap.value = card.tex;
   u.uRepeat.value.copy(card.repeat);
@@ -538,6 +660,14 @@ function setCardUniforms(u, card) {
   u.uAxisV.value.copy(card.axisV);
 }
 
+/**
+ * Camera z at a particle progress, for a zoom description.
+ *
+ * @param {number[]} zoom `[startT, flyT, camZSphere, camZSpan]`
+ * @param {number} p Particle progress
+ * @param {number} easePow Camera ease exponent
+ * @returns {number}
+ */
 const camZAt = (zoom, p, easePow) => camZAtT(
   zoom[0] + p * zoom[1],
   zoom[2],
@@ -545,11 +675,26 @@ const camZAt = (zoom, p, easePow) => camZAtT(
   easePow,
 );
 
+/**
+ * Inverse of `camZAt`: the particle progress at which the camera reaches a z.
+ *
+ * @param {number[]} zoom `[startT, flyT, camZSphere, camZSpan]`
+ * @param {number} cz Camera z
+ * @param {number} easePow Camera ease exponent
+ * @returns {number} Progress, or Infinity when the camera never moves
+ */
 function pAtCamZ(zoom, cz, easePow) {
   if (!(zoom[1] > 0) || !(zoom[3] > 0)) return Infinity;
   return (tAtCamZ(cz, zoom[2], zoom[2] - zoom[3], easePow) - zoom[0]) / zoom[1];
 }
 
+/**
+ * Minimum and span of `n` values.
+ *
+ * @param {number} n Count
+ * @param {(j: number) => number} at Value at index
+ * @returns {[number, number]} `[lo, span]`, span at least 1e-6
+ */
 function bounds(n, at) {
   let lo = Infinity;
   let hi = -Infinity;
@@ -561,6 +706,13 @@ function bounds(n, at) {
   return [lo, Math.max(1e-6, hi - lo)];
 }
 
+/**
+ * Sorts indices by a key using one packed numeric sort.
+ *
+ * @param {ArrayLike<number>} key Key per index
+ * @param {Uint32Array} idx Indices to sort
+ * @returns {Uint32Array}
+ */
 function sortBy(key, idx) {
   const m = idx.length;
   const [lo, span] = bounds(m, (j) => key[idx[j]]);
@@ -573,6 +725,15 @@ function sortBy(key, idx) {
   return out;
 }
 
+/**
+ * Orders points in vertical bands, top to bottom within each band, so neighbouring ranks
+ * are neighbours on screen. Used to pair sources with targets.
+ *
+ * @param {ArrayLike<number>} xs X per point
+ * @param {ArrayLike<number>} ys Y per point
+ * @param {number} [count] Point count
+ * @returns {Uint32Array} Point indices in order
+ */
 export function coherentOrder(xs, ys, count = xs.length) {
   const byX = sortBy(xs, Uint32Array.from({ length: count }, (unused, i) => i));
   const out = new Uint32Array(count);
@@ -584,6 +745,18 @@ export function coherentOrder(xs, ys, count = xs.length) {
   return out;
 }
 
+/**
+ * Creates the quote particle system: rasterises the quote into targets and pairs them with
+ * sources on the visible cards.
+ *
+ * @param {object} opts
+ * @param {Element} opts.figureEl Pull-quote figure
+ * @param {Element} opts.railEl Sticky rail the particles are positioned against
+ * @param {number} opts.count Particle count
+ * @param {number} opts.easePow Camera ease exponent
+ * @returns {object} `object`, `warm`, `layout`, `setSources`, `update`, `isReady`,
+ *   `isPaired`, `clearSources` and `dispose`
+ */
 export default function createQuoteParticles({
   figureEl, railEl, count: n, easePow,
 }) {
@@ -631,6 +804,9 @@ export default function createQuoteParticles({
   plane.renderOrder = 1e6 + 1;
   group.add(plane);
 
+  /**
+   * Disposes the quote plane's raster and order textures.
+   */
   const disposePlaneTextures = () => {
     [planeMat.uniforms.uMap.value, planeMat.uniforms.uOrder.value].forEach((t) => t?.dispose());
   };
@@ -639,6 +815,15 @@ export default function createQuoteParticles({
   let generation = 0;
   let lastP = 0;
 
+  /**
+   * Picks a target pixel per particle from the inked raster, weighting rules more heavily, and
+   * records each target's colour and landing order.
+   *
+   * @param {object} r Raster from `rasterize`
+   * @param {object} m Measurement from `measure`
+   * @param {number} dpr Device pixel ratio
+   * @returns {Uint8Array|null} Landing order bytes, or null when nothing is inked
+   */
   function writeTargets(r, m, dpr) {
     const { data } = r.ctx.getImageData(0, 0, r.w, r.h);
     const step = Math.max(1, Math.round(dpr));
@@ -684,6 +869,12 @@ export default function createQuoteParticles({
     return orders.bytes;
   }
 
+  /**
+   * Wraps a canvas in a linear, unmipped texture.
+   *
+   * @param {HTMLCanvasElement} canvas Canvas
+   * @returns {THREE.CanvasTexture}
+   */
   const canvasTexture = (canvas) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.minFilter = THREE.LinearFilter;
@@ -692,6 +883,13 @@ export default function createQuoteParticles({
     return tex;
   };
 
+  /**
+   * Sizes the quote plane to the raster and uploads its image and landing-order textures.
+   *
+   * @param {object} r Raster from `rasterize`
+   * @param {number} dpr Device pixel ratio
+   * @param {Uint8Array} orderBytes Landing order per pixel
+   */
   function writePlane(r, dpr, orderBytes) {
     const x0 = r.x0 / dpr;
     const y0 = r.y0 / dpr;
@@ -712,6 +910,11 @@ export default function createQuoteParticles({
     u.uOrder.value = canvasTexture(orderCanvas);
   }
 
+  /**
+   * Removes and disposes particle draws.
+   *
+   * @param {object[]} list Draws
+   */
   function disposeDraws(list) {
     list.forEach(({ points, mat, geo }) => {
       points.removeFromParent();
@@ -720,6 +923,9 @@ export default function createQuoteParticles({
     });
   }
 
+  /**
+   * Drops every source pairing and draw.
+   */
   function clearSources() {
     pairing = null;
     disposeDraws(draws);
@@ -729,8 +935,24 @@ export default function createQuoteParticles({
     sourcesPaired = false;
   }
 
+  /**
+   * Progress at which a particle leaves its card, later toward the card's centre.
+   *
+   * @param {number} edge 0 at the card edge to 1 inside
+   * @returns {number}
+   */
   const releaseAt = (edge) => FLIGHT.release[0] + FLIGHT.release[1] * edge;
 
+  /**
+   * Queues a particle draw for one card, or for screen-space sources when `card` is null.
+   *
+   * @param {object|null} card Card plane
+   * @param {object} grid
+   * @param {Float32Array} grid.uvs Source UV per particle
+   * @param {Float32Array} grid.cells Cell size per particle
+   * @param {Float32Array} grid.edge Edge factor per particle
+   * @param {Float32Array} grid.release Release progress per particle
+   */
   function addDraw(card, {
     uvs, cells, edge, release,
   }) {
@@ -751,6 +973,13 @@ export default function createQuoteParticles({
     });
   }
 
+  /**
+   * Writes paired targets, colours and timing into a draw's attributes.
+   *
+   * @param {object} draw Draw from `addDraw`
+   * @param {Uint32Array} ranks Target rank per particle
+   * @param {() => number} rnd Seeded random
+   */
   function fillDraw({ geo, edge, release }, ranks, rnd) {
     const { position, aDstCol, aRand } = geo.attributes;
     for (let j = 0; j < ranks.length; j += 1) {
@@ -768,12 +997,29 @@ export default function createQuoteParticles({
     [position, aDstCol, aRand].forEach((a) => { a.needsUpdate = true; });
   }
 
+  /**
+   * Spreads `k` ordered sources across the `n` target ranks.
+   *
+   * @param {Uint32Array} order Source indices in order
+   * @param {number} k Source count
+   * @returns {Uint32Array} Target rank per source
+   */
   function quantileRanks(order, k) {
     const ranks = new Uint32Array(k);
     for (let r = 0; r < k; r += 1) ranks[order[r]] = Math.min(n - 1, Math.floor((r * n) / k));
     return ranks;
   }
 
+  /**
+   * Ranks sources with jitter and random nearby swaps, so the pairing reads as organic rather
+   * than a scan.
+   *
+   * @param {Float32Array} xs Source x
+   * @param {Float32Array} ys Source y
+   * @param {number} k Source count
+   * @param {() => number} rnd Seeded random
+   * @returns {Uint32Array} Target rank per source
+   */
   function softRanks(xs, ys, k, rnd) {
     const bw = bounds(k, (i) => xs[i])[1] / PAIR_BANDS;
     const bh = SOFT_Y * bounds(k, (i) => ys[i])[1];
@@ -796,6 +1042,14 @@ export default function createQuoteParticles({
     return ranks;
   }
 
+  /**
+   * Samples particle sources from the cards in view, weighted by on-screen area, and pairs
+   * them with quote targets over the next two frames.
+   *
+   * @param {object[]} cards Card planes
+   * @param {object} view `W`, `H`, `zoom` and projection terms `proj`
+   * @returns {Promise<boolean>} True once paired; false if superseded or not ready
+   */
   function setSources(cards, view) {
     if (!ready) {
       clearSources();
@@ -929,6 +1183,12 @@ export default function createQuoteParticles({
     });
   }
 
+  /**
+   * Measures and rasterises the quote after its fonts load and the browser is idle.
+   *
+   * @param {{ dpr: number }} opts Device pixel ratio
+   * @returns {Promise<boolean>} Whether targets are ready
+   */
   async function layout({ dpr }) {
     generation += 1;
     const gen = generation;
@@ -950,6 +1210,17 @@ export default function createQuoteParticles({
     return ready;
   }
 
+  /**
+   * Advances the particles to progress `p`.
+   *
+   * @param {number} p Particle progress
+   * @param {object} view
+   * @param {number} view.W Viewport width
+   * @param {number} view.H Viewport height
+   * @param {number} view.dpr Device pixel ratio
+   * @param {boolean} [view.active] Whether the particles own the cards right now
+   * @param {number[]} [view.zoom] `[startT, flyT, camZSphere, camZSpan]`
+   */
   function update(p, {
     W, H, dpr, active = true, zoom = [0, 0, 0, 0],
   }) {
@@ -965,6 +1236,12 @@ export default function createQuoteParticles({
     plane.visible = p > FLIGHT.arriveStart;
   }
 
+  /**
+   * Precompiles the particle shaders.
+   *
+   * @param {THREE.WebGLRenderer} renderer Renderer
+   * @param {THREE.Camera} camera Camera
+   */
   const warm = (renderer, camera) => compileShown(renderer, camera, group, [group, plane]);
 
   return {
@@ -988,6 +1265,15 @@ export default function createQuoteParticles({
   };
 }
 
+/**
+ * Creates the near-camera scatter: cards close to the camera break into points instead of
+ * filling the screen.
+ *
+ * @param {object} opts
+ * @param {number} opts.expand How far scattered points spread
+ * @param {number} opts.easePow Camera ease exponent
+ * @returns {object} `object`, `warm`, `setGrid`, `update` and `dispose`
+ */
 export function createCardScatter({ expand, easePow }) {
   const group = new THREE.Group();
   const shared = {
@@ -999,6 +1285,12 @@ export function createCardScatter({ expand, easePow }) {
   let gridKey = '';
   const slots = [];
 
+  /**
+   * Rebuilds the shared point grid when the resolution changes.
+   *
+   * @param {number} cols Columns
+   * @param {number} rows Rows
+   */
   function setGrid(cols, rows) {
     const key = `${cols}x${rows}`;
     if (key === gridKey) return;
@@ -1021,6 +1313,12 @@ export function createCardScatter({ expand, easePow }) {
     geo = next;
   }
 
+  /**
+   * Returns the draw for scatter slot `i`, creating it on first use.
+   *
+   * @param {number} i Slot index
+   * @returns {{ points: THREE.Points, mat: THREE.ShaderMaterial }}
+   */
   function slot(i) {
     if (slots[i]) return slots[i];
     const mat = createCardPointsMaterial(shared, easePow, 0);
@@ -1032,6 +1330,12 @@ export function createCardScatter({ expand, easePow }) {
     return slots[i];
   }
 
+  /**
+   * Shows one scatter draw per near card and hides the rest.
+   *
+   * @param {object[]} cards Card planes with scatter progress `d`
+   * @param {{ W: number, H: number, dpr: number }} view Viewport size and pixel ratio
+   */
   function update(cards, { W, H, dpr }) {
     shared.uView.value.set(W, H);
     shared.uDpr.value = dpr;
@@ -1047,6 +1351,12 @@ export function createCardScatter({ expand, easePow }) {
     for (let i = used; i < slots.length; i += 1) slots[i].points.visible = false;
   }
 
+  /**
+   * Precompiles the scatter shader.
+   *
+   * @param {THREE.WebGLRenderer} renderer Renderer
+   * @param {THREE.Camera} camera Camera
+   */
   function warm(renderer, camera) {
     setGrid(1, 1);
     compileShown(renderer, camera, group, [slot(0).points]);
@@ -1070,6 +1380,19 @@ export function createCardScatter({ expand, easePow }) {
   };
 }
 
+/**
+ * Creates the pull-quote controller: sizes the block's scroll runway, drives the particles
+ * and scatter, and hands off to the DOM quote.
+ *
+ * @param {object} ctx Shared globe context
+ * @param {object} opts
+ * @param {number} opts.easePow Camera ease exponent
+ * @param {(card: object) => boolean} opts.isCardManaged Whether the modal owns a card
+ * @param {() => void} opts.onHeightChange Called when the runway height changes
+ * @param {boolean} [opts.requireOnSphere] Only sample cards that are on the sphere
+ * @param {boolean} [opts.manageCanvas] Switch the canvas between fixed and absolute
+ * @returns {object}
+ */
 export function createPullQuote(ctx, {
   easePow, isCardManaged, onHeightChange,
   requireOnSphere = false,
@@ -1085,6 +1408,9 @@ export function createPullQuote(ctx, {
   let scatter = null;
   let rasterTimer = 0;
   const s = { appearT: 0.5, startT: 0.5 };
+  /**
+   * Resets the controller state.
+   */
   const reset = () => Object.assign(s, {
     travelVh: 0,
     heightVh: 0,
@@ -1103,10 +1429,28 @@ export function createPullQuote(ctx, {
   });
   reset();
 
+  /**
+   * Whether the particle effect is running.
+   *
+   * @returns {boolean}
+   */
   const isOn = () => s.on;
+  /**
+   * Whether the particles have taken over from the cards.
+   *
+   * @returns {boolean}
+   */
   const ownsCards = () => s.p > 0 && isOn();
+  /**
+   * Scroll distance of the camera travel, in pixels.
+   *
+   * @returns {number}
+   */
   const travelPx = () => (s.travelVh / 100) * ctx.H;
 
+  /**
+   * Sets the block height so the runway lasts until the quote has landed and been read.
+   */
   function syncHeight() {
     const travelVh = cssNumber(root, '--globe-travel-vh', 0);
     s.travelVh = fx && travelVh > 0 ? travelVh : 0;
@@ -1120,6 +1464,11 @@ export function createPullQuote(ctx, {
     onHeightChange();
   }
 
+  /**
+   * Sets when the quote appears and derives when the particles start.
+   *
+   * @param {number} appearT Travel progress at which the quote appears
+   */
   function setCue(appearT) {
     const { bp } = ctx;
     const startZ = PULL_BP[bp.name].startR * bp.SPHERE_R;
@@ -1128,11 +1477,20 @@ export function createPullQuote(ctx, {
     syncHeight();
   }
 
+  /**
+   * How much of the card motion the globe still owns as the particles take over.
+   *
+   * @param {number} travelT Travel progress
+   * @returns {number} 1 before the handoff, easing to 0
+   */
   function handoffEase(travelT) {
     if (!isOn()) return 1;
     return smoothstep01(clamp01((s.startT - travelT) / HANDOFF_EASE_T));
   }
 
+  /**
+   * Shrinks the quote's type until the figure fits the band below the nav.
+   */
   function fitQuote() {
     const { H, navH } = ctx;
     const bandH = H - navH;
@@ -1153,6 +1511,11 @@ export function createPullQuote(ctx, {
     }
   }
 
+  /**
+   * Re-lays the quote and schedules a re-raster when the viewport, nav or DPR changes.
+   *
+   * @param {boolean} [force] Re-lay even if nothing changed
+   */
   function layout(force) {
     if (!figureEl?.isConnected) return;
     const { H, navH } = ctx;
@@ -1171,16 +1534,28 @@ export function createPullQuote(ctx, {
     }, DEBOUNCE_MS);
   }
 
+  /**
+   * Clears a text selection inside the quote.
+   */
   function dropSelection() {
     const sel = window.getSelection?.();
     if (sel && !sel.isCollapsed && figureEl.contains(sel.anchorNode)) sel.removeAllRanges();
   }
 
+  /**
+   * Whether the scroll has reached the end of the block, where the sticky world releases.
+   *
+   * @param {number} scrollY Scroll position
+   * @returns {boolean}
+   */
   const worldReleased = (scrollY) => {
     const { blockDocTop, blockHeight } = ctx.frameInput;
     return scrollY >= blockDocTop + blockHeight - ctx.H;
   };
 
+  /**
+   * Fixes the canvas to the viewport before the particles start and makes it absolute after.
+   */
   function placeCanvas() {
     if (!manageCanvas) return;
     const pos = s.p > 0 ? 'absolute' : 'fixed';
@@ -1189,6 +1564,12 @@ export function createPullQuote(ctx, {
     ctx.renderer.domElement.style.position = pos;
   }
 
+  /**
+   * Advances the particle progress from scroll and cross-fades to the DOM quote.
+   *
+   * @param {{ scrollVel: number, dtScale: number }} frame Frame timing
+   * @param {number} scrollY Scroll position
+   */
   function update({ scrollVel, dtScale }, scrollY) {
     if (!fx) return;
     s.on = fx.isReady() && !forcedColors?.matches;
@@ -1213,16 +1594,35 @@ export function createPullQuote(ctx, {
     figureEl.classList.toggle('is-live', live);
   }
 
+  /**
+   * Whether the DOM quote has fully taken over.
+   *
+   * @param {number} scrollY Scroll position
+   * @returns {boolean}
+   */
   function isDone(scrollY) {
     return s.swapT >= 1 || worldReleased(scrollY);
   }
 
+  /**
+   * Claims a card for the near-camera scatter.
+   *
+   * @param {object} card Card
+   * @param {number} proxFade The card's near-camera fade, 0–1
+   * @returns {boolean} Whether the scatter handles the card
+   */
   function takeNear(card, proxFade) {
     if (!scatter || proxFade >= 1) return false;
     if (proxFade > 0) near.push({ card, d: 1 - proxFade });
     return true;
   }
 
+  /**
+   * A card's world-space plane and texture state, for particles.
+   *
+   * @param {object} card Card
+   * @returns {object}
+   */
   function cardPlane(card) {
     const { mesh } = card;
     const { CARD_W_SPHERE, CARD_H_SPHERE } = ctx.bp;
@@ -1247,11 +1647,22 @@ export function createPullQuote(ctx, {
     };
   }
 
+  /**
+   * Planes of the cards particles can come from.
+   *
+   * @returns {object[]}
+   */
   const cardPlanes = () => ctx.cards
     .filter((card) => (card.onSphere || !requireOnSphere) && !isCardManaged(card))
     .map(cardPlane)
     .filter((plane) => plane.alpha > 0.002);
 
+  /**
+   * Updates the near-camera scatter for this frame.
+   *
+   * @param {number} W Viewport width
+   * @param {number} H Viewport height
+   */
   function updateScatter(W, H) {
     const { CARD_W_SPHERE, CARD_H_SPHERE, NEAR_FADE_START } = ctx.bp;
     const { camera } = ctx;
@@ -1272,6 +1683,13 @@ export function createPullQuote(ctx, {
     scatter.update(list, { W, H, dpr: capDpr() });
   }
 
+  /**
+   * Sources the particles from the current view, re-pairing after the view settles, and
+   * hides the cards once paired.
+   *
+   * @param {number} W Viewport width
+   * @param {number} H Viewport height
+   */
   function updateParticles(W, H) {
     const owns = ownsCards();
     const { CAM_Z_SPHERE, CAM_Z_END } = ctx.bp;
@@ -1305,6 +1723,9 @@ export function createPullQuote(ctx, {
     });
   }
 
+  /**
+   * Runs after the cards update each frame: scatter, then particles.
+   */
   function afterCards() {
     if (!scatter) return;
     const { W, H } = ctx;
@@ -1313,6 +1734,9 @@ export function createPullQuote(ctx, {
     if (fx) updateParticles(W, H);
   }
 
+  /**
+   * Disposes the effects and resets the DOM and state.
+   */
   function teardown() {
     clearTimeout(rasterTimer);
     fx?.dispose();
@@ -1330,6 +1754,9 @@ export function createPullQuote(ctx, {
     reset();
   }
 
+  /**
+   * Creates the scatter and, when there is a quote, the particles.
+   */
   function setup() {
     ctx.disposer.add(teardown);
     if (ctx.reducedMotion) return;

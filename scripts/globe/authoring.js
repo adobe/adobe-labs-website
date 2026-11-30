@@ -1,3 +1,9 @@
+/**
+ * @file Authoring layer for the globe: parses authored rows into labels, hint
+ * text and the pull quote, builds the block's markup skeleton, and hangs
+ * opening quotation marks into the gutter.
+ */
+
 import { loadCSS } from '../aem.js';
 import {
   GLOBE_SEED, logGlobe, nextFrame, seededRandom,
@@ -29,23 +35,52 @@ const OPENING_MARK = /^[\p{Ps}\p{Pi}\p{Pf}"']/u;
 let globeStyles;
 const QUOTE_TEXT = new WeakMap();
 
+/**
+ * Loads the shared globe stylesheet once per page.
+ *
+ * @returns {Promise<void>} Resolves when `globe.css` has loaded
+ */
 export function loadGlobeStyles() {
   const base = window.hlx?.codeBasePath || '';
   globeStyles ||= loadCSS(`${base}/scripts/globe/globe.css`);
   return globeStyles;
 }
 
+/**
+ * Escapes a value for safe interpolation into HTML.
+ *
+ * @param {*} s Value to escape; null and undefined become ''
+ * @returns {string}
+ */
 export function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 }
 
+/**
+ * Sets or clears an element's `lang` attribute.
+ *
+ * @param {Element} el Target element
+ * @param {string} [lang] Language tag; falsy removes the attribute
+ */
 export function setLang(el, lang) {
   if (lang) el.lang = lang;
   else el.removeAttribute('lang');
 }
 
+/**
+ * Converts a block name to the underscore form used in `daa-ll` analytics labels.
+ *
+ * @param {string} name Block name, such as `globe-gallery`
+ * @returns {string}
+ */
 export const daaBlockName = (name) => name.replaceAll('-', '_');
 
+/**
+ * Calls back once when an element leaves the document.
+ *
+ * @param {Element} el Element to watch
+ * @param {() => void} callback Called after `el` is disconnected
+ */
 export function onRemoved(el, callback) {
   const observer = new MutationObserver(() => {
     if (el.isConnected) return;
@@ -55,6 +90,12 @@ export function onRemoved(el, callback) {
   observer.observe(document.body, { childList: true, subtree: true });
 }
 
+/**
+ * Builds the accessible label set, falling back to defaults for blank parts.
+ *
+ * @param {string[]} parts Authored labels, in `A11Y_LABELS` order
+ * @returns {object} Labels keyed by name, with `cardLabel(index, count)` as a formatter
+ */
 function buildLabels(parts) {
   const labels = Object.fromEntries(
     A11Y_LABELS.map(([key, fallback], i) => [key, parts[i] || fallback]),
@@ -66,15 +107,36 @@ function buildLabels(parts) {
   return { ...labels, cardLabel };
 }
 
+/**
+ * Returns a cell's non-empty paragraphs.
+ *
+ * @param {Element} [cell] Authored cell
+ * @returns {HTMLParagraphElement[]}
+ */
 function cellParas(cell) {
   return cell ? [...cell.querySelectorAll('p')].filter((x) => x.textContent.trim()) : [];
 }
 
+/**
+ * Returns a cell's text, joining its paragraphs with spaces.
+ *
+ * @param {Element} [cell] Authored cell
+ * @returns {string}
+ */
 export function cellText(cell) {
   const paras = cellParas(cell).map((p) => p.textContent.trim());
   return (paras.length ? paras.join(' ') : cell?.textContent ?? '').trim();
 }
 
+/**
+ * Fetches and parses globe data, logging failures instead of throwing.
+ *
+ * @param {string} name Block name, for log messages
+ * @param {string} url URL to fetch
+ * @param {RequestInit} [init] Fetch options
+ * @param {(resp: Response) => Promise<*>} parse Reads the successful response
+ * @returns {Promise<*|null>} Parsed data, or null on any failure
+ */
 export async function fetchGlobeData(name, url, init, parse) {
   try {
     const resp = await fetch(url, init);
@@ -86,10 +148,22 @@ export async function fetchGlobeData(name, url, init, parse) {
   return null;
 }
 
+/**
+ * Returns an element's inline-start padding, the room an opening mark can hang into.
+ *
+ * @param {Element} [el] Container
+ * @returns {number} Padding in CSS pixels
+ */
 function gutterOf(el) {
   return el ? parseFloat(getComputedStyle(el).paddingInlineStart) || 0 : 0;
 }
 
+/**
+ * Shuffles cards with a fixed seed so every visit gets the same order.
+ *
+ * @param {object[]} cards Authored cards
+ * @returns {object[]} Shuffled copies, each tagged with its `authoredIndex`
+ */
 export function scatterCards(cards) {
   const out = cards.map((card, i) => ({ ...card, authoredIndex: i }));
   const random = seededRandom(GLOBE_SEED);
@@ -100,6 +174,12 @@ export function scatterCards(cards) {
   return out;
 }
 
+/**
+ * Finds the first non-space character in an element's text.
+ *
+ * @param {Element} el Element to search
+ * @returns {{ node: Text, at: number, ch: string }|null}
+ */
 function firstChar(el) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -109,6 +189,12 @@ function firstChar(el) {
   return null;
 }
 
+/**
+ * Measures a character's laid-out width in the DOM.
+ *
+ * @param {{ node: Text, at: number, ch: string }} first Character from `firstChar`
+ * @returns {number} Width in CSS pixels; 0 before layout
+ */
 function liveAdvance({ node, at, ch }) {
   const range = document.createRange();
   range.setStart(node, at);
@@ -116,8 +202,21 @@ function liveAdvance({ node, at, ch }) {
   return range.getBoundingClientRect().width;
 }
 
+/**
+ * Builds a canvas `font` string from computed style.
+ *
+ * @param {CSSStyleDeclaration} cs Computed style
+ * @returns {string}
+ */
 export const cssFont = (cs) => `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
 
+/**
+ * Measures a character's width on a canvas, for when the DOM has not laid it out.
+ *
+ * @param {Element} el Element whose font to use
+ * @param {string} ch Character to measure
+ * @returns {number} Width in CSS pixels, or 0 if the font did not parse
+ */
 function canvasAdvance(el, ch) {
   const cs = getComputedStyle(el);
   const ctx = document.createElement('canvas').getContext('2d');
@@ -126,6 +225,12 @@ function canvasAdvance(el, ch) {
   return ctx.measureText(ch).width + (parseFloat(cs.letterSpacing) || 0);
 }
 
+/**
+ * Whether an element's writing mode and alignment allow a hanging mark.
+ *
+ * @param {Element} el Element to check
+ * @returns {boolean}
+ */
 function canHang(el) {
   const cs = getComputedStyle(el);
   return cs.writingMode.startsWith('horizontal') && cs.textAlign !== 'center';
@@ -134,6 +239,12 @@ function canHang(el) {
 const hangRoom = new WeakMap();
 const hangPending = new WeakSet();
 
+/**
+ * Retries the hang once `when` settles, at most once per element at a time.
+ *
+ * @param {Element} el Element to re-hang
+ * @param {Promise<*>} when Settles when a better measurement is possible
+ */
 function hangLater(el, when) {
   if (hangPending.has(el)) return;
   hangPending.add(el);
@@ -144,6 +255,13 @@ function hangLater(el, when) {
   });
 }
 
+/**
+ * Outdents an opening quotation mark into the gutter with a negative text indent.
+ *
+ * @param {Element} el Element whose first character may hang
+ * @param {number} room Gutter width available, in CSS pixels
+ * @param {boolean} [isRetry] True on the deferred re-measure
+ */
 function hangOpeningMark(el, room, isRetry = false) {
   hangRoom.set(el, room);
   el.style.textIndent = '';
@@ -161,12 +279,23 @@ function hangOpeningMark(el, room, isRetry = false) {
   if (advance > 0) el.style.textIndent = `${-advance / fontSize}em`;
 }
 
+/**
+ * Hangs the opening mark of each child paragraph.
+ *
+ * @param {Element} [container] Parent of the paragraphs
+ */
 export function hangParagraphs(container) {
   if (!container) return;
   const room = gutterOf(container);
   [...container.children].forEach((p) => hangOpeningMark(p, room));
 }
 
+/**
+ * Resets the quote to its original plain text and re-hangs its opening mark.
+ *
+ * @param {Element} [quoteEl] Pull-quote element
+ * @returns {string} The trimmed quote text
+ */
 export function plainQuote(quoteEl) {
   if (!quoteEl) return '';
   if (!QUOTE_TEXT.has(quoteEl)) QUOTE_TEXT.set(quoteEl, quoteEl.textContent);
@@ -176,11 +305,27 @@ export function plainQuote(quoteEl) {
   return text;
 }
 
+/**
+ * Builds a 14px stroked SVG icon.
+ *
+ * @param {string} d Path data
+ * @returns {string} SVG markup
+ */
 const strokeIcon = (d) => `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="${d}" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const CHEVRON_PREV = strokeIcon('M15 5l-7 7 7 7');
 const CHEVRON_NEXT = strokeIcon('M9 5l7 7-7 7');
 const CLOSE_ICON = strokeIcon('M6 6l12 12M18 6L6 18');
 
+/**
+ * Builds the globe's inner markup: world canvas, controls, pull quote and modal.
+ *
+ * @param {object} opts
+ * @param {string} opts.name Block name
+ * @param {object} opts.labels Accessible labels from `buildLabels`
+ * @param {string} opts.arcCopyHtml Arc-copy markup, or ''
+ * @param {string} opts.modalInfoHtml Modal info markup
+ * @returns {string}
+ */
 const buildMarkup = ({
   name, labels, arcCopyHtml, modalInfoHtml,
 }) => {
@@ -247,6 +392,20 @@ ${arcCopyHtml}
 
 let globeInstanceSeq = 0;
 
+/**
+ * Renders the globe skeleton into the block and fills the hint and pull quote.
+ *
+ * @param {Element} el Block element
+ * @param {string} name Block name
+ * @param {object} opts Parsed authoring options
+ * @param {object} opts.labels Accessible labels
+ * @param {{ paras: Element[], text: string }} opts.touchHint Touch hint content
+ * @param {{ quote: string, name: string, role: string }|null} opts.pullQuote Pull quote,
+ *   or null to drop it
+ * @param {(gid: number) => string} opts.modalInfoHtml Builds the modal info markup
+ * @param {string} [opts.arcCopyHtml] Arc-copy markup
+ * @returns {number} Instance id, unique on the page
+ */
 export function buildGlobeSkeleton(el, name, opts) {
   const {
     labels, touchHint, pullQuote, modalInfoHtml, arcCopyHtml = '',
@@ -270,6 +429,12 @@ export function buildGlobeSkeleton(el, name, opts) {
   return gid;
 }
 
+/**
+ * Reads the pull quote, name and role from an authored row.
+ *
+ * @param {Element} row Pull-quote row
+ * @returns {{ quote: string, name: string, role: string }}
+ */
 function parsePullQuote(row) {
   const quoteEl = row.querySelector('blockquote') || row.querySelector('h1,h2,h3,h4,h5,h6');
   const paras = [...row.querySelectorAll('p')]
@@ -283,6 +448,14 @@ function parsePullQuote(row) {
   };
 }
 
+/**
+ * Parses the rows every globe variant shares.
+ *
+ * @param {Element} [hintTextRow] Touch hint and desktop hint cells
+ * @param {Element} [a11yRow] Accessible labels, separated by `||`
+ * @param {Element} [pullQuoteRow] Pull quote row
+ * @returns {object} Touch hint, hint text, instructions, labels and pull quote
+ */
 export function parseCommonRows(hintTextRow, a11yRow, pullQuoteRow) {
   const cells = hintTextRow ? [...hintTextRow.querySelectorAll(':scope > div')] : [];
   const parts = (a11yRow?.textContent ?? '').split(LABEL_DIVIDER).map((s) => s.trim());
