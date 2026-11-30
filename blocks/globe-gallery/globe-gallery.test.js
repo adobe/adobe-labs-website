@@ -5,10 +5,6 @@ import decorate, {
 } from './globe-gallery.js';
 import { usesCylinderGeometry } from '../../scripts/globe/core.js';
 
-jest.mock('../../scripts/aem.js', () => ({
-  loadCSS: jest.fn(() => Promise.resolve()),
-}));
-
 /**
  * Authored globe rows: one cell of HTML per row.
  * @param {string[]} rows
@@ -62,7 +58,7 @@ describe('globe-gallery block', () => {
     document.body.append(block);
     await decorate(block);
 
-    expect(block).toHaveClass('globe-empty');
+    expect(block).toHaveClass('globe--empty');
     expect(fetch).not.toHaveBeenCalled();
     expect(within(block).getByRole('button', { name: 'Close', hidden: true })).toBeInTheDocument();
     expect(within(block).getByRole('button', { name: 'Previous card', hidden: true })).toBeInTheDocument();
@@ -76,7 +72,7 @@ describe('globe-gallery block', () => {
 
     await decorate(block);
 
-    expect(block).toHaveClass('globe-reduced');
+    expect(block).toHaveClass('globe--reduced');
   });
 
   it('reads image, copy, and link from the data page and skips video', async () => {
@@ -118,7 +114,7 @@ describe('globe-gallery block', () => {
   it('puts the item copy and link in the modal', async () => {
     const block = createBlock(['<h2>On the globe</h2>', '<p>No link</p>']);
     await decorate(block);
-    const info = block.querySelector('.globe-modal-info');
+    const info = block.querySelector('.globe__modal-info');
     const copy = document.createElement('p');
     copy.textContent = 'Portrait copy';
     const link = document.createElement('p');
@@ -131,8 +127,8 @@ describe('globe-gallery block', () => {
       badges: [],
     });
 
-    expect(info.querySelector('.globe-modal-name')).toHaveTextContent('Ada');
-    expect(info.querySelector('.globe-modal-description')).toHaveTextContent('Portrait copy');
+    expect(info.querySelector('.globe-gallery__modal-name')).toHaveTextContent('Ada');
+    expect(info.querySelector('.globe__modal-description')).toHaveTextContent('Portrait copy');
     expect(within(info).getByRole('link', { name: 'View profile', hidden: true }))
       .toHaveAttribute('href', '/people/ada');
   });
@@ -156,8 +152,8 @@ describe('globe-gallery block', () => {
     await decorate(block);
 
     expect(fetch).toHaveBeenCalledWith('/globe/items.plain.html', undefined);
-    expect(block).not.toHaveClass('globe-empty');
-    expect(block.querySelector('.globe-canvas')).not.toBeNull();
+    expect(block).not.toHaveClass('globe--empty');
+    expect(block.querySelector('.globe__canvas')).not.toBeNull();
   });
 });
 

@@ -366,7 +366,7 @@ export function createGlobeControls(ctx, {
   function renderSpinState() {
     spinBtn.setAttribute('aria-label', paused ? labels.resumeSpin : labels.pauseSpin);
     spinBtn.setAttribute('daa-ll', paused ? SPIN_DAA_RESUME : SPIN_DAA_PAUSE);
-    spinBtn.classList.toggle('is-paused', paused);
+    spinBtn.classList.toggle('globe__spin-toggle--paused', paused);
   }
 
   /**
@@ -390,9 +390,9 @@ export function createGlobeControls(ctx, {
    * Hides the controls and drops element references.
    */
   function teardown() {
-    layerEl.classList.remove('is-visible');
+    layerEl.classList.remove('globe__controls--visible');
     layerEl.inert = true;
-    hintEl.classList.remove('is-dismissed');
+    hintEl.classList.remove('globe__hint--dismissed');
     layerEl = null;
     spinBtn = null;
     hintEl = null;
@@ -403,14 +403,14 @@ export function createGlobeControls(ctx, {
    */
   function setup() {
     const { disposer } = ctx;
-    layerEl = ctx.q('.globe-controls');
+    layerEl = ctx.q('.globe__controls');
     disposer.add(teardown);
     // Tab order, not layout: must land AFTER a11y.setup's nodes.
     layerEl.parentNode.append(layerEl);
-    spinBtn = layerEl.querySelector('.globe-spin-toggle');
-    hintEl = layerEl.querySelector('.globe-hint');
+    spinBtn = layerEl.querySelector('.globe__spin-toggle');
+    hintEl = layerEl.querySelector('.globe__hint');
     disposer.listen(spinBtn, 'click', onSpinClick);
-    layerEl.querySelectorAll('.globe-rotate').forEach((btn) => {
+    layerEl.querySelectorAll('.globe__rotate').forEach((btn) => {
       disposer.listen(btn, 'click', onRotateClick);
     });
     appliedVisible = null;
@@ -426,13 +426,13 @@ export function createGlobeControls(ctx, {
     const visible = getVisible();
     if (visible !== appliedVisible) {
       appliedVisible = visible;
-      layerEl.classList.toggle('is-visible', visible);
+      layerEl.classList.toggle('globe__controls--visible', visible);
       layerEl.inert = !visible;
     }
     const dismissed = getHintDismissed();
     if (dismissed !== appliedDismissed) {
       appliedDismissed = dismissed;
-      hintEl.classList.toggle('is-dismissed', dismissed);
+      hintEl.classList.toggle('globe__hint--dismissed', dismissed);
     }
   }
 
@@ -517,10 +517,10 @@ export function createCursor(ctx, { getGlobeLive, getCursorRetired, labelText })
   function setup(canvas) {
     if (els || !mediaMatches('(hover: hover) and (pointer: fine)')) return;
 
-    const label = createTag('span', { class: 'globe-cursor-text' });
+    const label = createTag('span', { class: 'globe__cursor-text' });
     label.textContent = labelText;
-    const text = createTag('div', { class: 'globe-cursor-text-wrap' }, label);
-    const container = createTag('div', { class: 'globe-cursor', 'aria-hidden': 'true' }, text, { parent: document.body });
+    const text = createTag('div', { class: 'globe__cursor-text-wrap' }, label);
+    const container = createTag('div', { class: 'globe__cursor', 'aria-hidden': 'true' }, text, { parent: document.body });
     els = { container, text };
     textWidth = els.text.offsetWidth;
     document.fonts?.ready.then(() => { if (els) textWidth = els.text.offsetWidth; });
@@ -543,7 +543,7 @@ export function createCursor(ctx, { getGlobeLive, getCursorRetired, labelText })
     const wantRetired = getCursorRetired();
     if (wantRetired !== (state.retireT0 >= 0)) {
       state.retireT0 = wantRetired ? performance.now() : -1;
-      els.container.classList.toggle('globe-cursor-retiring', wantRetired);
+      els.container.classList.toggle('globe__cursor--retiring', wantRetired);
     }
     const faded = state.retireT0 >= 0 && performance.now() - state.retireT0 >= RETIRE_FADE_MS;
 
@@ -555,7 +555,7 @@ export function createCursor(ctx, { getGlobeLive, getCursorRetired, labelText })
     if (wantActive !== state.active) {
       state.active = wantActive;
       state.wx = NaN;
-      els.container.classList.toggle('globe-cursor-active', state.active);
+      els.container.classList.toggle('globe__cursor--active', state.active);
     }
     if (!state.active || (state.mx === state.wx && state.my === state.wy)) return;
     state.wx = state.mx;
@@ -639,7 +639,7 @@ export function createGalleryA11y(ctx, {
    * @param {Event} e Event
    * @returns {number} Index, or −1
    */
-  const cardIdx = (e) => Number(e.target.closest('.globe-a11y-card')?.dataset.idx ?? -1);
+  const cardIdx = (e) => Number(e.target.closest('.globe__a11y-card')?.dataset.idx ?? -1);
 
   /**
    * Turns the globe to the focused card.
@@ -726,15 +726,15 @@ export function createGalleryA11y(ctx, {
    * Builds the entry button and card buttons next to the canvas.
    */
   function setup() {
-    const parent = ctx.q('.globe-canvas').parentNode;
+    const parent = ctx.q('.globe__canvas').parentNode;
     ctx.disposer.add(teardown);
 
-    widgetEl = createTag('button', { type: 'button', class: 'globe-a11y', 'daa-ll': ENTER_GALLERY_DAA_LL });
+    widgetEl = createTag('button', { type: 'button', class: 'globe__a11y', 'daa-ll': ENTER_GALLERY_DAA_LL });
     syncWidgetTab();
 
     // One element serves both the visible :focus-visible popup and the aria-labelledby name.
     if (galleryInstructions) {
-      const descEl = createTag('span', { class: 'globe-a11y-tip', id: `globe-a11y-desc-${gid}`, 'aria-hidden': 'true' });
+      const descEl = createTag('span', { class: 'globe__a11y-tip', id: `globe-a11y-desc-${gid}`, 'aria-hidden': 'true' });
       descEl.textContent = galleryInstructions;
       widgetEl.append(descEl);
       widgetEl.setAttribute('aria-labelledby', descEl.id);
@@ -743,14 +743,14 @@ export function createGalleryA11y(ctx, {
     widgetEl.addEventListener('focus', onFocus);
     widgetEl.addEventListener('click', enterBrowse);
 
-    cardsEl = createTag('div', { class: 'globe-a11y-cards' });
+    cardsEl = createTag('div', { class: 'globe__a11y-cards' });
     cardsEl.inert = true;
     cardButtons = [];
     cardOrder.forEach((i) => {
       const meta = ctx.cardMeta(i);
       const btn = createTag('button', {
         type: 'button',
-        class: 'globe-a11y-card',
+        class: 'globe__a11y-card',
         'data-idx': i,
         'daa-ll': CARD_OPEN_DAA_LL,
         'aria-label': meta.alt || `Image ${ctx.authoredNo(i)}`,

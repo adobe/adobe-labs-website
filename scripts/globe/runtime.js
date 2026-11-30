@@ -18,7 +18,7 @@ import {
 } from './gl.js';
 import createGlobeModal from './modal.js';
 import createInteraction, { createCursor, createGalleryA11y, createGlobeControls } from './interaction.js';
-import { loadGlobeStyles, onRemoved, scatterCards } from './authoring.js';
+import { blockStylesReady, onRemoved, scatterCards } from './authoring.js';
 import { createPullQuote } from './quote-particles.js';
 
 const Z_UNIT = new THREE.Vector3(0, 0, 1);
@@ -1155,7 +1155,7 @@ function createGlobeRuntime(spec, {
   let H = 0;
   let navH = 0; // --globe-nav-h; see README (The nav band)
 
-  const worldEl = q('.globe-world');
+  const worldEl = q('.globe__world');
 
   /**
    * Scroll distance into the block at which the sphere has formed.
@@ -1702,7 +1702,7 @@ function createGlobeRuntime(spec, {
    * @returns {false}
    */
   function collapse() {
-    root.classList.add('globe-empty');
+    root.classList.add('globe--empty');
     return false;
   }
 
@@ -1873,7 +1873,7 @@ function createGlobeRuntime(spec, {
    * @returns {boolean|undefined} False on failure; undefined while waiting
    */
   function initRuntime() {
-    const canvas = q('.globe-canvas');
+    const canvas = q('.globe__canvas');
     if (!canvas) return collapse();
     const {
       disposer, field, hint, hooks,
@@ -1897,7 +1897,7 @@ function createGlobeRuntime(spec, {
     }
 
     reducedMotion = prefersReducedMotion();
-    root.classList.toggle('globe-reduced', reducedMotion);
+    root.classList.toggle('globe--reduced', reducedMotion);
     hooks.beforeBuild?.(canvas);
 
     W = window.innerWidth;
@@ -1946,7 +1946,7 @@ function createGlobeRuntime(spec, {
 
     interaction.setup(canvas);
     if (!bp.CYLINDER && !reducedMotion) cursor.setup(canvas);
-    root.classList.toggle('globe-barrel', bp.CYLINDER);
+    root.classList.toggle('globe--barrel', bp.CYLINDER);
 
     disposer.listen(window, 'blur', armFocusGuard);
     disposer.listen(window, 'focus', disarmFocusGuard);
@@ -1982,15 +1982,15 @@ function createGlobeRuntime(spec, {
  * @returns {Promise<Element>} The block
  */
 export async function initGlobeBlock(el, spec) {
-  const styles = loadGlobeStyles();
-  el.classList.toggle('globe-reduced', prefersReducedMotion());
+  const styles = blockStylesReady(spec.name);
+  el.classList.toggle('globe--reduced', prefersReducedMotion());
 
   const content = spec.parseContent(el);
   const gid = spec.buildDom(el, content);
   const authored = await spec.loadCards(content);
   await styles;
   if (!authored?.length) {
-    el.classList.add('globe-empty');
+    el.classList.add('globe--empty');
     return el;
   }
   const cards = scatterCards(authored);

@@ -35,9 +35,9 @@ let cardBaseHref = window.location.href;
 const CARD_CONTENT_TAGS = /^(P|UL|PICTURE|IMG|H[1-6])$/;
 
 const ARC_COPY_HTML = `
-  <div class="globe-arc-copy">
-    <h2 class="globe-arc-copy-title"></h2>
-    <div class="globe-arc-copy-body body-md"></div>
+  <div class="globe-gallery__arc-copy">
+    <h2 class="globe-gallery__arc-copy-title"></h2>
+    <div class="globe-gallery__arc-copy-body body-md"></div>
   </div>`;
 
 const PROGRESS_PAN_END = 0.55;
@@ -348,12 +348,12 @@ export function parseAuthoredContent(el) {
  * @returns {string}
  */
 const modalInfoHtml = (gid) => `
-    <div class="globe-modal-info" data-lenis-prevent>
-      <h2 class="globe-modal-name" id="globe-modal-name-${gid}" tabindex="-1" autofocus aria-describedby="globe-modal-role-${gid} globe-modal-position-${gid}"></h2>
-      <p class="globe-modal-role-label" id="globe-modal-role-${gid}"></p>
-      <span class="globe-modal-position sr-only" id="globe-modal-position-${gid}" aria-hidden="true"></span>
-      <div class="globe-modal-description" id="globe-modal-description-${gid}" role="document"></div>
-      <ul class="globe-modal-badges"></ul>
+    <div class="globe__modal-info" data-lenis-prevent>
+      <h2 class="globe-gallery__modal-name" id="globe-modal-name-${gid}" tabindex="-1" autofocus aria-describedby="globe-modal-role-${gid} globe-modal-position-${gid}"></h2>
+      <p class="globe-gallery__modal-role-label" id="globe-modal-role-${gid}"></p>
+      <span class="globe__modal-position sr-only" id="globe-modal-position-${gid}" aria-hidden="true"></span>
+      <div class="globe__modal-description" id="globe-modal-description-${gid}" role="document"></div>
+      <ul class="globe-gallery__modal-badges"></ul>
     </div>
 `;
 
@@ -374,8 +374,8 @@ export function buildGlobeDom(el, {
     arcCopyHtml: ARC_COPY_HTML,
     modalInfoHtml,
   });
-  el.querySelector('.globe-arc-copy-title').textContent = arcCopy.title;
-  el.querySelector('.globe-arc-copy-body').replaceChildren(...arcCopy.body);
+  el.querySelector('.globe-gallery__arc-copy-title').textContent = arcCopy.title;
+  el.querySelector('.globe-gallery__arc-copy-body').replaceChildren(...arcCopy.body);
   return gid;
 }
 
@@ -387,29 +387,29 @@ export function buildGlobeDom(el, {
  * @returns {{ descEl: Element, speech: Array }} Description element, and what to announce
  */
 export function renderModalContent(targetEl, meta) {
-  targetEl.querySelector('.globe-modal-role-label').textContent = meta.role;
-  targetEl.querySelector('.globe-modal-name').textContent = meta.name;
-  const descEl = targetEl.querySelector('.globe-modal-description');
+  targetEl.querySelector('.globe-gallery__modal-role-label').textContent = meta.role;
+  targetEl.querySelector('.globe-gallery__modal-name').textContent = meta.name;
+  const descEl = targetEl.querySelector('.globe__modal-description');
   descEl.replaceChildren(...meta.description);
   hangParagraphs(descEl);
   const rows = meta.badges.map((b) => {
     const daall = `${trackingLabel(b.name)}--globe_card_modal`;
-    const left = createTag('div', { class: 'globe-modal-badge-left' });
+    const left = createTag('div', { class: 'globe-gallery__modal-badge-left' });
     if (b.icon) {
-      const picture = createTag('picture', { class: 'globe-modal-badge-icon', 'aria-hidden': 'true' });
+      const picture = createTag('picture', { class: 'globe-gallery__modal-badge-icon', 'aria-hidden': 'true' });
       picture.append(createTag('img', { loading: 'lazy', src: b.icon, alt: '' }));
       left.append(picture);
     }
     const name = b.href
-      ? createTag('a', { class: 'globe-modal-badge-app globe-modal-badge-app-link', href: b.href, 'daa-ll': daall })
-      : createTag('span', { class: 'globe-modal-badge-app' });
+      ? createTag('a', { class: 'globe-gallery__modal-badge-app globe-gallery__modal-badge-app--link', href: b.href, 'daa-ll': daall })
+      : createTag('span', { class: 'globe-gallery__modal-badge-app' });
     name.textContent = b.name;
     left.append(name);
-    const role = createTag('span', { class: 'globe-modal-badge-role' });
+    const role = createTag('span', { class: 'globe-gallery__modal-badge-role' });
     role.textContent = b.role;
-    return createTag('li', { class: 'globe-modal-badge' }, [left, role]);
+    return createTag('li', { class: 'globe-gallery__modal-badge' }, [left, role]);
   });
-  targetEl.querySelector('.globe-modal-badges').replaceChildren(...rows);
+  targetEl.querySelector('.globe-gallery__modal-badges').replaceChildren(...rows);
   return { descEl, speech: [[meta.name], [meta.role]] };
 }
 
@@ -863,7 +863,7 @@ function createHooks(ctx) {
       input.entryLeadVh = ctx.bp.ENTRY_LEAD_VH;
     },
     beforeBuild(canvas) {
-      arcCopy.el = ctx.q('.globe-arc-copy');
+      arcCopy.el = ctx.q('.globe-gallery__arc-copy');
       if (ctx.reducedMotion) ctx.worldEl.before(arcCopy.el);
       else ctx.worldEl.after(arcCopy.el);
       ctx.disposer.add(() => { arcCopy.el.style.cssText = ''; });

@@ -39,9 +39,9 @@ const COMMIT_VEL_X = 0.4;
 const COMMIT_VEL_Y = 0.6;
 const PULL_SCALE_DAMPING = 1600;
 const PULL_SCALE_MIN = 0.80;
-const TAP_KEEP_SEL = 'button, a, .globe-modal-info, .globe-modal-counter';
+const TAP_KEEP_SEL = 'button, a, .globe__modal-info, .globe__modal-counter';
 const CHROME_FADE_SEL = [
-  '.globe-modal-info', '.globe-modal-close', '.globe-modal-nav', '.globe-modal-counter',
+  '.globe__modal-info', '.globe__modal-close', '.globe__modal-nav', '.globe__modal-counter',
 ].join();
 
 /**
@@ -450,7 +450,7 @@ export default function createGlobeModal(ctx, {
     chromeNodes.els.forEach((el) => {
       el.style.opacity = String(cFade);
       // The counter has no wrapper, so its CSS centring transform must survive the slide.
-      const base = el.classList.contains('globe-modal-counter') ? 'translateX(-50%)' : '';
+      const base = el.classList.contains('globe__modal-counter') ? 'translateX(-50%)' : '';
       el.style.transform = settled ? '' : `${base}${shift}`.trim();
       el.style.transition = settled ? '' : 'none';
     });
@@ -467,8 +467,8 @@ export default function createGlobeModal(ctx, {
     const canScroll = overflow > 1;
     const top = canScroll && descEl.scrollTop > 1;
     const bottom = canScroll && descEl.scrollTop < overflow - 1;
-    descEl.classList.toggle('is-faded-top', top);
-    descEl.classList.toggle('is-faded-bottom', bottom);
+    descEl.classList.toggle('globe__modal-description--faded-top', top);
+    descEl.classList.toggle('globe__modal-description--faded-bottom', bottom);
     if (canScroll) descEl.tabIndex = 0;
     else if (document.activeElement !== descEl) descEl.removeAttribute('tabindex');
   }
@@ -477,7 +477,7 @@ export default function createGlobeModal(ctx, {
    * Updates the description fade on the next frame, after layout.
    */
   function scheduleDescFade() {
-    const descEl = q('.globe-modal-description');
+    const descEl = q('.globe__modal-description');
     if (descEl) requestAnimationFrame(() => { if (modalIdx >= 0) updateDescFade(descEl); });
   }
 
@@ -487,7 +487,7 @@ export default function createGlobeModal(ctx, {
    * @param {Array<[string, string?]>} [parts] Text and optional language pairs
    */
   function announce(parts = []) {
-    const el = chromeEl.querySelector('.globe-modal-announce');
+    const el = chromeEl.querySelector('.globe__modal-announce');
     el.replaceChildren(...parts.filter(([t]) => t).flatMap(([t, lang], n) => {
       const span = document.createElement('span');
       span.textContent = t;
@@ -505,7 +505,7 @@ export default function createGlobeModal(ctx, {
   function populateModal(i, speak) {
     const meta = ctx.cardMeta(i);
     // Text alternative for the WebGL photo; there is no src, the photo is the canvas.
-    const imgEl = chromeEl.querySelector('.globe-modal-image');
+    const imgEl = chromeEl.querySelector('.globe__modal-image');
     if (meta.alt) {
       imgEl.setAttribute('aria-label', meta.alt);
       setLang(imgEl, meta.lang);
@@ -516,10 +516,10 @@ export default function createGlobeModal(ctx, {
       imgEl.setAttribute('aria-hidden', 'true');
     }
     const { descEl, speech } = renderContent(chromeEl, meta);
-    const counterEl = chromeEl.querySelector('.globe-modal-counter');
+    const counterEl = chromeEl.querySelector('.globe__modal-counter');
     counterEl.textContent = `${pad(ctx.authoredNo(i))} / ${pad(ctx.count)}`;
     const position = cardLabel(ctx.authoredNo(i), ctx.count);
-    chromeEl.querySelectorAll('.globe-modal-position').forEach((el) => {
+    chromeEl.querySelectorAll('.globe__modal-position').forEach((el) => {
       el.textContent = position;
     });
     announce(speak ? [...speech, [position]] : []);
@@ -705,7 +705,7 @@ export default function createGlobeModal(ctx, {
 
     resetChromeReveal();
 
-    modalEl.classList.add('is-visible');
+    modalEl.classList.add('globe__modal--visible');
     // Native dialog: focus trap, inert background, Escape, focus-restore.
     if (!chromeEl.open) {
       try { chromeEl.showModal(); } catch { /* already open / not connected; ignore */ }
@@ -713,8 +713,8 @@ export default function createGlobeModal(ctx, {
     revealModalChrome();
     requestAnimationFrame(() => {
       if (!modalPhase || modalPhase === MODAL_PHASE.CLOSING) return;
-      modalEl.classList.add('is-open');
-      chromeEl.classList.add('is-open');
+      modalEl.classList.add('globe__modal--open');
+      chromeEl.classList.add('globe__modal-chrome--open');
     });
     setPageLocked(true);
   }
@@ -743,13 +743,13 @@ export default function createGlobeModal(ctx, {
 
     resetChromeReveal();
 
-    modalEl.classList.remove('is-open');
-    chromeEl.classList.remove('is-open');
+    modalEl.classList.remove('globe__modal--open');
+    chromeEl.classList.remove('globe__modal-chrome--open');
 
     // Deferred until the close animation completes, else scrolling moves the slot the card is
     // flying back to. open() cancels this timeout if a new modal opens.
     closeTimeoutId = setTimeout(() => {
-      modalEl.classList.remove('is-visible');
+      modalEl.classList.remove('globe__modal--visible');
       // The native dialog restores opener focus; re-point to the last-viewed card so the
       // globe doesn't spin back. Synchronous, so no visible frame.
       if (chromeEl.open) chromeEl.close();
@@ -943,32 +943,32 @@ export default function createGlobeModal(ctx, {
    * Finds the modal elements and wires the dialog, nav buttons and touch gestures once.
    */
   function setup() {
-    modalCanvasEl ||= q('.globe-modal-canvas');
+    modalCanvasEl ||= q('.globe__modal-canvas');
     hoist(modalCanvasEl);
     if (modalCanvasEl) {
       modalCanvasEl.addEventListener('webglcontextlost', onModalContextLost);
       modalCanvasEl.addEventListener('webglcontextrestored', onModalContextRestored);
     }
-    modalEl ||= q('.globe-modal');
+    modalEl ||= q('.globe__modal');
     if (!modalEl) return;
     const declaredMs = cssNumber(modalEl, MODAL_ANIM_VAR, 0);
     modalAnimMs = declaredMs > 0 ? declaredMs : MODAL_ANIM_FALLBACK_MS;
     hoist(modalEl);
     modalEl.style.setProperty(MODAL_ANIM_VAR, modalAnimMs);
-    chromeEl ||= q('.globe-modal-chrome');
+    chromeEl ||= q('.globe__modal-chrome');
     chromeNodes = null;
     if (listenersWired) return;
     listenersWired = true;
-    closeBtn = chromeEl.querySelector('.globe-modal-close');
+    closeBtn = chromeEl.querySelector('.globe__modal-close');
     // viaPointer: the guard swallows the browser's synthetic click; clickClose()'s is untrusted.
     closeBtn.addEventListener('click', (e) => close(e.isTrusted));
-    const prevBtn = chromeEl.querySelector('.globe-modal-nav-prev');
-    const nextBtn = chromeEl.querySelector('.globe-modal-nav-next');
+    const prevBtn = chromeEl.querySelector('.globe__modal-nav--prev');
+    const nextBtn = chromeEl.querySelector('.globe__modal-nav--next');
     prevBtn.addEventListener('click', () => { navigate(-1); });
     nextBtn.addEventListener('click', () => { navigate(1); });
     // Single-card gallery: nav is a no-op, so hide the arrows.
     [prevBtn, nextBtn].forEach((btn) => { btn.hidden = ctx.count <= 1; });
-    const descEl = chromeEl.querySelector('.globe-modal-description');
+    const descEl = chromeEl.querySelector('.globe__modal-description');
     descEl?.addEventListener('scroll', () => updateDescFade(descEl), { passive: true });
     // preventDefault so the close animation plays instead of an instant close.
     chromeEl.addEventListener('cancel', (e) => {
@@ -1011,7 +1011,7 @@ export default function createGlobeModal(ctx, {
     chromeEl.addEventListener('touchstart', (e) => {
       if (!isCoarsePointer() || modalIdx < 0 || e.touches.length !== 1 || !modalCanvasEl) return;
       // Description owns its own touch scroll.
-      if (e.target?.closest?.('.globe-modal-description')) return;
+      if (e.target?.closest?.('.globe__modal-description')) return;
       const { clientX: x, clientY: y } = e.touches[0];
       Object.assign(swipe, {
         active: true,
@@ -1118,8 +1118,8 @@ export default function createGlobeModal(ctx, {
    * stuck open.
    */
   function resetModalDom() {
-    modalEl?.classList.remove('is-visible', 'is-open');
-    chromeEl?.classList.remove('is-open');
+    modalEl?.classList.remove('globe__modal--visible', 'globe__modal--open');
+    chromeEl?.classList.remove('globe__modal-chrome--open');
     if (chromeEl?.open) chromeEl.close();
     if (modalCanvasEl) {
       modalCanvasEl.style.display = 'none';

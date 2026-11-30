@@ -66,7 +66,7 @@ const EDGE_LEAD = 0.2;
 const SCATTER_SPAN = 0.08;
 const SLOT = 2 ** 20;
 
-const TEXT_SEL = '.globe-pullquote-quote, .globe-pullquote-name, .globe-pullquote-role';
+const TEXT_SEL = '.globe__pullquote-quote, .globe__pullquote-name, .globe__pullquote-role';
 
 /**
  * GLSL value noise and its curl, for the swirl particles follow in flight.
@@ -1399,9 +1399,9 @@ export function createPullQuote(ctx, {
   manageCanvas = false,
 }) {
   const { root } = ctx;
-  const figureEl = root.querySelector('.globe-pullquote');
-  const quoteEl = root.querySelector('.globe-pullquote-quote');
-  const railEl = root.querySelector('.globe-pullquote-rail');
+  const figureEl = root.querySelector('.globe__pullquote');
+  const quoteEl = root.querySelector('.globe__pullquote-quote');
+  const railEl = root.querySelector('.globe__pullquote-rail');
   const forcedColors = window.matchMedia?.('(forced-colors: active)');
   const near = [];
   let fx = null;
@@ -1586,12 +1586,12 @@ export function createPullQuote(ctx, {
       s.swapStr = str;
       figureEl.style.setProperty('--globe-pq-dom', str);
     }
-    figureEl.classList.toggle('is-dom', !s.on);
+    figureEl.classList.toggle('globe__pullquote--dom', !s.on);
     placeCanvas();
     if (live === s.live) return;
     s.live = live;
     if (!live) dropSelection();
-    figureEl.classList.toggle('is-live', live);
+    figureEl.classList.toggle('globe__pullquote--live', live);
   }
 
   /**
@@ -1744,12 +1744,12 @@ export function createPullQuote(ctx, {
     fx = null;
     scatter = null;
     near.length = 0;
-    root.classList.remove('globe-pq-particles');
+    root.classList.remove('globe--pq-particles');
     root.style.removeProperty('--globe-pq-height');
     root.style.removeProperty('--globe-pq-rail-h');
     if (figureEl) {
       figureEl.style.cssText = '';
-      figureEl.classList.remove('is-live', 'is-dom');
+      figureEl.classList.remove('globe__pullquote--live', 'globe__pullquote--dom');
     }
     reset();
   }
@@ -1772,7 +1772,7 @@ export function createPullQuote(ctx, {
       scene.add(fx.object);
       fx.warm(renderer, camera);
     }
-    root.classList.toggle('globe-pq-particles', !!fx);
+    root.classList.toggle('globe--pq-particles', !!fx);
   }
 
   return {

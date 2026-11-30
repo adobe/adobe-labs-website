@@ -4,7 +4,6 @@
  * opening quotation marks into the gutter.
  */
 
-import { loadCSS } from '../aem.js';
 import {
   GLOBE_SEED, logGlobe, nextFrame, seededRandom,
 } from './core.js';
@@ -32,18 +31,23 @@ const HTML_ESCAPES = {
 };
 const OPENING_MARK = /^[\p{Ps}\p{Pi}\p{Pf}"']/u;
 
-let globeStyles;
 const QUOTE_TEXT = new WeakMap();
 
 /**
- * Loads the shared globe stylesheet once per page.
+ * Waits for the block's own stylesheet. `loadBlock` adds it in parallel with `decorate`, and
+ * the runtime measures CSS-driven sizes, so it must not start before the sheet applies.
  *
- * @returns {Promise<void>} Resolves when `globe.css` has loaded
+ * @param {string} name Block name
+ * @returns {Promise<void>} Resolves once the sheet has loaded, failed, or isn't on the page
  */
-export function loadGlobeStyles() {
-  const base = window.hlx?.codeBasePath || '';
-  globeStyles ||= loadCSS(`${base}/scripts/globe/globe.css`);
-  return globeStyles;
+export function blockStylesReady(name) {
+  const href = `${window.hlx?.codeBasePath || ''}/blocks/${name}/${name}.css`;
+  const link = document.head.querySelector(`link[href="${href}"]`);
+  if (!link || link.sheet) return Promise.resolve();
+  return new Promise((resolve) => {
+    link.addEventListener('load', () => resolve(), { once: true });
+    link.addEventListener('error', () => resolve(), { once: true });
+  });
 }
 
 /**
@@ -301,7 +305,7 @@ export function plainQuote(quoteEl) {
   if (!QUOTE_TEXT.has(quoteEl)) QUOTE_TEXT.set(quoteEl, quoteEl.textContent);
   const text = QUOTE_TEXT.get(quoteEl).trim();
   quoteEl.textContent = text;
-  hangOpeningMark(quoteEl, gutterOf(quoteEl.closest('.globe-pullquote')));
+  hangOpeningMark(quoteEl, gutterOf(quoteEl.closest('.globe__pullquote')));
   return text;
 }
 
@@ -331,19 +335,19 @@ const buildMarkup = ({
 }) => {
   const daaName = daaBlockName(name);
   return `
-  <div class="globe-world">
-    <canvas class="globe-canvas"></canvas>
-    <div class="globe-controls" inert>
-      <button class="globe-control globe-spin-toggle" type="button" daa-ll="pause_spin--${daaName}" aria-label="${escapeHtml(labels.pauseSpin)}">
-        <svg class="globe-icon-pause" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="8" y="5" width="3" height="14" rx="1" fill="currentColor"/><rect x="13" y="5" width="3" height="14" rx="1" fill="currentColor"/></svg>
-        <svg class="globe-icon-play" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>
+  <div class="globe__world">
+    <canvas class="globe__canvas"></canvas>
+    <div class="globe__controls" inert>
+      <button class="globe__control globe__spin-toggle" type="button" daa-ll="pause_spin--${daaName}" aria-label="${escapeHtml(labels.pauseSpin)}">
+        <svg class="globe__icon-pause" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="8" y="5" width="3" height="14" rx="1" fill="currentColor"/><rect x="13" y="5" width="3" height="14" rx="1" fill="currentColor"/></svg>
+        <svg class="globe__icon-play" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>
       </button>
-      <div class="globe-hint">
-        <button class="globe-control globe-rotate" type="button" data-dir="-1" daa-ll="rotate_left--${daaName}" aria-label="${escapeHtml(labels.rotateLeft)}">
+      <div class="globe__hint">
+        <button class="globe__control globe__rotate" type="button" data-dir="-1" daa-ll="rotate_left--${daaName}" aria-label="${escapeHtml(labels.rotateLeft)}">
           ${CHEVRON_PREV}
         </button>
-        <div class="globe-hint-text"></div>
-        <button class="globe-control globe-rotate" type="button" data-dir="1" daa-ll="rotate_right--${daaName}" aria-label="${escapeHtml(labels.rotateRight)}">
+        <div class="globe__hint-text"></div>
+        <button class="globe__control globe__rotate" type="button" data-dir="1" daa-ll="rotate_right--${daaName}" aria-label="${escapeHtml(labels.rotateRight)}">
           ${CHEVRON_NEXT}
         </button>
       </div>
@@ -351,41 +355,41 @@ const buildMarkup = ({
   </div>
 
 ${arcCopyHtml}
-  <div class="globe-pullquote-pin">
-    <div class="globe-pullquote-rail">
-      <figure class="globe-pullquote">
-        <blockquote class="globe-pullquote-quote heading-1"></blockquote>
-        <figcaption class="globe-pullquote-attribution">
-          <p class="globe-pullquote-name body-lg"></p>
-          <p class="globe-pullquote-role body-lg"></p>
+  <div class="globe__pullquote-pin">
+    <div class="globe__pullquote-rail">
+      <figure class="globe__pullquote">
+        <blockquote class="globe__pullquote-quote heading-1"></blockquote>
+        <figcaption class="globe__pullquote-attribution">
+          <p class="globe__pullquote-name body-lg"></p>
+          <p class="globe__pullquote-role body-lg"></p>
         </figcaption>
       </figure>
     </div>
   </div>
 
-  <div class="globe-modal" aria-hidden="true">
-    <div class="globe-modal-backdrop"></div>
+  <div class="globe__modal" aria-hidden="true">
+    <div class="globe__modal-backdrop"></div>
   </div>
 
-  <canvas class="globe-modal-canvas"></canvas>
+  <canvas class="globe__modal-canvas"></canvas>
 
-  <dialog class="globe-modal-chrome">
+  <dialog class="globe__modal-chrome">
     ${modalInfoHtml.trim()}
     <!-- sr-only alt for the WebGL photo; after the info so the heading is read first. -->
-    <span class="globe-modal-image sr-only" role="img"></span>
+    <span class="globe__modal-image sr-only" role="img"></span>
     <!-- Controls after the info scrim so they paint on top of it. -->
-    <button class="globe-modal-nav globe-modal-nav-prev" type="button" daa-ll="prev_card-1--globe_card_modal" aria-label="${escapeHtml(labels.prevCard)}">
+    <button class="globe__modal-nav globe__modal-nav--prev" type="button" daa-ll="prev_card-1--globe_card_modal" aria-label="${escapeHtml(labels.prevCard)}">
       ${CHEVRON_PREV}
     </button>
-    <div class="globe-modal-counter" aria-hidden="true"></div>
-    <span class="globe-modal-position sr-only" role="note"></span>
-    <button class="globe-modal-nav globe-modal-nav-next" type="button" daa-ll="next_card-2--globe_card_modal" aria-label="${escapeHtml(labels.nextCard)}">
+    <div class="globe__modal-counter" aria-hidden="true"></div>
+    <span class="globe__modal-position sr-only" role="note"></span>
+    <button class="globe__modal-nav globe__modal-nav--next" type="button" daa-ll="next_card-2--globe_card_modal" aria-label="${escapeHtml(labels.nextCard)}">
       ${CHEVRON_NEXT}
     </button>
-    <button class="globe-modal-close" type="button" daa-ll="close-3--globe_card_modal" aria-label="${escapeHtml(labels.closeBtn)}">
+    <button class="globe__modal-close" type="button" daa-ll="close-3--globe_card_modal" aria-label="${escapeHtml(labels.closeBtn)}">
       ${CLOSE_ICON}
     </button>
-    <span class="globe-modal-announce sr-only" aria-live="polite"></span>
+    <span class="globe__modal-announce sr-only" aria-live="polite"></span>
   </dialog>
 `;
 };
@@ -416,15 +420,15 @@ export function buildGlobeSkeleton(el, name, opts) {
   el.innerHTML = buildMarkup({
     name, labels, arcCopyHtml, modalInfoHtml: modalInfoHtml(gid),
   });
-  const hintEl = el.querySelector('.globe-hint-text');
+  const hintEl = el.querySelector('.globe__hint-text');
   if (touchHint.paras.length) hintEl.replaceChildren(...touchHint.paras);
   else hintEl.textContent = touchHint.text;
   if (pullQuote) {
     ['quote', 'name', 'role'].forEach((part) => {
-      el.querySelector(`.globe-pullquote-${part}`).textContent = pullQuote[part];
+      el.querySelector(`.globe__pullquote-${part}`).textContent = pullQuote[part];
     });
   } else {
-    el.querySelector('.globe-pullquote-pin').remove();
+    el.querySelector('.globe__pullquote-pin').remove();
   }
   return gid;
 }
