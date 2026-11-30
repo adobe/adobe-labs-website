@@ -120,6 +120,22 @@ Cards stay empty until indexed article pages exist. Index config lives at [tools
 
 **On each Labs article in DA**, put the page under `/research`, `/workflows`, `/sneaks`, or `/playground`, and author description, `og:image`, publication date, and `Image Aspect` (`1:1`, `4:5`, `3:2`, or `2:3`). The block drops `noindex` pages and section index pages (`/research/`, `/workflows/index`, and the other known sections).
 
+### globe-gallery
+
+A below-the-fold scroll block ported from the Adobe.com globe. Place it in its own section after the first screen so it does not delay the hero. The block reads items from an authored page on this site. It does not call an external API.
+
+Author the block as positional rows:
+
+| Row | Content |
+| --- | --- |
+| 1 | Arc copy. A heading, then body paragraphs |
+| 2 | A link to the data page. A path under `/fragments/` stays a link; the page does not inline it |
+| 3 | Hint text. First cell is the touch hint. Second cell is the desktop hint |
+| 4 | Optional accessible names, joined with \|\| |
+| 5 | Optional pull quote |
+
+Each section of the data page is one item: an image, copy, and a link. A section without an image is skipped. Video is ignored. Choosing an item opens a dialog with that image, copy, and link. Keyboard users tab through the items and open the same dialog. The entry animation is the scatter and arc from Adobe.com. Touch screens and small viewports use the barrel layout. The animation turns off when the visitor prefers reduced motion.
+
 ### Hero (first section)
 
 Keep the hero in its own first section. That is what makes the hero image load quickly.
@@ -325,6 +341,17 @@ Anything driven from `gsap.ticker` — Lenis is, in `scripts/section-scroll/init
 npm install
 npm run build:c2pa
 ```
+
+### Updating the vendored three.js library
+
+[three.js](https://threejs.org/) r160 (the globe) is vendored the same way. After bumping the version in `package.json`:
+
+```sh
+npm install
+npm run build:three
+```
+
+That writes `deps/three/dist/index.js`. Commit that file with the version change. The globe imports it from `blocks/globe-gallery/globe-gallery.js` and `scripts/globe/`. Do not load three.js from a CDN, and do not add it to `scripts.js` or `head.html`. It downloads only when a page includes the globe block.
 
 ## Query Indexes
 
