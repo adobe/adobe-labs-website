@@ -735,6 +735,15 @@ html.hero-intro body.appear .hero-full-screen .hero__content > * {
     background: var(--s2a-color-transparent-white-16);
     cursor: pointer;
 
+    /* On black, an icon alone reads cleaner than a filled box. */
+    @media (width < 48rem) {
+      background: none;
+
+      &:active {
+        background: var(--s2a-color-transparent-white-16);
+      }
+    }
+
     &:focus-visible {
       outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-knockout);
       outline-offset: var(--s2a-border-width-md);
