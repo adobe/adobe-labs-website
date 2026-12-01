@@ -794,7 +794,10 @@ export default async function decorate(block) {
   if (isArticleDetailPage()) {
     data.pageCategory = getMetadata('category');
   }
-  const heroVideo = block.classList.contains(VIDEO_PLAYER_CLASS) ? findHeroVideo(block) : null;
+  const isVideoPlayer = block.classList.contains(VIDEO_PLAYER_CLASS);
+  // The video player is always full-screen, so authors set one variant.
+  if (isVideoPlayer) block.classList.add('hero-full-screen');
+  const heroVideo = isVideoPlayer ? findHeroVideo(block) : null;
   data.videoPlayer = Boolean(heroVideo);
   buildHero(data, block);
   if (heroVideo) buildVideoPlayer(block, heroVideo);

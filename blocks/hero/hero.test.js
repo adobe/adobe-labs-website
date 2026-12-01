@@ -1013,7 +1013,7 @@ describe('hero video player variant', () => {
       ['<picture><img src="/hero.jpg" alt="Flowers"></picture>'],
       ['Show video icon', 'true'],
     ]);
-    block.classList.add('hero-full-screen', 'hero-video-player');
+    block.classList.add('hero-video-player');
     const main = placeInMain(block);
     if (!video) return { block, video: null };
 
@@ -1083,6 +1083,15 @@ describe('hero video player variant', () => {
     } finally {
       document.removeEventListener('section-scroll:reclassify', onReclassify);
     }
+  });
+
+  it('makes the hero full-screen without a second variant', async () => {
+    const { block } = setupPage();
+
+    await decorate(block);
+
+    expect(block).toHaveClass('hero-full-screen');
+    expect(block.closest('.section')).toHaveClass('hero-container--overlay');
   });
 
   it('only points the play button at a transcript when one is authored', async () => {
