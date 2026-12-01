@@ -703,17 +703,22 @@ html.hero-intro body.appear .hero-full-screen .hero__content > * {
     }
   }
 
-  /* Own row above the player on mobile, so it never covers the video. */
+  /* Own row above the player on mobile, so it never covers the video.
+     The end edge lines up with the header's Subscribe button (header.css). */
   .hero__stage-bar {
     display: flex;
     justify-content: flex-end;
-    padding: var(--s2a-spacing-xs) var(--s2a-section-spacing-sm);
+    padding: var(--s2a-spacing-xs) var(--s2a-spacing-md);
 
     @media (width >= 48rem) {
       position: absolute;
       z-index: 1;
-      inset-block-start: calc(var(--nav-height) + var(--s2a-spacing-sm));
-      inset-inline-end: var(--s2a-spacing-sm);
+      inset-block-start: var(--nav-height);
+      inset-inline-end: calc(
+        var(--s2a-spacing-xs)
+        + max(0px, (100% - 2 * var(--s2a-spacing-xs) - var(--site-max-inline-size)) / 2)
+        + var(--s2a-spacing-md)
+      );
       padding: 0;
     }
   }
