@@ -118,6 +118,16 @@ describe('coversPrevious', () => {
     expect(pair('section-rounded-blue', 'plain')).toBe(false);
   });
 
+  it('does not cover a hero while it plays its video', () => {
+    document.body.innerHTML = `
+      <main>
+        <div class="section hero-container"><div class="hero hero--playing"></div></div>
+        <div class="section section-rounded-default"></div>
+      </main>`;
+    const [previous, next] = document.querySelector('main').children;
+    expect(coversPrevious(previous, next)).toBe(false);
+  });
+
   it('treats adjacent default cards as one card', () => {
     expect(pair('section-rounded-default', 'section-rounded-default')).toBe(false);
   });
