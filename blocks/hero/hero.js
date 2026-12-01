@@ -12,7 +12,17 @@ import {
   isExternalLink,
   setGhostText,
   toSafeHttpUrl,
+  trackInteraction,
 } from '../../scripts/utils/utils.js';
+import {
+  bindWarmUp,
+  buildPlayerIframe,
+  buildStatus,
+  fetchVideoInfo,
+  getVideoData,
+  startPlayer,
+} from '../../scripts/utils/video.js';
+import { RECLASSIFY_EVENT } from '../../scripts/section-scroll/config-and-utils.js';
 
 const REDUCED_MOTION_MQ = '(prefers-reduced-motion: reduce)';
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -34,6 +44,13 @@ const FROST_DISPLACE = 18;
 const FROST_GRAIN_SIZE = 160; // higher = larger crystals
 const FROST_FREQ = 10 / FROST_GRAIN_SIZE;
 const FILTER_EPS = 0.01;
+
+const VIDEO_PLAYER_CLASS = 'hero-video-player';
+const PLAYING_CLASS = 'hero--playing';
+const PROMOTED_VIDEO_CLASS = 'video--in-hero';
+const CLOSE_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
+
+let heroTranscriptCount = 0;
 
 /** @type {number[]} */
 let introTimers = [];
@@ -88,6 +105,7 @@ function firstSection(block) {
  * @property {string} href Article URL from the headline link
  * @property {string} linkLabel
  * @property {boolean} [isVideo]
+ * @property {boolean} [videoPlayer] Hero plays the page's video block in place
  */
 
 /**
@@ -256,7 +274,8 @@ export function buildHero(data = {}, root = document.createElement('div')) {
   const headline = data.headline || '';
   const headlineTag = data.headlineTag || 'p';
   const linkLabel = data.linkLabel || '';
-  const isVideo = Boolean(data.isVideo);
+  const videoPlayer = Boolean(data.videoPlayer);
+  const isVideo = Boolean(data.isVideo) && !videoPlayer;
   const showCategory = Boolean(category) && Boolean(firstSection(root));
 
   const template = document.createElement('template');
@@ -314,16 +333,28 @@ export function buildHero(data = {}, root = document.createElement('div')) {
   if (pageCategory) pageCategoryEl.textContent = pageCategory;
   else pageCategoryEl.remove();
 
-  const wrapperLink = href ? document.createElement('a') : null;
+  // A play button can't sit inside a link, so the video player keeps the
+  // headline as a text link instead of wrapping the whole hero.
+  const wrapperLink = href && !videoPlayer ? document.createElement('a') : null;
   if (wrapperLink) wrapperLink.href = href;
   const external = isExternalLink(wrapperLink);
 
   const copy = fragment.querySelector('.hero__copy');
-  if (headline) copy.append(createHeadline(headlineTag, headline, external));
+  if (headline) {
+    const headlineEl = createHeadline(headlineTag, headline, external);
+    if (videoPlayer && href) {
+      const link = document.createElement('a');
+      link.className = 'hero__headline-link';
+      link.href = href;
+      link.append(...headlineEl.childNodes);
+      headlineEl.append(link);
+    }
+    copy.append(headlineEl);
+  }
   if (!copy.querySelector('.hero__category, .hero__headline')) copy.remove();
 
   const ctaText = fragment.querySelector('.hero__cta-text');
-  if (href && linkLabel) ctaText.textContent = linkLabel;
+  if (wrapperLink && linkLabel) ctaText.textContent = linkLabel;
   else ctaText.remove();
 
   const blockChildren = [...fragment.children];
@@ -356,6 +387,113 @@ export function buildHero(data = {}, root = document.createElement('div')) {
   root.replaceChildren(wrappedContent);
 
   return root;
+}
+
+/**
+ * The page's first video block, when the hero can play it. The hero decorates
+ * first, so an already decorated block (no raw rows left) is skipped.
+ *
+ * @param {Element} block Hero block
+ * @returns {{ video: Element, data: object }|null}
+ */
+function findHeroVideo(block) {
+  const video = [...document.querySelectorAll('main .video')]
+    .find((el) => !block.contains(el));
+  if (!video || video.querySelector('.video__poster, .video__player')) return null;
+  const data = getVideoData(video);
+  return data.source ? { video, data } : null;
+}
+
+/**
+ * Tells section scroll to reclassify, since the hero's height and its
+ * cover pair change when the player opens or closes.
+ */
+function notifyLayoutChange() {
+  document.dispatchEvent(new CustomEvent(RECLASSIFY_EVENT));
+}
+
+/**
+ * Adds a play button that swaps the hero for the page video's player.
+ * The video block keeps only its transcript, which names the button.
+ *
+ * @param {Element} block Hero block
+ * @param {{ video: Element, data: object }} heroVideo From `findHeroVideo`
+ */
+function buildVideoPlayer(block, { video, data }) {
+  const { source, hasCustomPlayLabel, transcriptCell } = data;
+  let { playLabel } = data;
+
+  heroTranscriptCount += 1;
+  const transcriptId = `hero-video-transcript-${heroTranscriptCount}`;
+  video.classList.add(PROMOTED_VIDEO_CLASS);
+  video.dataset.transcriptId = transcriptId;
+  const hasTranscript = Boolean(getCellText(transcriptCell));
+
+  const play = document.createElement('button');
+  play.type = 'button';
+  play.className = 'hero__play';
+  play.setAttribute('aria-label', playLabel);
+  if (hasTranscript) play.setAttribute('aria-describedby', transcriptId);
+  play.append(buildPlayIcon().icon);
+  bindWarmUp(play, source);
+
+  const content = block.querySelector('.hero__content');
+  content.insertBefore(play, content.querySelector('.hero__top-row, .hero__copy'));
+
+  const status = buildStatus();
+  block.append(status);
+
+  const close = () => {
+    block.querySelector('.hero__stage')?.remove();
+    block.classList.remove(PLAYING_CLASS);
+    status.textContent = '';
+    play.hidden = false;
+    play.focus();
+    notifyLayoutChange();
+  };
+
+  const open = () => {
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'hero__close';
+    closeButton.setAttribute('aria-label', 'Close video');
+    closeButton.innerHTML = CLOSE_ICON_SVG;
+    closeButton.addEventListener('click', close);
+
+    const bar = document.createElement('div');
+    bar.className = 'hero__stage-bar';
+    bar.append(closeButton);
+
+    const iframe = buildPlayerIframe(source, playLabel);
+    if (hasTranscript) iframe.setAttribute('aria-describedby', transcriptId);
+    const player = document.createElement('div');
+    player.className = 'hero__player';
+    player.append(iframe);
+
+    const stage = document.createElement('div');
+    stage.className = 'hero__stage';
+    stage.append(bar, player);
+
+    play.hidden = true;
+    block.classList.add(PLAYING_CLASS);
+    block.append(stage);
+    status.textContent = 'Video player loaded';
+    iframe.focus();
+    startPlayer(iframe, source);
+    notifyLayoutChange();
+  };
+
+  play.addEventListener('click', () => {
+    trackInteraction('video-play', window.location.href);
+    open();
+  });
+
+  if (hasCustomPlayLabel) return;
+  fetchVideoInfo(source).then(({ title }) => {
+    if (!title) return;
+    playLabel = `Play video: ${title}`;
+    play.setAttribute('aria-label', playLabel);
+  });
 }
 
 function svgEl(name, attrs) {
@@ -656,7 +794,10 @@ export default async function decorate(block) {
   if (isArticleDetailPage()) {
     data.pageCategory = getMetadata('category');
   }
+  const heroVideo = block.classList.contains(VIDEO_PLAYER_CLASS) ? findHeroVideo(block) : null;
+  data.videoPlayer = Boolean(heroVideo);
   buildHero(data, block);
+  if (heroVideo) buildVideoPlayer(block, heroVideo);
   const section = firstSection(block);
   if (!section || !block.classList.contains('hero-full-screen')) return;
   section.classList.add('hero-container--overlay');

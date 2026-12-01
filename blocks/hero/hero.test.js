@@ -996,3 +996,109 @@ describe('hero block', () => {
     });
   });
 });
+
+describe('hero video player variant', () => {
+  const VIDEO_ID = '1F-5bZC_M7Q';
+  const WATCH_URL = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
+
+  /**
+   * Builds a page with a hero-video-player hero and an undecorated video block.
+   *
+   * @param {{ video?: boolean, transcript?: boolean, headline?: string }} [options]
+   * @returns {{ block: HTMLElement, video: HTMLElement|null }}
+   */
+  function setupPage({ video = true, transcript = true, headline = '<h1>Project Clean Take</h1>' } = {}) {
+    const block = createHeroBlock([
+      ['Sneaks', 'Oct 2026', headline],
+      ['<picture><img src="/hero.jpg" alt="Flowers"></picture>'],
+      ['Show video icon', 'true'],
+    ]);
+    block.classList.add('hero-full-screen', 'hero-video-player');
+    const main = placeInMain(block);
+    if (!video) return { block, video: null };
+
+    const section = document.createElement('div');
+    section.className = 'section section-rounded-default';
+    const videoBlock = document.createElement('div');
+    videoBlock.className = 'video';
+    videoBlock.innerHTML = `<div><div>YouTube URL</div><div><a href="${WATCH_URL}">${WATCH_URL}</a></div></div>`;
+    if (transcript) {
+      videoBlock.insertAdjacentHTML('beforeend', '<div><div>Transcript</div><div><p>Hello.</p></div></div>');
+    }
+    section.append(videoBlock);
+    main.append(section);
+    return { block, video: videoBlock };
+  }
+
+  it('adds a play button named from the video and loads no player', async () => {
+    const { block, video } = setupPage();
+
+    await decorate(block);
+
+    const play = within(block).getByRole('button', { name: `Play video ${VIDEO_ID}` });
+    expect(play).toHaveClass('hero__play');
+    expect(block.querySelector('iframe')).toBeNull();
+    expect(video).toHaveClass('video--in-hero');
+    expect(play).toHaveAttribute('aria-describedby', video.dataset.transcriptId);
+  });
+
+  it('skips the decorative video icon and the whole-card link', async () => {
+    const { block } = setupPage({ headline: '<h1><a href="/sneaks/clean-take">Project Clean Take</a></h1>' });
+
+    await decorate(block);
+
+    expect(within(block).queryByText('Video article')).toBeNull();
+    expect(block.querySelector('.hero__link-wrap')).toBeNull();
+    expect(block.querySelector('.hero__cta-text')).toBeNull();
+    const link = block.querySelector('h1 a.hero__headline-link');
+    expect(link).toHaveAttribute('href', expect.stringMatching(/\/sneaks\/clean-take$/));
+  });
+
+  it('plays in the hero and closes back to the poster', async () => {
+    const { block } = setupPage();
+    const onReclassify = jest.fn();
+    document.addEventListener('section-scroll:reclassify', onReclassify);
+
+    try {
+      await decorate(block);
+      const play = block.querySelector('.hero__play');
+      play.click();
+
+      const iframe = block.querySelector('.hero__stage .hero__player iframe');
+      expect(iframe).toBeTruthy();
+      expect(block).toHaveClass('hero--playing');
+      expect(play.hidden).toBe(true);
+      expect(document.activeElement).toBe(iframe);
+      expect(within(block).getByRole('status')).toHaveTextContent('Video player loaded');
+      expect(block.querySelector('h1')).toHaveTextContent('Project Clean Take');
+      expect(onReclassify).toHaveBeenCalledTimes(1);
+
+      within(block).getByRole('button', { name: 'Close video' }).click();
+
+      expect(block.querySelector('.hero__stage')).toBeNull();
+      expect(block).not.toHaveClass('hero--playing');
+      expect(play.hidden).toBe(false);
+      expect(document.activeElement).toBe(play);
+      expect(onReclassify).toHaveBeenCalledTimes(2);
+    } finally {
+      document.removeEventListener('section-scroll:reclassify', onReclassify);
+    }
+  });
+
+  it('only points the play button at a transcript when one is authored', async () => {
+    const { block } = setupPage({ transcript: false });
+
+    await decorate(block);
+
+    expect(block.querySelector('.hero__play')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('renders a normal full-screen hero when the page has no video block', async () => {
+    const { block } = setupPage({ video: false });
+
+    await decorate(block);
+
+    expect(block.querySelector('.hero__play')).toBeNull();
+    expect(block.querySelector('.hero__headline')).toHaveTextContent('Project Clean Take');
+  });
+});
