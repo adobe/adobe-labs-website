@@ -634,12 +634,20 @@ html.hero-intro body.appear .hero-full-screen .hero__content > * {
       outline-offset: var(--s2a-border-width-md);
     }
 
-    /* Centered on the image from tablet up; its grid row is dropped below. */
     @media (width >= 48rem) {
       position: absolute;
       inset-block-start: 50%;
       inset-inline-start: 50%;
       translate: -50% -50%;
+    }
+
+    .play-icon {
+      @media (width >= 48rem) {
+        --play-icon-size: 5rem;
+        --play-icon-svg-size: 1.875rem;
+        --play-icon-radius: 0.9375rem;
+        --play-icon-blur: var(--s2a-blur-sm);
+      }
     }
   }
 
@@ -653,8 +661,6 @@ html.hero-intro body.appear .hero-full-screen .hero__content > * {
     }
   }
 
-  /* Playing: the hero becomes the player's height, below the sticky header.
-     Copy is clipped rather than removed so the h1 stays in the a11y tree. */
   &.hero--playing {
     min-height: 0;
     max-height: none;
@@ -681,7 +687,6 @@ html.hero-intro body.appear .hero-full-screen .hero__content > * {
     }
   }
 
-  /* Opaque and above the image, which stays in place underneath. */
   .hero__stage {
     position: relative;
     z-index: 1;
@@ -703,8 +708,6 @@ html.hero-intro body.appear .hero-full-screen .hero__content > * {
     }
   }
 
-  /* Own row above the player on mobile, so it never covers the video.
-     The end edge lines up with the header's Subscribe button (header.css). */
   .hero__stage-bar {
     display: flex;
     justify-content: flex-end;
@@ -735,7 +738,6 @@ html.hero-intro body.appear .hero-full-screen .hero__content > * {
     background: var(--s2a-color-transparent-white-16);
     cursor: pointer;
 
-    /* On black, an icon alone reads cleaner than a filled box. */
     @media (width < 48rem) {
       background: none;
 
