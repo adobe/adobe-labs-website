@@ -727,7 +727,7 @@ html.hero-intro body.appear .hero-full-screen .hero__content > * {
     border: 0;
     border-radius: var(--s2a-border-radius-6);
     color: var(--s2a-color-content-knockout);
-    background: rgb(0 0 0 / 64%);
+    background: var(--s2a-color-transparent-white-16);
     cursor: pointer;
 
     &:focus-visible {
