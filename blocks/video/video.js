@@ -181,6 +181,19 @@ function buildVideo(data, block) {
 }
 
 /**
+ * Removes a video block and its wrapper once empty.
+ *
+ * @param {Element} block The video block element
+ */
+function removeBlock(block) {
+  const wrapper = block.parentElement;
+  block.remove();
+  if (wrapper?.classList.contains('video-wrapper') && !wrapper.children.length) {
+    wrapper.remove();
+  }
+}
+
+/**
  * Removes an unusable video block and its empty wrapper.
  *
  * @param {Element} block The video block element
@@ -189,11 +202,23 @@ function buildVideo(data, block) {
 function discardBrokenBlock(block, href) {
   // eslint-disable-next-line no-console
   console.warn(`Video block: contains a broken video link${href ? ` (${href})` : ''}. Skipped rendering of the block.`);
-  const wrapper = block.parentElement;
-  block.remove();
-  if (wrapper?.classList.contains('video-wrapper') && !wrapper.children.length) {
-    wrapper.remove();
+  removeBlock(block);
+}
+
+/**
+ * A video the hero plays in place keeps only its transcript here, under the
+ * id the hero's play button already points to.
+ *
+ * @param {Element} block The video block, marked by the hero
+ */
+function buildPromotedVideo(block) {
+  const transcript = buildTranscript(getVideoData(block).transcriptCell);
+  if (!transcript) {
+    removeBlock(block);
+    return;
   }
+  if (block.dataset.transcriptId) transcript.id = block.dataset.transcriptId;
+  block.replaceChildren(transcript);
 }
 
 /**
@@ -206,6 +231,10 @@ function discardBrokenBlock(block, href) {
  */
 export default function decorate(block) {
   if (block.querySelector('.video__poster, .video__player')) return;
+  if (block.classList.contains('video--in-hero')) {
+    buildPromotedVideo(block);
+    return;
+  }
   const data = getVideoData(block);
   if (!data.source || !data.videoId) {
     discardBrokenBlock(block, data.href);
