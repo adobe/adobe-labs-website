@@ -57,6 +57,21 @@ let introScrollHandler;
 let fastTrackRaf;
 /** True after the section-rise playback rate is scheduled. */
 let sectionRiseFastTracked = false;
+let headlineIdCount = 0;
+
+/**
+ * Next unused `hero-headline-N` id. Several heroes can share a page.
+ *
+ * @returns {string}
+ */
+function uniqueHeadlineId() {
+  let id;
+  do {
+    headlineIdCount += 1;
+    id = `hero-headline-${headlineIdCount}`;
+  } while (document.getElementById(id));
+  return id;
+}
 
 /**
  * Whether this hero sits in the first section of `main`.
@@ -347,7 +362,15 @@ export function buildHero(data = {}, root = document.createElement('div')) {
       ].filter(Boolean).join(', ');
       if (name) wrapperLink.setAttribute('aria-label', name);
     }
-    wrappedContent = wrapperLink;
+    // A linked hero features another page, so expose it as an article named by its title.
+    wrappedContent = document.createElement('article');
+    wrappedContent.className = 'hero__article';
+    const headlineEl = wrapperLink.querySelector('.hero__headline-text');
+    if (headlineEl) {
+      headlineEl.id = uniqueHeadlineId();
+      wrappedContent.setAttribute('aria-labelledby', headlineEl.id);
+    }
+    wrappedContent.append(wrapperLink);
   } else {
     wrappedContent = document.createDocumentFragment();
     blockChildren.forEach((child) => wrappedContent.appendChild(child));
