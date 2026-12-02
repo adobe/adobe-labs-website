@@ -995,4 +995,162 @@ describe('hero block', () => {
       }
     });
   });
+
+  describe('background video', () => {
+    const VIDEO_URL = 'https://main--adobe-labs-website--adobe.aem.page/media_1a2b3c.mp4';
+    let playSpy;
+    let pauseSpy;
+
+    beforeEach(() => {
+      playSpy = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+      pauseSpy = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    function createVideoHero(extraRows = []) {
+      return createHeroBlock([
+        ['Research', '5.24.26', '<a href="/article">Headline</a>', 'Read'],
+        ['<picture><img src="hero.jpg" alt="hero"></picture>'],
+        ['Background Video', `<a href="${VIDEO_URL}">${VIDEO_URL}</a>`],
+        ...extraRows,
+      ]);
+    }
+
+    it('adds a muted, looping, hidden video over the poster without leaking the rows', async () => {
+      const block = createVideoHero([['Video Description', 'Paint swirls across a canvas.']]);
+      const main = placeInMain(block);
+
+      await decorate(block);
+
+      const video = block.querySelector('.hero__media video');
+      expect(block).toHaveClass('hero--background-video');
+      expect(block.querySelector('.hero__media img')).toBeTruthy();
+      expect(video.muted).toBe(true);
+      expect(video).toHaveAttribute('muted');
+      expect(video.loop).toBe(true);
+      expect(video.playsInline).toBe(true);
+      expect(video).toHaveAttribute('aria-hidden', 'true');
+      expect(video).not.toHaveAttribute('controls');
+      expect(block.textContent).not.toContain('Background Video');
+      expect(block.textContent).not.toContain(VIDEO_URL);
+      expect(within(block).getByText('Paint swirls across a canvas.')).toHaveClass('visually-hidden');
+      expect(block.querySelector('.hero__date')).toHaveTextContent('5.24.26');
+      expect(block.querySelector('.hero__cta-text')).toHaveTextContent('Read');
+
+      const toggle = within(block).getByRole('button', { name: 'Pause background video' });
+      expect(toggle.closest('a')).toBeNull();
+      main.remove();
+    });
+
+    it('loads and plays the video once the page settles, and toggles with the button', async () => {
+      const block = createVideoHero();
+      const main = placeInMain(block);
+
+      await decorate(block);
+
+      const video = block.querySelector('.hero__media video');
+      expect(video.src).toBe(VIDEO_URL);
+      expect(playSpy).toHaveBeenCalled();
+
+      video.dispatchEvent(new Event('playing'));
+      expect(block).toHaveClass('hero--video-playing');
+
+      within(block).getByRole('button', { name: 'Pause background video' }).click();
+      expect(pauseSpy).toHaveBeenCalled();
+
+      const toggle = within(block).getByRole('button', { name: 'Play background video' });
+      playSpy.mockClear();
+      toggle.click();
+      expect(playSpy).toHaveBeenCalledTimes(1);
+      expect(toggle).toHaveAttribute('aria-label', 'Pause background video');
+      main.remove();
+    });
+
+    it('does not load the video when reduced motion is preferred until Play is pressed', async () => {
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = jest.fn((query) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        addEventListener: jest.fn(),
+      }));
+
+      try {
+        const block = createVideoHero();
+        const main = placeInMain(block);
+
+        await decorate(block);
+
+        const video = block.querySelector('.hero__media video');
+        expect(video).not.toHaveAttribute('src');
+        expect(playSpy).not.toHaveBeenCalled();
+
+        within(block).getByRole('button', { name: 'Play background video' }).click();
+        expect(video.src).toBe(VIDEO_URL);
+        expect(playSpy).toHaveBeenCalledTimes(1);
+        main.remove();
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    });
+
+    it('shows Play when the browser blocks autoplay', async () => {
+      playSpy.mockRejectedValue(new DOMException('blocked', 'NotAllowedError'));
+      const block = createVideoHero();
+      const main = placeInMain(block);
+
+      await decorate(block);
+      await Promise.resolve();
+
+      expect(within(block).getByRole('button', { name: 'Play background video' })).toBeTruthy();
+      main.remove();
+    });
+
+    it('turns a DA media-browser link into a same-origin video URL', async () => {
+      const block = createHeroBlock([
+        ['<a href="/article">Headline</a>'],
+        ['<picture><img src="hero.jpg" alt="hero"></picture>'],
+        ['Background Video', '<a href="https://da.live/media#/adobe/adobe-labs-website/drafts/flower-hero.mp4">video</a>'],
+      ]);
+      const main = placeInMain(block);
+
+      await decorate(block);
+
+      const video = block.querySelector('.hero__media video');
+      expect(video.src).toBe(new URL('/drafts/flower-hero.mp4', window.location.href).href);
+      main.remove();
+    });
+
+    it('ignores a background video link that is not an MP4', async () => {
+      const block = createHeroBlock([
+        ['<a href="/article">Headline</a>'],
+        ['<picture><img src="hero.jpg" alt="hero"></picture>'],
+        ['Background Video', '<a href="https://www.youtube.com/watch?v=abc">YouTube</a>'],
+      ]);
+      const main = placeInMain(block);
+
+      await decorate(block);
+
+      expect(block.querySelector('video')).toBeNull();
+      expect(block.querySelector('.hero__controls')).toBeNull();
+      expect(block).not.toHaveClass('hero--background-video');
+      expect(block.textContent).not.toContain('YouTube');
+      main.remove();
+    });
+
+    it('skips the background video on the video player variant', async () => {
+      const block = createVideoHero([['Video Description', 'Paint swirls across a canvas.']]);
+      block.classList.add('hero-video-player');
+      const main = placeInMain(block);
+
+      await decorate(block);
+
+      expect(block.querySelector('video')).toBeNull();
+      expect(block.querySelector('.hero__controls')).toBeNull();
+      expect(block.textContent).not.toContain('Paint swirls');
+      expect(block.querySelector('.hero__media img')).toBeTruthy();
+      main.remove();
+    });
+  });
 });
