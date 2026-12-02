@@ -1,0 +1,190 @@
+/*
+ * Image lightbox — loaded on demand by scripts/utils/lightbox.js.
+ */
+
+html.lightbox-open {
+  overflow: hidden;
+}
+
+/* Trigger: a full-cover button over a block's image. */
+.lightbox-media {
+  position: relative;
+  isolation: isolate;
+}
+
+.lightbox-trigger {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--s2a-border-radius-xs);
+  background-color: transparent;
+  cursor: url("../icons/cursor-zoom-in.svg") 8 7, zoom-in;
+  transition: background-color 0.2s ease;
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: rgb(0 0 0 / 20%);
+    }
+  }
+
+  &:focus-visible {
+    outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+    outline-offset: var(--s2a-border-width-md);
+  }
+}
+
+/* Keeps the content credentials pin clickable above the trigger. */
+.lightbox-media .cr-pin-button {
+  z-index: 2;
+}
+
+/* Dialog: fills the viewport with the page surface. */
+.lightbox {
+  --lightbox-padding-block: var(--s2a-spacing-3xl);
+
+  /* Matches the page gutter, so the enlarged image is never narrower than the on-page one. */
+  --lightbox-padding-inline: var(--s2a-spacing-md);
+  --lightbox-duration: 0.2s;
+
+  /* Solid, so the button stays visible over the image as it scrolls beneath. */
+  --lightbox-close-background: var(--s2a-color-gray-100);
+  --lightbox-close-background-hover: var(--s2a-color-gray-400);
+  --lightbox-close-color: var(--s2a-color-gray-700);
+
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: var(--lightbox-padding-block) var(--lightbox-padding-inline);
+  border: 0;
+
+  /* A tall image keeps its full width and the dialog scrolls to show the rest. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  opacity: 0;
+
+  /* The top layer keeps the light canvas unless the surface and color-scheme are set here. */
+  background-color: var(--s2a-color-background-default);
+  color: var(--s2a-color-content-default);
+  color-scheme: light;
+  transition:
+    opacity var(--lightbox-duration) ease,
+    display var(--lightbox-duration) allow-discrete,
+    overlay var(--lightbox-duration) allow-discrete;
+
+  :root[data-theme="dark"] & {
+    --lightbox-close-background: var(--s2a-color-gray-700);
+    --lightbox-close-background-hover: var(--s2a-color-gray-600);
+    --lightbox-close-color: var(--s2a-color-gray-400);
+
+    color-scheme: dark;
+  }
+
+  @media (width >= 48rem) {
+    --lightbox-padding-block: calc(var(--s2a-spacing-3xl) + var(--s2a-spacing-xs));
+  }
+
+  &[open] {
+    display: flex;
+    opacity: 1;
+  }
+
+  &::backdrop {
+    background-color: transparent;
+  }
+}
+
+@starting-style {
+  .lightbox[open] {
+    opacity: 0;
+  }
+}
+
+/*
+ * Auto margins centre a short image vertically, and collapse to zero for a
+ * tall one so its top is never scrolled out of reach.
+ */
+.lightbox__media {
+  width: 100%;
+  margin: auto;
+  transform: scale(0.96);
+  transition: transform var(--lightbox-duration) ease;
+
+  .lightbox[open] & {
+    transform: none;
+  }
+
+  picture {
+    display: block;
+  }
+}
+
+@starting-style {
+  .lightbox[open] .lightbox__media {
+    transform: scale(0.96);
+  }
+}
+
+/* Up to the available width, but never past the image's intrinsic width (its `width` attribute). */
+.lightbox__image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+  border-radius: var(--s2a-border-radius-xs);
+}
+
+.lightbox__close {
+  /* Fixed, so it stays in view while a tall image scrolls. */
+  position: fixed;
+  z-index: 1;
+  top: var(--s2a-spacing-xs);
+  right: var(--s2a-spacing-xs);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--s2a-border-radius-6);
+  background-color: var(--lightbox-close-background);
+  color: var(--lightbox-close-color);
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+
+  &:hover {
+    background-color: var(--lightbox-close-background-hover);
+  }
+
+  &:focus-visible {
+    outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+    outline-offset: var(--s2a-border-width-md);
+  }
+}
+
+.lightbox__close-icon {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lightbox,
+  .lightbox__media,
+  .lightbox-trigger,
+  .lightbox__close {
+    transition: none;
+  }
+
+  .lightbox__media {
+    transform: none;
+  }
+}

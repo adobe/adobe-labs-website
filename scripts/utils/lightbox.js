@@ -1,0 +1,154 @@
+/**
+ * @file Image lightbox. A block calls `attachLightbox()` on an image's media
+ * container to make the image open full-viewport in a modal `<dialog>`.
+ * Shared from `/scripts/` so any block can opt in without a cross-block import.
+ */
+import { loadCSS } from '../aem.js';
+import { fromHTML } from './utils.js';
+
+const OPEN_CLASS = 'lightbox-open';
+
+/** Spectrum 2 close icon (20px), exported from the design. */
+const CLOSE_ICON = `
+  <svg class="lightbox__close-icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+    <path fill="currentColor" d="M11.06 10.002 16.267 4.796a.75.75 0 1 0-1.06-1.061L10 8.941 4.793 3.735a.75.75 0 1 0-1.06 1.06l5.206 5.207-5.206 5.206a.75.75 0 1 0 1.06 1.06L10 11.063l5.207 5.206a.75.75 0 1 0 1.06-1.06z"/>
+  </svg>`;
+
+/**
+ * Loads the lightbox stylesheet. `loadCSS` dedupes, so repeat calls are cheap.
+ *
+ * @returns {Promise<void>}
+ */
+function loadLightboxCSS() {
+  return loadCSS(`${window.hlx?.codeBasePath ?? ''}/styles/lightbox.css`);
+}
+
+/**
+ * The original-size file for an EDS media image. The page keeps its width-limited
+ * renditions; leaving `width` off makes the media bus serve the source dimensions,
+ * still compressed (WebP, with the original format as the fallback).
+ *
+ * @param {URL} url Media URL of the page image
+ * @param {string} alt
+ * @returns {HTMLPictureElement}
+ */
+function buildOriginalPicture(url, alt) {
+  const { origin, pathname } = url;
+  const ext = pathname.split('.').pop();
+  const picture = document.createElement('picture');
+  const webp = document.createElement('source');
+  webp.type = 'image/webp';
+  webp.srcset = `${origin}${pathname}?format=webply&optimize=medium`;
+  const img = document.createElement('img');
+  img.src = `${origin}${pathname}?format=${ext}&optimize=medium`;
+  img.alt = alt;
+  img.loading = 'eager';
+  picture.append(webp, img);
+  return picture;
+}
+
+/**
+ * The enlarged image at its original size. Images not served from the media bus
+ * (no `media_` path) are cloned as-is, since the query params would not apply.
+ *
+ * @param {HTMLImageElement} img Image shown on the page
+ * @returns {Element} `<picture>` or `<img>` for the dialog
+ */
+function buildEnlargedImage(img) {
+  const url = new URL(img.currentSrc || img.src, window.location.href);
+  const media = url.pathname.includes('/media_')
+    ? buildOriginalPicture(url, img.alt)
+    : Object.assign(img.cloneNode(), { loading: 'eager' });
+
+  // EDS writes the source asset's dimensions to `width`/`height`. They reserve
+  // space while the file loads; without them the loaded file sets the size.
+  const enlarged = media.querySelector('img') || media;
+  const width = img.getAttribute('width');
+  const height = img.getAttribute('height');
+  if (width && height) {
+    enlarged.setAttribute('width', width);
+    enlarged.setAttribute('height', height);
+  } else {
+    enlarged.removeAttribute('width');
+    enlarged.removeAttribute('height');
+  }
+  enlarged.className = 'lightbox__image';
+  return media;
+}
+
+/**
+ * Removes the dialog once its exit transition (if any) has finished.
+ *
+ * @param {HTMLDialogElement} dialog
+ * @returns {Promise<void>}
+ */
+async function removeAfterTransition(dialog) {
+  const animations = dialog.getAnimations?.({ subtree: true }) ?? [];
+  await Promise.allSettled(animations.map((animation) => animation.finished));
+  dialog.remove();
+}
+
+/**
+ * Opens `img` enlarged in a modal dialog. Esc, the close button, or a click
+ * outside the image closes it; the browser returns focus to the trigger.
+ *
+ * @param {HTMLImageElement} img Image shown on the page
+ * @returns {Promise<HTMLDialogElement>} The open dialog
+ */
+export async function openLightbox(img) {
+  await loadLightboxCSS();
+
+  const label = img.alt ? `Enlarged image: ${img.alt}` : 'Enlarged image';
+  const dialog = fromHTML(`
+    <dialog class="lightbox">
+      <button type="button" class="lightbox__close" aria-label="Close">${CLOSE_ICON}</button>
+      <div class="lightbox__media"></div>
+    </dialog>
+  `);
+  dialog.setAttribute('aria-label', label);
+
+  const mediaSlot = dialog.querySelector('.lightbox__media');
+  mediaSlot.append(buildEnlargedImage(img));
+
+  dialog.querySelector('.lightbox__close').addEventListener('click', () => dialog.close());
+  // The dialog fills the viewport, so anything that is not the image is "backdrop".
+  dialog.addEventListener('click', (event) => {
+    if (!event.target.closest('.lightbox__image, .lightbox__close')) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    document.documentElement.classList.remove(OPEN_CLASS);
+    removeAfterTransition(dialog);
+  }, { once: true });
+
+  document.body.append(dialog);
+  dialog.showModal();
+  document.documentElement.classList.add(OPEN_CLASS);
+  return dialog;
+}
+
+/**
+ * Makes the image inside `media` open in the lightbox. Adds a full-cover
+ * button over the image (rather than wrapping it) so features that wrap the
+ * `<picture>` themselves — such as the content credentials pin — keep working.
+ * The button is added once the stylesheet has loaded, so it never shows unstyled.
+ *
+ * @param {Element} media Container holding the image; becomes the positioning context
+ * @returns {Promise<HTMLButtonElement|null>} The trigger, or null when there is no image
+ */
+export async function attachLightbox(media) {
+  const img = media?.querySelector('img');
+  if (!img) return null;
+
+  await loadLightboxCSS();
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'lightbox-trigger';
+  trigger.setAttribute('aria-haspopup', 'dialog');
+  trigger.setAttribute('aria-label', img.alt ? `Enlarge image: ${img.alt}` : 'Enlarge image');
+  trigger.addEventListener('click', () => openLightbox(img));
+
+  media.classList.add('lightbox-media');
+  media.append(trigger);
+  return trigger;
+}
