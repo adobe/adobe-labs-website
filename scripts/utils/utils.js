@@ -716,13 +716,26 @@ export function buildAuthorByline() {
 }
 
 /**
+ * `.article-meta` element: an `<aside>` at the top, and a `<footer>` at
+ * the bottom, where it closes the article.
+ *
+ * @param {'top'|'bottom'} position Which meta instance this is
+ * @returns {HTMLElement}
+ */
+function createArticleMetaElement(position) {
+  const meta = document.createElement(position === 'bottom' ? 'footer' : 'aside');
+  meta.className = `article-meta article-meta--${position}`;
+  return meta;
+}
+
+/**
  * Meta section container shared by the top and bottom of an article. Holds
  * the author byline today; action buttons (copy/download/feedback) join it
  * in the same container later (ADBLABS-144/ADBLABS-155).
  *
- * Returns the `<aside class="article-meta">` wrapped in a plain, classless
- * `<div>`. Two reasons:
- *  - `<aside>`, not `<div>`, for the meta element itself: once
+ * Returns the `.article-meta` element (see `createArticleMetaElement`)
+ * wrapped in a plain, classless `<div>`. Two reasons:
+ *  - `<aside>`/`<footer>`, not `<div>`, for the meta element itself: once
  *    `decorateSections` wraps it, a `<div class="article-meta">` here would
  *    land at exactly `div.section > div > div` — the same generic depth
  *    `decorateBlocks` uses to detect a block and try to load
@@ -732,7 +745,7 @@ export function buildAuthorByline() {
  *  - The outer classless `<div>` forces `decorateSections` to give this its
  *    own section-level wrapper instead of merging it into the neighboring
  *    `.default-content-wrapper` (its algorithm only starts a new wrapper on
- *    a `<div>`; an `<aside>` alone would be swept into whatever "default
+ *    a `<div>`; an `<aside>`/`<footer>` alone would be swept into whatever "default
  *    content" run it lands next to). Sitting inside `.default-content-wrapper`
  *    would cap the meta section to that wrapper's narrow, fixed
  *    `--article-content-inline-size-sm`, overriding the wider, breakpoint-
@@ -747,8 +760,7 @@ export function buildAuthorByline() {
  * @returns {HTMLDivElement}
  */
 function buildArticleMeta(position) {
-  const meta = document.createElement('aside');
-  meta.className = `article-meta article-meta--${position}`;
+  const meta = createArticleMetaElement(position);
   const byline = buildAuthorByline();
   if (byline) meta.append(byline);
 
@@ -1217,18 +1229,13 @@ function bindArticleMetaActions(main) {
 }
 
 /**
- * Accessible name for a complementary landmark. Distinguishes the duplicate
- * top/bottom asides for screen reader landmark lists.
+ * Accessible name for the top aside's complementary landmark and the
+ * bottom footer.
  *
  * @param {Element} meta `.article-meta` element
- * @param {'top'|'bottom'} position Which instance this is
  */
-function nameArticleMeta(meta, position) {
-  if (meta.hasAttribute('aria-label')) return;
-  meta.setAttribute(
-    'aria-label',
-    position === 'bottom' ? 'Article details, bottom of article' : 'Article details',
-  );
+function nameArticleMeta(meta) {
+  if (!meta.hasAttribute('aria-label')) meta.setAttribute('aria-label', 'Article details');
 }
 
 /**
@@ -1246,7 +1253,7 @@ function articleMetaPosition(meta, index, total) {
 }
 
 /**
- * Empty `.article-meta` shell matching ADBLABS-130: an `<aside>` (so
+ * Empty `.article-meta` shell matching ADBLABS-130: an `<aside>`/`<footer>` (so
  * `decorateBlocks` does not treat it as a block) inside a classless `<div>`
  * (so `decorateSections` gives it its own wrapper instead of folding it into
  * `.default-content-wrapper`). Width/centering of that wrapper is owned by
@@ -1257,9 +1264,8 @@ function articleMetaPosition(meta, index, total) {
  * @returns {{ wrapper: HTMLDivElement, meta: HTMLElement }}
  */
 function createArticleMetaWrapper(position) {
-  const meta = document.createElement('aside');
-  meta.className = `article-meta article-meta--${position}`;
-  nameArticleMeta(meta, position);
+  const meta = createArticleMetaElement(position);
+  nameArticleMeta(meta);
   const wrapper = document.createElement('div');
   wrapper.append(meta);
   return { wrapper, meta };
@@ -1325,7 +1331,7 @@ function ensureArticleMetaElements(main) {
 /**
  * Injects Copy URL, a metadata-gated Download, and Feedback into each `.article-meta`
  * on the article (top and bottom). If the byline has not created those
- * containers yet, builds the same aside+wrapper fallback. No-op on
+ * containers yet, builds the same meta+wrapper fallback. No-op on
  * non-article pages or fragment mains.
  *
  * @param {Element} main The page's main element
@@ -1339,7 +1345,7 @@ export function buildArticleMetaActions(main) {
 
   metas.forEach((meta, index) => {
     const position = articleMetaPosition(meta, index, metas.length);
-    nameArticleMeta(meta, position);
+    nameArticleMeta(meta);
     if (meta.querySelector('.article-meta__actions')) return;
     const group = createMetaActionGroup(position);
     if (group) meta.append(group);
