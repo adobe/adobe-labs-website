@@ -21,7 +21,7 @@ html.lightbox-open {
   border: 0;
   border-radius: var(--s2a-border-radius-xs);
   background-color: transparent;
-  cursor: url("../icons/cursor-zoom-in.svg") 8 7, zoom-in;
+  cursor: zoom-in;
   transition: background-color 0.2s ease;
 
   @media (hover: hover) {
