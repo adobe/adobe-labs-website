@@ -53,6 +53,7 @@ html.lightbox-open {
   --lightbox-close-background: var(--s2a-color-gray-100);
   --lightbox-close-background-hover: var(--s2a-color-gray-400);
   --lightbox-close-color: var(--s2a-color-gray-700);
+  --lightbox-close-color-hover: var(--lightbox-close-color);
 
   box-sizing: border-box;
   position: fixed;
@@ -83,6 +84,9 @@ html.lightbox-open {
     --lightbox-close-background: var(--s2a-color-gray-700);
     --lightbox-close-background-hover: var(--s2a-color-gray-600);
     --lightbox-close-color: var(--s2a-color-gray-400);
+
+    /* Lighter on hover to keep 3:1 icon contrast against the gray-600 background. */
+    --lightbox-close-color-hover: var(--s2a-color-gray-200);
 
     color-scheme: dark;
   }
@@ -158,10 +162,11 @@ html.lightbox-open {
   background-color: var(--lightbox-close-background);
   color: var(--lightbox-close-color);
   cursor: pointer;
-  transition: background-color 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease;
 
   &:hover {
     background-color: var(--lightbox-close-background-hover);
+    color: var(--lightbox-close-color-hover);
   }
 
   &:focus-visible {
