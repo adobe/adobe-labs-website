@@ -90,15 +90,18 @@ async function removeAfterTransition(dialog) {
 
 /**
  * Opens `img` enlarged in a modal dialog. Esc, the close button, or a click
- * outside the image closes it; the browser returns focus to the trigger.
+ * outside the image closes it.
  *
  * @param {HTMLImageElement} img Image shown on the page
+ * @param {object} [options]
+ * @param {string} [options.description] Names the image in the dialog label;
+ *   defaults to the image's alt text
  * @returns {Promise<HTMLDialogElement>} The open dialog
  */
-export async function openLightbox(img) {
+export async function openLightbox(img, { description = img.alt } = {}) {
   await loadLightboxCSS();
 
-  const label = img.alt ? `Enlarged image: ${img.alt}` : 'Enlarged image';
+  const label = description ? `Enlarged image: ${description}` : 'Enlarged image';
   const dialog = fromHTML(`
     <dialog class="lightbox">
       <button type="button" class="lightbox__close" aria-label="Close">${CLOSE_ICON}</button>
@@ -145,8 +148,17 @@ export async function attachLightbox(media) {
   trigger.type = 'button';
   trigger.className = 'lightbox-trigger';
   trigger.setAttribute('aria-haspopup', 'dialog');
-  trigger.setAttribute('aria-label', img.alt ? `Enlarge image: ${img.alt}` : 'Enlarge image');
-  trigger.addEventListener('click', () => openLightbox(img));
+  // An image with empty alt is named from its figure caption, so each trigger stays distinct.
+  const description = img.alt
+    || media.closest('figure')?.querySelector('figcaption')?.textContent.trim()
+    || '';
+  trigger.setAttribute('aria-label', description ? `Enlarge image: ${description}` : 'Enlarge image');
+  trigger.addEventListener('click', async () => {
+    const dialog = await openLightbox(img, { description });
+    // Safari does not focus a clicked button, so the browser would otherwise
+    // return focus to <body> on close.
+    dialog.addEventListener('close', () => trigger.focus({ preventScroll: true }), { once: true });
+  });
 
   media.classList.add('lightbox-media');
   media.append(trigger);

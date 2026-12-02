@@ -53,6 +53,40 @@ describe('attachLightbox', () => {
     expect(trigger).toHaveAccessibleName('Enlarge image');
   });
 
+  it('names an image without alt text from its figure caption', async () => {
+    const figure = document.createElement('figure');
+    const media = mediaWith('/media_abc.jpg', '');
+    figure.append(media);
+    figure.insertAdjacentHTML('beforeend', '<figcaption> Sunset over the canyon </figcaption>');
+    document.body.append(figure);
+
+    const trigger = await attachLightbox(media);
+    expect(trigger).toHaveAccessibleName('Enlarge image: Sunset over the canyon');
+
+    trigger.click();
+    expect(await within(document.body).findByRole('dialog', { name: 'Enlarged image: Sunset over the canyon' })).toBeInTheDocument();
+  });
+
+  it('prefers alt text over the caption', async () => {
+    const figure = document.createElement('figure');
+    const media = mediaWith('/media_abc.jpg');
+    figure.append(media);
+    figure.insertAdjacentHTML('beforeend', '<figcaption>A caption</figcaption>');
+    document.body.append(figure);
+
+    expect(await attachLightbox(media)).toHaveAccessibleName('Enlarge image: A red rock canyon');
+  });
+
+  it('returns focus to the trigger when the lightbox closes', async () => {
+    const trigger = await attachLightbox(mediaWith('/media_abc.jpg'));
+
+    trigger.click();
+    const dialog = await within(document.body).findByRole('dialog');
+    within(dialog).getByRole('button', { name: 'Close' }).click();
+
+    expect(trigger).toHaveFocus();
+  });
+
   it('does nothing without an image', async () => {
     const media = document.createElement('div');
 
