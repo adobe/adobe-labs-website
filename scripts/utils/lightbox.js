@@ -48,11 +48,41 @@ function buildOriginalPicture(url, alt) {
 }
 
 /**
+ * Shows the page's already-loaded rendition at the enlarged size while the
+ * original-size file downloads, then fades the original in over it. The
+ * placeholder is hidden once the original loads, so it never shows through
+ * transparent pixels; if the original fails, the placeholder stays.
+ *
+ * @param {HTMLImageElement} img Image shown on the page
+ * @param {HTMLPictureElement} picture Original-size picture
+ * @param {HTMLImageElement} enlarged The `<img>` inside `picture`
+ * @returns {HTMLDivElement}
+ */
+function buildPreviewFrame(img, picture, enlarged) {
+  const frame = document.createElement('div');
+  frame.className = 'lightbox__frame';
+
+  const placeholder = document.createElement('img');
+  placeholder.className = 'lightbox__image lightbox__placeholder';
+  placeholder.src = img.currentSrc || img.src;
+  placeholder.alt = '';
+  placeholder.setAttribute('aria-hidden', 'true');
+  placeholder.setAttribute('width', enlarged.getAttribute('width'));
+  placeholder.setAttribute('height', enlarged.getAttribute('height'));
+
+  picture.classList.add('lightbox__original');
+  enlarged.addEventListener('load', () => frame.classList.add('is-loaded'), { once: true });
+
+  frame.append(placeholder, picture);
+  return frame;
+}
+
+/**
  * The enlarged image at its original size. Images not served from the media bus
  * (no `media_` path) are cloned as-is, since the query params would not apply.
  *
  * @param {HTMLImageElement} img Image shown on the page
- * @returns {Element} `<picture>` or `<img>` for the dialog
+ * @returns {Element} Preview frame, `<picture>` or `<img>` for the dialog
  */
 function buildEnlargedImage(img) {
   const url = new URL(img.currentSrc || img.src, window.location.href);
@@ -73,7 +103,11 @@ function buildEnlargedImage(img) {
     enlarged.removeAttribute('height');
   }
   enlarged.className = 'lightbox__image';
-  return media;
+
+  // Only a media-bus image downloads a new file, and the placeholder needs the
+  // dimensions to take the enlarged image's size rather than its own.
+  if (!media.matches('picture') || !width || !height) return media;
+  return buildPreviewFrame(img, media, enlarged);
 }
 
 /**

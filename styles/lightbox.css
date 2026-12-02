@@ -145,6 +145,39 @@ html.lightbox-open {
   border-radius: var(--s2a-border-radius-xs);
 }
 
+/*
+ * Placeholder and original share one box: the placeholder (the page's cached
+ * rendition) sizes it, and the original fades in on top once it has loaded.
+ */
+.lightbox__frame {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.lightbox__original {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity var(--lightbox-duration) ease;
+
+  .lightbox__image {
+    width: 100%;
+    height: 100%;
+  }
+
+  .lightbox__frame.is-loaded & {
+    opacity: 1;
+  }
+}
+
+/* Hidden only after the fade, so nothing shows through mid-transition. */
+.lightbox__frame.is-loaded .lightbox__placeholder {
+  visibility: hidden;
+  transition: visibility 0s var(--lightbox-duration);
+}
+
 .lightbox__close {
   /* Fixed, so it stays in view while a tall image scrolls. */
   position: fixed;
@@ -184,6 +217,8 @@ html.lightbox-open {
 @media (prefers-reduced-motion: reduce) {
   .lightbox,
   .lightbox__media,
+  .lightbox__original,
+  .lightbox__frame.is-loaded .lightbox__placeholder,
   .lightbox-trigger,
   .lightbox__close {
     transition: none;

@@ -121,6 +121,35 @@ describe('openLightbox', () => {
     expect(img).toHaveAttribute('src', '/media_abc.jpg?width=750&format=jpg&optimize=medium');
   });
 
+  it('shows the cached page rendition until the original loads', async () => {
+    const img = mediaWith('/media_abc.jpg?width=750&format=jpg&optimize=medium').querySelector('img');
+
+    const dialog = await openLightbox(img);
+
+    const frame = dialog.querySelector('.lightbox__frame');
+    const placeholder = frame.querySelector('.lightbox__placeholder');
+    expect(placeholder).toHaveAttribute('src', img.src);
+    expect(placeholder).toHaveAttribute('alt', '');
+    expect(placeholder).toHaveAttribute('aria-hidden', 'true');
+    expect(placeholder).toHaveAttribute('width', '1600');
+    expect(placeholder).toHaveAttribute('height', '900');
+    expect(frame).not.toHaveClass('is-loaded');
+
+    within(dialog).getByAltText('A red rock canyon').dispatchEvent(new Event('load'));
+
+    expect(frame).toHaveClass('is-loaded');
+  });
+
+  it('skips the placeholder when the page image has no dimensions', async () => {
+    const img = mediaWith('/media_abc.jpg').querySelector('img');
+    img.removeAttribute('width');
+    img.removeAttribute('height');
+
+    const dialog = await openLightbox(img);
+
+    expect(dialog.querySelector('.lightbox__placeholder')).toBeNull();
+  });
+
   it('lets the loaded file set the size when the page image has no dimensions', async () => {
     const media = mediaWith('/media_abc.jpg');
     const img = media.querySelector('img');
