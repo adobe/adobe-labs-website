@@ -1,4 +1,5 @@
 import { getCellMedia, getCellText } from '../../scripts/utils/utils.js';
+import { attachLightbox } from '../../scripts/utils/lightbox.js';
 
 /**
  * Whether a row is caption-only: none of its cells contain an image.
@@ -41,14 +42,20 @@ function getItems(block) {
 /**
  * Decorates the side-by-side-image block: turns each image item into a
  * figure, with an optional figcaption when a caption row was authored below
- * it. Degrades gracefully if authors add or omit cells.
+ * it. Every image opens in the lightbox on its own. Degrades gracefully if
+ * authors add or omit cells.
  * @param {Element} block The side-by-side-image block element
  */
 export default function decorate(block) {
   const figures = getItems(block).map(({ picture, caption }) => {
     const figure = document.createElement('figure');
     figure.className = 'side-by-side-image__item';
-    if (picture) figure.append(picture);
+    if (picture) {
+      const media = document.createElement('div');
+      media.className = 'side-by-side-image__media';
+      media.append(picture);
+      figure.append(media);
+    }
 
     if (caption) {
       const figcaption = document.createElement('figcaption');
@@ -61,4 +68,5 @@ export default function decorate(block) {
   });
 
   block.replaceChildren(...figures);
+  block.querySelectorAll('.side-by-side-image__media').forEach(attachLightbox);
 }

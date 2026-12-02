@@ -1,4 +1,5 @@
 import { getCellMedia, getCellText } from '../../scripts/utils/utils.js';
+import { attachLightbox } from '../../scripts/utils/lightbox.js';
 
 /**
  * Element children of a content cell, unchanged.
@@ -66,7 +67,12 @@ export function buildMediaText(data = {}, root = document.createElement('div')) 
   if (data.image || data.caption) {
     figure = document.createElement('figure');
     figure.className = 'media-text__media';
-    if (data.image) figure.append(data.image);
+    if (data.image) {
+      const media = document.createElement('div');
+      media.className = 'media-text__image';
+      media.append(data.image);
+      figure.append(media);
+    }
 
     if (data.caption) {
       const figcaption = document.createElement('figcaption');
@@ -90,9 +96,10 @@ export function buildMediaText(data = {}, root = document.createElement('div')) 
 }
 
 /**
- * Decorates the media-text block.
+ * Decorates the media-text block. The image opens in the lightbox.
  * @param {Element} block The media-text block element
  */
 export default function decorate(block) {
   buildMediaText(getMediaTextData(block), block);
+  attachLightbox(block.querySelector('.media-text__image'));
 }
