@@ -505,6 +505,15 @@
 
       padding-block: 0 var(--hero-padding-block-end);
     }
+
+    /* Recede with the copy, CTA, and CR pin as the page scrolls. */
+    .hero__video-toggle {
+      translate: 0 var(--section-scroll-hero-text-y, 0);
+    }
+  }
+
+  &.hero--background-video:has(.cr-pin-image--hero) .hero__controls {
+    padding-inline-end: calc(var(--hero-padding-inline) + var(--hero-video-toggle-clearance));
   }
 }
 
