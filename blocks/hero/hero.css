@@ -384,7 +384,7 @@
     block-size: var(--hero-video-toggle-size);
     padding: 0;
     border: 0;
-    border-radius: 0.75rem;
+    border-radius: var(--s2a-border-radius-sm);
     color: var(--s2a-color-content-knockout);
     background-color: rgb(0 0 0 / 50%);
     backdrop-filter: blur(var(--s2a-blur-xs));
