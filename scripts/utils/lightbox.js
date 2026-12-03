@@ -139,7 +139,9 @@ export async function openLightbox(img, { description = img.alt } = {}) {
   const dialog = fromHTML(`
     <dialog class="lightbox">
       <button type="button" class="lightbox__close" aria-label="Close">${CLOSE_ICON}</button>
-      <div class="lightbox__media"></div>
+      <div class="lightbox__scroll">
+        <div class="lightbox__media"></div>
+      </div>
     </dialog>
   `);
   dialog.setAttribute('aria-label', label);

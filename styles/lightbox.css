@@ -63,12 +63,11 @@ html.lightbox-open {
   height: 100%;
   max-height: none;
   margin: 0;
-  padding: var(--lightbox-padding-block) var(--lightbox-padding-inline);
+  padding: 0;
   border: 0;
 
-  /* A tall image keeps its full width and the dialog scrolls to show the rest. */
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /* `.lightbox__scroll` does the scrolling; see its comment for why. */
+  overflow: visible;
   opacity: 0;
 
   /* The top layer keeps the light canvas unless the surface and color-scheme are set here. */
@@ -96,7 +95,7 @@ html.lightbox-open {
   }
 
   &[open] {
-    display: flex;
+    display: block;
     opacity: 1;
   }
 
@@ -109,6 +108,22 @@ html.lightbox-open {
   .lightbox[open] {
     opacity: 0;
   }
+}
+
+/*
+ * Scrolls independently of the dialog itself. Safari paints a scrollable
+ * element's native scrollbar above any `position: fixed` descendant of that
+ * same element, which would otherwise cover the close button; keeping the
+ * close button a sibling of this wrapper, rather than inside it, avoids that.
+ */
+.lightbox__scroll {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: var(--lightbox-padding-block) var(--lightbox-padding-inline);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
 }
 
 /*
