@@ -1,9 +1,14 @@
 import { within } from '@testing-library/dom';
 import { loadCSS } from '../aem.js';
+import { attachLightboxCrPin } from '../features/content-credentials/content-credentials.js';
 import { attachLightbox, openLightbox } from './lightbox.js';
 
 jest.mock('../aem.js', () => ({
   loadCSS: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('../features/content-credentials/content-credentials.js', () => ({
+  attachLightboxCrPin: jest.fn(() => false),
 }));
 
 // jsdom does not implement HTMLDialogElement's showModal()/close().
@@ -27,6 +32,17 @@ beforeEach(() => {
 function mediaWith(src, alt = 'A red rock canyon') {
   const media = document.createElement('div');
   media.innerHTML = `<picture><img src="${src}" alt="${alt}" width="1600" height="900"></picture>`;
+  document.body.append(media);
+  return media;
+}
+
+/**
+ * A media container whose image already has a page-level CR pin, as content-credentials.js
+ * leaves it.
+ */
+function mediaWithCrPin(src, alt = 'A red rock canyon') {
+  const media = document.createElement('div');
+  media.innerHTML = `<span class="cr-pin-image"><picture><img src="${src}" alt="${alt}" width="1600" height="900"></picture></span>`;
   document.body.append(media);
   return media;
 }
@@ -189,5 +205,41 @@ describe('openLightbox', () => {
 
     dialog.click();
     expect(dialog).not.toHaveAttribute('open');
+  });
+
+  describe('CR pin', () => {
+    it('gives the enlarged image a pin when the page image has one', async () => {
+      attachLightboxCrPin.mockImplementationOnce((pageImg, wrapper) => {
+        wrapper.classList.add('cr-pin-image');
+        return true;
+      });
+      const img = mediaWithCrPin('/media_abc.jpg').querySelector('img');
+
+      const dialog = await openLightbox(img);
+
+      const frame = dialog.querySelector('.lightbox__frame');
+      expect(frame).toHaveClass('cr-pin-image');
+      expect(attachLightboxCrPin).toHaveBeenCalledWith(img, frame);
+    });
+
+    it('does not attach a pin when the page image has none', async () => {
+      const dialog = await openLightbox(mediaWith('/media_abc.jpg').querySelector('img'));
+
+      expect(dialog.querySelector('.lightbox__frame')).not.toHaveClass('cr-pin-image');
+      expect(attachLightboxCrPin).not.toHaveBeenCalled();
+    });
+
+    it('does not close the dialog when the pin or its popover is clicked', async () => {
+      attachLightboxCrPin.mockImplementationOnce((pageImg, wrapper) => {
+        wrapper.classList.add('cr-pin-image');
+        wrapper.insertAdjacentHTML('beforeend', '<button type="button" class="cr-pin-button">CR</button>');
+        return true;
+      });
+      const dialog = await openLightbox(mediaWithCrPin('/media_abc.jpg').querySelector('img'));
+
+      within(dialog).getByRole('button', { name: 'CR' }).click();
+
+      expect(dialog).toHaveAttribute('open');
+    });
   });
 });
