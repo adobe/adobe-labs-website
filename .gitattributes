@@ -1,0 +1,4 @@
+# Vendored builds from npm (see README, "Updating the vendored … library").
+# GitHub collapses these in pull request diffs. Rebuild with the matching `npm run build:*` script.
+deps/*/dist/** linguist-generated=true
+deps/c2pa-web/** linguist-generated=true

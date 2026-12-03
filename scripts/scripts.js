@@ -102,7 +102,9 @@ function buildAutoBlocks(main) {
     buildArticleMetaActions(main);
     buildArticlePreFooter(main);
     // auto load `*/fragments/*` references
-    const fragments = [...main.querySelectorAll('a[href*="/fragments/"]')].filter((f) => !f.closest('.fragment'));
+    // The globe block fetches its own data page. Leave that link in place.
+    const fragments = [...main.querySelectorAll('a[href*="/fragments/"]')]
+      .filter((anchor) => !anchor.closest('.fragment') && !anchor.closest('.globe-gallery'));
     if (fragments.length > 0) {
       // eslint-disable-next-line import/no-cycle
       import('../blocks/fragment/fragment.js').then(({ loadFragment }) => {
