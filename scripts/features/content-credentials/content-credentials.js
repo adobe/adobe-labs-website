@@ -23,6 +23,15 @@ let Reader = null;
 let c2paReady = null;
 
 /**
+ * Credentials already read for a page image that got a CR pin, keyed by that image,
+ * alongside the URL used for its Inspect link. Lets the lightbox give its enlarged
+ * image the same pin without re-fetching and re-parsing the (large) original file.
+ *
+ * @type {WeakMap<HTMLImageElement, {credentials: object, sourceUrl: string}>}
+ */
+const pinnedCredentialsByImage = new WeakMap();
+
+/**
  * Selector(s) for image elements that should display a CR pin if they have CR data.
  */
 const CR_IMAGE_SELECTORS = [
@@ -909,9 +918,30 @@ const addContentCredentials = async (crImageSelector) => {
     const crPinWrapper = hero ? createHeroPinWrapper(hero) : createImagePinWrapper(img);
     if (!crPinWrapper) return;
 
-    buildCRPinPopoverComponent(crPinWrapper, credentials, getImageUrl(img), img.alt);
+    const sourceUrl = getImageUrl(img);
+    buildCRPinPopoverComponent(crPinWrapper, credentials, sourceUrl, img.alt);
+    pinnedCredentialsByImage.set(img, { credentials, sourceUrl });
   }));
 };
+
+/**
+ * Gives a lightbox's enlarged image the same CR pin as the page image it was opened
+ * from, reusing the credentials already read for that image rather than re-fetching
+ * and re-parsing the file (and re-instantiating the WASM reader) just to reopen it.
+ *
+ * @param {HTMLImageElement} pageImg The on-page image the lightbox was opened from.
+ * @param {HTMLElement} wrapper Element to receive the `cr-pin-image` class and the
+ * pin; must already wrap the enlarged image so the pin is positioned on top of it.
+ * @returns {boolean} Whether a pin was attached. False when `pageImg` has none.
+ */
+export function attachLightboxCrPin(pageImg, wrapper) {
+  const entry = pinnedCredentialsByImage.get(pageImg);
+  if (!entry) return false;
+
+  wrapper.classList.add('cr-pin-image');
+  buildCRPinPopoverComponent(wrapper, entry.credentials, entry.sourceUrl, pageImg.alt);
+  return true;
+}
 
 /**
  * Add content credentials to every relevant image on the page.

@@ -111,6 +111,32 @@ function buildEnlargedImage(img) {
 }
 
 /**
+ * Gives the enlarged image the same CR pin as the page image, when the page image
+ * has one. Content Credentials is a large, conditionally-loaded feature (the c2pa
+ * WASM bundle); importing it here only happens for an image that is already
+ * pinned, so opening a lightbox elsewhere on the page never pulls it in.
+ *
+ * @param {HTMLImageElement} img The on-page image the lightbox was opened for.
+ * @param {Element} enlarged The node `buildEnlargedImage` built for it.
+ * @returns {Promise<void>}
+ */
+async function attachCrPin(img, enlarged) {
+  if (!img.closest('.cr-pin-image')) return;
+
+  // The frame (a placeholder plus the fading-in original) or a bare `<picture>` —
+  // never the plain `<img>` clone used for an image that is not from the media bus.
+  const wrapper = enlarged.matches('.lightbox__frame, picture') ? enlarged : null;
+  if (!wrapper) return;
+
+  try {
+    const { attachLightboxCrPin } = await import('../features/content-credentials/content-credentials.js');
+    attachLightboxCrPin(img, wrapper);
+  } catch {
+    // The CR pin is an enhancement; the lightbox still works without it.
+  }
+}
+
+/**
  * Removes the dialog once its exit transition (if any) has finished.
  *
  * @param {HTMLDialogElement} dialog
@@ -147,12 +173,15 @@ export async function openLightbox(img, { description = img.alt } = {}) {
   dialog.setAttribute('aria-label', label);
 
   const mediaSlot = dialog.querySelector('.lightbox__media');
-  mediaSlot.append(buildEnlargedImage(img));
+  const enlarged = buildEnlargedImage(img);
+  mediaSlot.append(enlarged);
+  await attachCrPin(img, enlarged);
 
   dialog.querySelector('.lightbox__close').addEventListener('click', () => dialog.close());
-  // The dialog fills the viewport, so anything that is not the image is "backdrop".
+  // The dialog fills the viewport, so anything that is not the image (or the CR pin,
+  // when there is one) is "backdrop".
   dialog.addEventListener('click', (event) => {
-    if (!event.target.closest('.lightbox__image, .lightbox__close')) dialog.close();
+    if (!event.target.closest('.lightbox__image, .lightbox__close, .cr-pin-image')) dialog.close();
   });
   dialog.addEventListener('close', () => {
     document.documentElement.classList.remove(OPEN_CLASS);
