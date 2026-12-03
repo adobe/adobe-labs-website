@@ -33,6 +33,11 @@
     aspect-ratio: 2 / 1;
   }
 
+  .hero__article {
+    height: 100%;
+    border-radius: inherit;
+  }
+
   /* The inline link wraps the entire component,
      Entire component is clickable. */
   .hero__link-wrap {
@@ -375,8 +380,14 @@
       max-height: var(--hero-full-screen-max-block-size);
     }
 
-    /* The link is the hero's only in-flow child. Make it a grid so the
-       copy stretches and the whole photo is the hit target. */
+    /* The article is the hero's only in-flow child, and the link the
+       article's. Make both grids so the copy stretches and the whole
+       photo is the hit target. */
+    .hero__article {
+      display: grid;
+      height: auto;
+    }
+
     .hero__link-wrap {
       position: relative;
       display: grid;

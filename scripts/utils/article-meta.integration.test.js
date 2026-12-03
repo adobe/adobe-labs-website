@@ -41,11 +41,13 @@ describe('article meta section structure (real aem.js pipeline)', () => {
 
     decorate(main);
 
-    const meta = main.querySelector('.article-meta');
-    expect(meta.tagName).toBe('ASIDE');
-    expect(meta.classList.contains('block')).toBe(false);
-    expect(meta.dataset.blockName).toBeUndefined();
-    expect(meta.closest('.section').classList.contains('article-meta-container')).toBe(false);
+    expect(main.querySelector('.article-meta--top').tagName).toBe('ASIDE');
+    expect(main.querySelector('.article-meta--bottom').tagName).toBe('FOOTER');
+    main.querySelectorAll('.article-meta').forEach((meta) => {
+      expect(meta.classList.contains('block')).toBe(false);
+      expect(meta.dataset.blockName).toBeUndefined();
+      expect(meta.closest('.section').classList.contains('article-meta-container')).toBe(false);
+    });
   });
 
   it('is not nested inside a .default-content-wrapper, so its own width rules apply', () => {
