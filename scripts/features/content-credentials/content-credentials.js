@@ -30,7 +30,8 @@ const CR_IMAGE_SELECTORS = [
   'body.article .side-by-side-image-wrapper picture > img',
   'body.article .media-text-wrapper picture > img',
   'body.article .default-content-wrapper picture > img',
-  'body.article .hero .hero__media picture > img',
+  // A background video's poster is a placeholder, and the video has no credentials.
+  'body.article .hero:not(.hero--background-video) .hero__media picture > img',
 ].join(', ');
 
 /**

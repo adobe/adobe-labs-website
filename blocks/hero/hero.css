@@ -511,10 +511,6 @@
       translate: 0 var(--section-scroll-hero-text-y, 0);
     }
   }
-
-  &.hero--background-video:has(.cr-pin-image--hero) .hero__controls {
-    padding-inline-end: calc(var(--hero-padding-inline) + var(--hero-video-toggle-clearance));
-  }
 }
 
 .hero-container:has(.hero-full-screen) + [class*="section-rounded-"] {
