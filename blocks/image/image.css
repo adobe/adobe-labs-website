@@ -21,6 +21,10 @@
   max-width: 100%;
 }
 
+.image__media {
+  width: 100%;
+}
+
 .image__figure picture,
 .image__figure img {
   display: block;

@@ -2,6 +2,7 @@ import { within } from '@testing-library/dom';
 import decorate, { getImageData, buildImage } from './image.js';
 
 jest.mock('../../scripts/aem.js', () => ({
+  loadCSS: jest.fn(() => Promise.resolve()),
   toClassName: (name) => (typeof name === 'string'
     ? name.toLowerCase().replace(/[^0-9a-z]/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
     : ''),
@@ -56,6 +57,24 @@ describe('image block', () => {
     decorate(block);
 
     expect(block).toHaveClass('image', 'lg');
+  });
+
+  it('adds a lightbox trigger over the image, named from its alt text', async () => {
+    const block = createBlock({ Image: PICTURE });
+
+    decorate(block);
+
+    const trigger = await within(block).findByRole('button', { name: 'Enlarge image: A red rock canyon' });
+    expect(block.querySelector('.image__media')).toContainElement(trigger);
+  });
+
+  it('adds no lightbox trigger when no image is authored', async () => {
+    const block = createBlock({ Caption: 'Orphan caption' });
+
+    decorate(block);
+    await Promise.resolve();
+
+    expect(within(block).queryByRole('button')).toBeNull();
   });
 
   it('reads image and caption cells via getImageData', () => {
