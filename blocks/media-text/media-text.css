@@ -96,6 +96,11 @@
   }
 }
 
+/* Holds the image and its lightbox trigger; fills the figure's centred column. */
+.media-text__image {
+  width: 100%;
+}
+
 /* Caption */
 .media-text__caption {
   max-width: 100%;
