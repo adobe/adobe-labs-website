@@ -660,3 +660,33 @@ describe('video block', () => {
     });
   });
 });
+
+describe('video block played by the hero', () => {
+  it('keeps only the transcript, under the id the hero points to', () => {
+    const block = createBlock({
+      'YouTube URL': youtubeLink(WATCH_URL),
+      Transcript: '<p>Hello.</p>',
+    });
+    block.classList.add('video--in-hero');
+    block.dataset.transcriptId = 'hero-video-transcript-1';
+
+    decorate(block);
+
+    expect(block.querySelector('.video__poster, iframe')).toBeNull();
+    expect(block.children).toHaveLength(1);
+    expect(block.querySelector('details.video__transcript')).toHaveAttribute('id', 'hero-video-transcript-1');
+  });
+
+  it('removes itself and an empty wrapper when there is no transcript', () => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'video-wrapper';
+    const block = createBlock({ 'YouTube URL': youtubeLink(WATCH_URL) });
+    block.classList.add('video--in-hero');
+    wrapper.append(block);
+    document.body.append(wrapper);
+
+    decorate(block);
+
+    expect(document.body.contains(wrapper)).toBe(false);
+  });
+});

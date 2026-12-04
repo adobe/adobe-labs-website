@@ -5,6 +5,9 @@
  * uses these to classify pairs; `section-motion.js` uses them to place tweens.
  */
 
+/** Document event that asks section scroll to reclassify after a layout change. */
+export const RECLASSIFY_EVENT = 'section-scroll:reclassify';
+
 /** Outgoing section: the one being covered. */
 export const CLASS_SLOW = 'section-scroll-slow';
 
@@ -129,6 +132,7 @@ export function isHeaderHeroSection(el) {
  * Adjacent `section-rounded-default` siblings read as one card, so neither
  * covers the other. A plain section after a shared page header and hero does
  * not cover that hero; the header still sticks under the hero on its own.
+ * A hero playing its video is never covered, so the player stays usable.
  *
  * @param {Element} previous
  * @param {Element | undefined} next
@@ -136,6 +140,7 @@ export function isHeaderHeroSection(el) {
  */
 export function coversPrevious(previous, next) {
   if (!isRounded(next)) return false;
+  if (previous.querySelector('.hero--playing')) return false;
   return !(previous.classList.contains('section-rounded-default')
     && next.classList.contains('section-rounded-default'));
 }
