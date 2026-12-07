@@ -10,9 +10,11 @@ import {
   isArticleDetailPage,
   isAuthoredTrue,
   isExternalLink,
+  isReducedDataOff,
   setGhostText,
   toSafeHttpUrl,
   trackInteraction,
+  toSiteFileUrl,
 } from '../../scripts/utils/utils.js';
 import {
   bindWarmUp,
@@ -43,11 +45,16 @@ const FROST_DISPLACE = 18;
 const FROST_GRAIN_SIZE = 160; // higher = larger crystals
 const FROST_FREQ = 10 / FROST_GRAIN_SIZE;
 const FILTER_EPS = 0.01;
-
-const VIDEO_PLAYER_CLASS = 'hero-video-player';
 const PLAYING_CLASS = 'hero--playing';
 const PROMOTED_VIDEO_CLASS = 'video--in-hero';
 const CLOSE_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
+const VIDEO_PLAYER_VARIANT = 'hero-video-player';
+const BACKGROUND_VIDEO_CLASS = 'hero--background-video';
+const VIDEO_PLAYING_CLASS = 'hero--video-playing';
+const PLAY_VIDEO_LABEL = 'Play background video';
+const PAUSE_VIDEO_LABEL = 'Pause background video';
+const PLAY_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path fill="currentColor" d="M9.95 5.079c.467.269.467.943 0 1.212L3.05 10.275C2.583 10.544 2 10.207 2 9.668V1.701c0-.539.583-.876 1.05-.606z"/></svg>';
+const PAUSE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><rect fill="currentColor" x="2" y="1.5" width="2.75" height="9" rx="0.75"/><rect fill="currentColor" x="7.25" y="1.5" width="2.75" height="9" rx="0.75"/></svg>';
 
 /** @type {number[]} */
 let introTimers = [];
@@ -91,6 +98,8 @@ function firstSection(block) {
  * row 1 is category, date, headline (link, heading, or paragraph), link label; row 2 is the image.
  * An optional key/value row (`Is Video` | `true`) adds a play icon.
  * `Show Video Icon` is an alias for that flag.
+ * Optional `Background Video` (MP4 link) and `Video Description` rows add a
+ * looping background video; the image becomes its poster.
  *
  * @typedef {object} HeroData
  * @property {Element|null} image `<picture>` or `<img>` from AEM (source + alt)
@@ -103,6 +112,8 @@ function firstSection(block) {
  * @property {string} linkLabel
  * @property {boolean} [isVideo]
  * @property {boolean} [videoPlayer] Hero plays the page's video block in place
+ * @property {string} [backgroundVideo] MP4 URL for the looping background
+ * @property {string} [videoDescription] Visually hidden text describing the video
  */
 
 /**
@@ -214,6 +225,19 @@ function createHeadline(tag, text, external = false) {
 }
 
 /**
+ * MP4 URL from the `Background Video` cell: a DA media-browser link, a
+ * preview URL, or a plain URL.
+ *
+ * @param {Element} [cell]
+ * @returns {string} Empty unless it is a safe http(s) `.mp4` URL
+ */
+function getBackgroundVideoUrl(cell) {
+  const href = toSiteFileUrl(getCellLinkHref(cell) || getCellText(cell));
+  if (!href) return '';
+  return new URL(href).pathname.toLowerCase().endsWith('.mp4') ? href : '';
+}
+
+/**
  * Reads authored cells from a hero block.
  *
  * @param {Element} block The hero block element
@@ -223,13 +247,22 @@ export function getHeroData(block) {
   const authored = getAuthoredCells(block);
   const videoCell = getAuthoredVideoCell(authored);
   const isVideo = isAuthoredTrue(videoCell);
+  const backgroundVideoCell = authored['background-video'];
+  const descriptionCell = authored['video-description'];
 
   const skip = new Set();
-  if (videoCell) {
-    skip.add(videoCell);
-    const labelCell = videoCell.previousElementSibling;
+  [videoCell, backgroundVideoCell, descriptionCell].filter(Boolean).forEach((cell) => {
+    skip.add(cell);
+    const labelCell = cell.previousElementSibling;
     if (labelCell) skip.add(labelCell);
-  }
+  });
+
+  // The video player variant plays the page video in the hero, so a
+  // background video would compete with it.
+  const backgroundVideo = block.classList.contains(VIDEO_PLAYER_VARIANT)
+    ? ''
+    : getBackgroundVideoUrl(backgroundVideoCell);
+  const videoDescription = backgroundVideo ? getCellText(descriptionCell) : '';
 
   const cells = [...block.querySelectorAll(':scope > div > div')]
     .filter((cell) => !skip.has(cell));
@@ -253,7 +286,61 @@ export function getHeroData(block) {
     href,
     linkLabel,
     isVideo,
+    backgroundVideo,
+    videoDescription,
   };
+}
+
+/**
+ * Muted, looping background video. The source is set later by
+ * `initBackgroundVideo` so the poster image stays the LCP element.
+ *
+ * @param {string} src MP4 URL
+ * @returns {HTMLVideoElement}
+ */
+function createBackgroundVideo(src) {
+  const video = document.createElement('video');
+  video.className = 'hero__video';
+  // iOS only autoplays inline when the muted attribute is present.
+  video.muted = true;
+  video.setAttribute('muted', '');
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = 'none';
+  video.setAttribute('aria-hidden', 'true');
+  video.setAttribute('disablepictureinpicture', '');
+  video.setAttribute('disableremoteplayback', '');
+  video.dataset.src = src;
+  return video;
+}
+
+/**
+ * Sets the toggle's label and icon for the next action.
+ *
+ * @param {HTMLButtonElement} button
+ * @param {boolean} paused
+ */
+function setVideoToggleState(button, paused) {
+  button.setAttribute('aria-label', paused ? PLAY_VIDEO_LABEL : PAUSE_VIDEO_LABEL);
+  button.dataset.state = paused ? 'paused' : 'playing';
+  button.innerHTML = paused ? PLAY_SVG : PAUSE_SVG;
+}
+
+/**
+ * Pause/play control. It sits outside the hero link, since a button
+ * cannot be nested in a link.
+ *
+ * @returns {HTMLDivElement}
+ */
+function createVideoControls() {
+  const controls = document.createElement('div');
+  controls.className = 'hero__controls';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'hero__video-toggle';
+  setVideoToggleState(button, false);
+  controls.append(button);
+  return controls;
 }
 
 /**
@@ -298,7 +385,8 @@ export function buildHero(data = {}, root = document.createElement('div')) {
 
   const media = fragment.querySelector('.hero__media');
   if (data.image) media.append(data.image);
-  else media.remove();
+  if (backgroundVideo) media.append(createBackgroundVideo(backgroundVideo));
+  if (!media.hasChildNodes()) media.remove();
 
   const eyebrow = fragment.querySelector('.hero__eyebrow');
 
@@ -370,6 +458,17 @@ export function buildHero(data = {}, root = document.createElement('div')) {
   }
 
   root.replaceChildren(wrappedContent);
+  root.classList.toggle(BACKGROUND_VIDEO_CLASS, Boolean(backgroundVideo));
+
+  if (backgroundVideo) {
+    if (data.videoDescription) {
+      const description = document.createElement('p');
+      description.className = 'visually-hidden';
+      description.textContent = data.videoDescription;
+      root.append(description);
+    }
+    root.append(createVideoControls());
+  }
 
   return root;
 }
@@ -467,6 +566,101 @@ function buildVideoPlayer(block, { video, data }) {
     if (!title) return;
     playLabel = `Play video: ${title}`;
     play.setAttribute('aria-label', playLabel);
+     });
+}
+
+ * Runs `callback` once the full-screen intro is over (or right away).
+ *
+ * @param {() => void} callback
+ */
+function afterHeroIntro(callback) {
+  const root = document.documentElement;
+  if (!root.classList.contains('hero-intro')) {
+    callback();
+    return;
+  }
+  const observer = new MutationObserver(() => {
+    if (root.classList.contains('hero-intro')) return;
+    observer.disconnect();
+    callback();
+  });
+  observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+}
+
+/**
+ * Runs `callback` after the page `load` event and the hero intro, so the
+ * video never competes with the LCP poster.
+ *
+ * @param {() => void} callback
+ */
+function whenPageSettled(callback) {
+  const settle = () => afterHeroIntro(callback);
+  if (document.readyState === 'complete') settle();
+  else window.addEventListener('load', settle, { once: true });
+}
+
+/**
+ * Wires the background video: lazy source, autoplay unless reduced motion
+ * or data saver, pause while off-screen, and the pause/play toggle.
+ *
+ * @param {Element} block Hero block
+ */
+function initBackgroundVideo(block) {
+  const video = block.querySelector('.hero__video');
+  const button = block.querySelector('.hero__video-toggle');
+  if (!video || !button) return;
+
+  const reducedMotion = typeof window.matchMedia === 'function'
+    ? window.matchMedia(REDUCED_MOTION_MQ)
+    : null;
+  // `paused` is the viewer's choice. Scrolling away pauses without changing it.
+  let paused = Boolean(reducedMotion?.matches) || !isReducedDataOff();
+  let settled = false;
+  let inView = true;
+
+  const play = () => {
+    if (!video.src) video.src = video.dataset.src;
+    const attempt = video.play();
+    // Autoplay can be blocked (e.g. iOS Low Power Mode). Show Play instead.
+    attempt?.catch?.(() => {
+      if (!video.paused) return;
+      paused = true;
+      setVideoToggleState(button, paused);
+    });
+  };
+
+  const sync = () => {
+    setVideoToggleState(button, paused);
+    if (!paused && settled && inView) play();
+    else if (video.src) video.pause();
+  };
+
+  video.addEventListener('playing', () => block.classList.add(VIDEO_PLAYING_CLASS), { once: true });
+
+  button.addEventListener('click', () => {
+    paused = !paused;
+    // A click before the page settles should still start the video.
+    if (!paused) settled = true;
+    sync();
+  });
+
+  reducedMotion?.addEventListener?.('change', (event) => {
+    if (!event.matches) return;
+    paused = true;
+    sync();
+  });
+
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      sync();
+    }).observe(block);
+  }
+
+  sync();
+  whenPageSettled(() => {
+    settled = true;
+    sync();
   });
 }
 
@@ -768,7 +962,7 @@ export default async function decorate(block) {
   if (isArticleDetailPage()) {
     data.pageCategory = getMetadata('category');
   }
-  const isVideoPlayer = block.classList.contains(VIDEO_PLAYER_CLASS);
+  const isVideoPlayer = block.classList.contains(VIDEO_PLAYER_VARIANT);
   // The video player is always full-screen, so authors set one variant.
   if (isVideoPlayer) block.classList.add('hero-full-screen');
   // A linked hero stays a link: a play button can't sit inside it.
@@ -777,6 +971,7 @@ export default async function decorate(block) {
   data.videoPlayer = Boolean(heroVideo);
   buildHero(data, block);
   if (heroVideo) buildVideoPlayer(block, heroVideo);
+  initBackgroundVideo(block);
   const section = firstSection(block);
   if (!section || !block.classList.contains('hero-full-screen')) return;
   section.classList.add('hero-container--overlay');

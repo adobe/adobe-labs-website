@@ -254,6 +254,17 @@ describe('content credentials', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it('never adds a pin to a background video hero, or loads c2pa for it', async () => {
+    const hero = createHero();
+    hero.classList.add('hero--background-video');
+
+    await initContentCredentials();
+
+    expect(hero.querySelector('.cr-pin-image, .cr-pin-button')).toBeNull();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(createC2pa).not.toHaveBeenCalled();
+  });
+
   it('leaves a hero without credentials unchanged', async () => {
     mockManifestStore(null);
     const hero = createHero();
