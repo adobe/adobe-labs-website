@@ -263,7 +263,8 @@
     border-radius: inherit;
 
     picture,
-    img {
+    img,
+    video {
       position: absolute;
       inset: 0;
       width: 100%;
@@ -279,6 +280,15 @@
       }
     }
 
+    /* The poster shows until the first frame plays. */
+    video {
+      opacity: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transition: opacity 600ms ease, transform 600ms ease;
+      }
+    }
+
     /* Scrim for image overlay. :active keeps the pressed scrim. */
     &::after {
       content: "";
@@ -289,14 +299,18 @@
     }
   }
 
+  &.hero--video-playing .hero__media video {
+    opacity: 1;
+  }
+
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .hero__link-wrap:hover .hero__media img {
+    .hero__link-wrap:hover .hero__media :is(img, video) {
       transform: scale(var(--hero-image-hover-scale));
     }
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .hero__link-wrap:focus-visible .hero__media img {
+    .hero__link-wrap:focus-visible .hero__media :is(img, video) {
       transform: scale(var(--hero-image-hover-scale));
     }
   }
@@ -338,6 +352,75 @@
     grid-area: bottom-right;
     place-self: end end;
     white-space: nowrap;
+  }
+
+  /* Background video pause/play. Mirrors .hero__content's box so the
+     button lines up with the CTA in the bottom-end corner. */
+  .hero__controls {
+    --hero-padding-block: var(--s2a-spacing-sm);
+    --hero-padding-inline: var(--s2a-spacing-sm);
+
+    @media (width >=48rem) {
+      --hero-padding-block: var(--s2a-spacing-md);
+      --hero-padding-inline: var(--s2a-spacing-md);
+    }
+
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    place-items: end;
+    max-inline-size: var(--site-max-inline-size);
+    margin-inline: auto;
+    padding-block: var(--hero-padding-block);
+    padding-inline: var(--hero-padding-inline);
+    pointer-events: none;
+  }
+
+  .hero__video-toggle {
+    display: grid;
+    place-items: center;
+    inline-size: var(--hero-video-toggle-size);
+    block-size: var(--hero-video-toggle-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--s2a-border-radius-sm);
+    color: var(--s2a-color-content-knockout);
+    background-color: rgb(0 0 0 / 50%);
+    backdrop-filter: blur(var(--s2a-blur-xs));
+    cursor: pointer;
+    pointer-events: auto;
+    transition: background-color 300ms ease;
+
+    svg {
+      width: 0.875rem;
+      height: 0.875rem;
+    }
+
+    /* Play glyph is left-heavy, inset it slightly to visually center it */
+    &[data-state="paused"] svg {
+      margin-inline-start: 0.125rem;
+    }
+
+    &:hover {
+      background-color: var(--s2a-color-transparent-black-72);
+    }
+
+    &:focus-visible {
+      outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-knockout);
+      outline-offset: var(--s2a-border-width-md);
+    }
+  }
+
+  /* Keep the CTA and headline clear of the toggle. */
+  &.hero--background-video {
+    --hero-video-toggle-size: 2.75rem;
+    --hero-video-toggle-clearance: calc(var(--hero-video-toggle-size) + var(--s2a-spacing-xs));
+
+    .hero__cta-text,
+    .hero__content:not(:has(.hero__cta-text)) .hero__copy {
+      margin-inline-end: var(--hero-video-toggle-clearance);
+    }
   }
 
   /* --- Full-Screen variant --- */
@@ -415,6 +498,17 @@
         grid-template-rows: min-content minmax(var(--hero-full-screen-content-min-gap), 1fr) auto auto;
         row-gap: var(--s2a-spacing-sm);
       }
+    }
+
+    .hero__controls {
+      --hero-padding-inline: var(--s2a-section-spacing-sm);
+
+      padding-block: 0 var(--hero-padding-block-end);
+    }
+
+    /* Recede with the copy, CTA, and CR pin as the page scrolls. */
+    .hero__video-toggle {
+      translate: 0 var(--section-scroll-hero-text-y, 0);
     }
   }
 }
@@ -522,7 +616,7 @@ html.hero-intro .hero-full-screen .hero__media img {
 
 /* Fade each child. Opacity on `.hero__content` would isolate the play icon
    and pop its backdrop-filter on at the end of the fade. */
-html.hero-intro .hero-full-screen .hero__content > * {
+html.hero-intro .hero-full-screen :is(.hero__content, .hero__controls) > * {
   opacity: 0;
 }
 
@@ -550,7 +644,7 @@ html.hero-intro.hero-intro--no-frost body.appear .hero-full-screen .hero__media 
     hero-intro-media-blur 750ms cubic-bezier(0.33, 1, 0.68, 1) 150ms both;
 }
 
-html.hero-intro body.appear .hero-full-screen .hero__content > * {
+html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__controls) > * {
   animation: hero-intro-copy 600ms
     var(--hero-intro-easing-text) both;
   animation-delay: 825ms;

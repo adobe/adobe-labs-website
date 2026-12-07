@@ -431,16 +431,16 @@ function getDaSiteFilePath(url) {
 }
 
 /**
- * Public href for the article Download action from `download-link` metadata.
- * DA media-browser URLs for this site become a same-origin file path.
+ * Absolute http(s) URL for an authored file link.
+ * DA media-browser URLs for this site become a same-origin file URL.
  *
- * @returns {string}
+ * @param {string} [value] Authored URL
+ * @returns {string} Empty when the URL is unsafe or not a file on this site
  */
-function getDownloadHref() {
-  const raw = getMetadata('download-link').trim();
-  if (!raw) return '';
+export function toSiteFileUrl(value) {
+  if (!value) return '';
   try {
-    const url = new URL(raw, window.location.href);
+    const url = new URL(value, window.location.href);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
     if (DA_HOSTS.has(url.hostname)) {
       const sitePath = getDaSiteFilePath(url);
@@ -451,6 +451,15 @@ function getDownloadHref() {
   } catch {
     return '';
   }
+}
+
+/**
+ * Public href for the article Download action from `download-link` metadata.
+ *
+ * @returns {string}
+ */
+function getDownloadHref() {
+  return toSiteFileUrl(getMetadata('download-link').trim());
 }
 
 /**
