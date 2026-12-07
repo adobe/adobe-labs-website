@@ -116,13 +116,15 @@ function getPlayLabel(urlCell, videoId) {
 }
 
 /**
- * Iframe title derived from the play control name.
+ * Iframe title derived from the play control name. Focus moves into the
+ * iframe on play, so its title is what announces the player.
  *
  * @param {string} playLabel Button accessible name
  * @returns {string}
  */
 function getPlayerTitle(playLabel) {
-  return playLabel.replace(/^Play\s+(?:video:\s+)?/i, '').trim() || 'video';
+  const name = playLabel.replace(/^Play(?:\s+video)?:?\s*/i, '').trim();
+  return name ? `Video player: ${name}` : 'Video player';
 }
 
 /**
@@ -352,20 +354,6 @@ async function fetchOembed(url) {
   } catch {
     return empty;
   }
-}
-
-/**
- * Visually hidden live region used to announce player load.
- *
- * @returns {HTMLParagraphElement}
- */
-export function buildStatus() {
-  const status = document.createElement('p');
-  status.className = 'visually-hidden';
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
-  status.setAttribute('aria-atomic', 'true');
-  return status;
 }
 
 /**

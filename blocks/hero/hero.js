@@ -17,7 +17,6 @@ import {
 import {
   bindWarmUp,
   buildPlayerIframe,
-  buildStatus,
   fetchVideoInfo,
   getVideoData,
   startPlayer,
@@ -49,8 +48,6 @@ const VIDEO_PLAYER_CLASS = 'hero-video-player';
 const PLAYING_CLASS = 'hero--playing';
 const PROMOTED_VIDEO_CLASS = 'video--in-hero';
 const CLOSE_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
-
-let heroTranscriptCount = 0;
 
 /** @type {number[]} */
 let introTimers = [];
@@ -414,39 +411,30 @@ function notifyLayoutChange() {
 
 /**
  * Adds a play button that swaps the hero for the page video's player.
- * The video block keeps only its transcript, which names the button.
+ * The video block keeps only its transcript.
  *
  * @param {Element} block Hero block
  * @param {{ video: Element, data: object }} heroVideo From `findHeroVideo`
  */
 function buildVideoPlayer(block, { video, data }) {
-  const { source, hasCustomPlayLabel, transcriptCell } = data;
+  const { source, hasCustomPlayLabel } = data;
   let { playLabel } = data;
 
-  heroTranscriptCount += 1;
-  const transcriptId = `hero-video-transcript-${heroTranscriptCount}`;
   video.classList.add(PROMOTED_VIDEO_CLASS);
-  video.dataset.transcriptId = transcriptId;
-  const hasTranscript = Boolean(getCellText(transcriptCell));
 
   const play = document.createElement('button');
   play.type = 'button';
   play.className = 'hero__play';
   play.setAttribute('aria-label', playLabel);
-  if (hasTranscript) play.setAttribute('aria-describedby', transcriptId);
   play.append(buildPlayIcon().icon);
   bindWarmUp(play, source);
 
   const content = block.querySelector('.hero__content');
   content.insertBefore(play, content.querySelector('.hero__top-row, .hero__copy'));
 
-  const status = buildStatus();
-  block.append(status);
-
   const close = () => {
     block.querySelector('.hero__stage')?.remove();
     block.classList.remove(PLAYING_CLASS);
-    status.textContent = '';
     play.hidden = false;
     play.focus();
     notifyLayoutChange();
@@ -465,7 +453,6 @@ function buildVideoPlayer(block, { video, data }) {
     bar.append(closeButton);
 
     const iframe = buildPlayerIframe(source, playLabel);
-    if (hasTranscript) iframe.setAttribute('aria-describedby', transcriptId);
     const player = document.createElement('div');
     player.className = 'hero__player';
     player.append(iframe);
@@ -477,7 +464,6 @@ function buildVideoPlayer(block, { video, data }) {
     play.hidden = true;
     block.classList.add(PLAYING_CLASS);
     block.append(stage);
-    status.textContent = 'Video player loaded';
     iframe.focus();
     startPlayer(iframe, source);
     notifyLayoutChange();

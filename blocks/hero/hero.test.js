@@ -1039,7 +1039,7 @@ describe('hero video player variant', () => {
     expect(play).toHaveClass('hero__play');
     expect(block.querySelector('iframe')).toBeNull();
     expect(video).toHaveClass('video--in-hero');
-    expect(play).toHaveAttribute('aria-describedby', video.dataset.transcriptId);
+    expect(play).not.toHaveAttribute('aria-describedby');
   });
 
   it('skips the decorative video icon and the whole-card link', async () => {
@@ -1069,7 +1069,7 @@ describe('hero video player variant', () => {
       expect(block).toHaveClass('hero--playing');
       expect(play.hidden).toBe(true);
       expect(document.activeElement).toBe(iframe);
-      expect(within(block).getByRole('status')).toHaveTextContent('Video player loaded');
+      expect(iframe).toHaveAttribute('title', `Video player: ${VIDEO_ID}`);
       expect(block.querySelector('h1')).toHaveTextContent('Project Clean Take');
       expect(onReclassify).toHaveBeenCalledTimes(1);
 
@@ -1092,14 +1092,6 @@ describe('hero video player variant', () => {
 
     expect(block).toHaveClass('hero-full-screen');
     expect(block.closest('.section')).toHaveClass('hero-container--overlay');
-  });
-
-  it('only points the play button at a transcript when one is authored', async () => {
-    const { block } = setupPage({ transcript: false });
-
-    await decorate(block);
-
-    expect(block.querySelector('.hero__play')).not.toHaveAttribute('aria-describedby');
   });
 
   it('renders a normal full-screen hero when the page has no video block', async () => {

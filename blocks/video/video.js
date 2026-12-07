@@ -7,7 +7,6 @@ import {
   bindWarmUp,
   buildPlayerIframe,
   buildPoster,
-  buildStatus,
   fetchVideoInfo,
   getVideoData,
   startPlayer,
@@ -91,22 +90,12 @@ function loadEmbed(block, { source, playLabel }) {
   player.className = 'video__player';
 
   const iframe = buildPlayerIframe(source, playLabel);
-  const transcript = block.querySelector('.video__transcript');
-  if (transcript) iframe.setAttribute('aria-describedby', transcript.id);
-
-  // Announce the load to screen readers.
-  const status = block.querySelector('[role="status"]') || buildStatus();
-  status.textContent = 'Video player loaded';
 
   // Swap the poster for the player, keeping the transcript in place.
   player.append(iframe);
   const stage = block.querySelector('.video__stage');
-  if (stage) {
-    stage.replaceChildren(player);
-    if (!block.contains(status)) stage.after(status);
-  } else {
-    block.replaceChildren(player, status);
-  }
+  if (stage) stage.replaceChildren(player);
+  else block.replaceChildren(player);
   // Move focus into the player so keyboard users can control it.
   iframe.focus();
   startPlayer(iframe, source);
@@ -149,17 +138,14 @@ function buildVideo(data, block) {
   });
   bindWarmUp(button, source);
 
-  // Write stage, live region, and optional transcript into the block.
+  // Write stage and optional transcript into the block.
   const stage = document.createElement('div');
   stage.className = 'video__stage';
   stage.append(button);
 
   const transcript = buildTranscript(transcriptCell);
-  block.replaceChildren(stage, buildStatus());
-  if (transcript) {
-    button.setAttribute('aria-describedby', transcript.id);
-    block.append(transcript);
-  }
+  block.replaceChildren(stage);
+  if (transcript) block.append(transcript);
 
   // Fetch oEmbed data only when it's needed; when the label or poster
   // image size can be improved.
@@ -206,8 +192,7 @@ function discardBrokenBlock(block, href) {
 }
 
 /**
- * A video the hero plays in place keeps only its transcript here, under the
- * id the hero's play button already points to.
+ * A video the hero plays in place keeps only its transcript here.
  *
  * @param {Element} block The video block, marked by the hero
  */
@@ -217,7 +202,6 @@ function buildPromotedVideo(block) {
     removeBlock(block);
     return;
   }
-  if (block.dataset.transcriptId) transcript.id = block.dataset.transcriptId;
   block.replaceChildren(transcript);
 }
 
