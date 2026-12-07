@@ -520,12 +520,20 @@ function buildVideoPlayer(block, { video, data }) {
   const content = block.querySelector('.hero__content');
   content.insertBefore(play, content.querySelector('.hero__top-row, .hero__copy'));
 
+  let onKeydown;
+
   const close = () => {
+    document.removeEventListener('keydown', onKeydown);
     block.querySelector('.hero__stage')?.remove();
     block.classList.remove(PLAYER_OPEN_CLASS);
     play.hidden = false;
     play.focus();
     notifyLayoutChange();
+  };
+
+  onKeydown = (event) => {
+    if (event.key !== 'Escape' || event.target.closest?.('dialog[open]')) return;
+    close();
   };
 
   const open = () => {
@@ -552,6 +560,7 @@ function buildVideoPlayer(block, { video, data }) {
     play.hidden = true;
     block.classList.add(PLAYER_OPEN_CLASS);
     block.append(stage);
+    document.addEventListener('keydown', onKeydown);
     iframe.focus();
     startPlayer(iframe, source);
     notifyLayoutChange();

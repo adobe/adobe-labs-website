@@ -1259,6 +1259,50 @@ describe('hero video player variant', () => {
     expect(block.closest('.section')).toHaveClass('hero-container--overlay');
   });
 
+  it('closes on Escape and returns focus to the play button', async () => {
+    const { block } = setupPage();
+    await decorate(block);
+    const play = block.querySelector('.hero__play');
+    play.click();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(block).toHaveClass('hero--player-open');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(block.querySelector('.hero__stage')).toBeNull();
+    expect(block).not.toHaveClass('hero--player-open');
+    expect(document.activeElement).toBe(play);
+  });
+
+  it('leaves Escape to an open dialog and stops listening after close', async () => {
+    const { block } = setupPage();
+    await decorate(block);
+    block.querySelector('.hero__play').click();
+
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    const field = document.createElement('input');
+    dialog.append(field);
+    document.body.append(dialog);
+    try {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(block).toHaveClass('hero--player-open');
+    } finally {
+      dialog.remove();
+    }
+
+    within(block).getByRole('button', { name: 'Close video' }).click();
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    try {
+      elsewhere.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
   it('renders a normal full-screen hero when the page has no video block', async () => {
     const { block } = setupPage({ video: false });
 
