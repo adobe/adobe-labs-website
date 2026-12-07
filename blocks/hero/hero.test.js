@@ -1042,16 +1042,23 @@ describe('hero video player variant', () => {
     expect(play).not.toHaveAttribute('aria-describedby');
   });
 
-  it('skips the decorative video icon and the whole-card link', async () => {
-    const { block } = setupPage({ headline: '<h1><a href="/sneaks/clean-take">Project Clean Take</a></h1>' });
+  it('skips the decorative video icon', async () => {
+    const { block } = setupPage();
 
     await decorate(block);
 
     expect(within(block).queryByText('Video article')).toBeNull();
-    expect(block.querySelector('.hero__link-wrap')).toBeNull();
-    expect(block.querySelector('.hero__cta-text')).toBeNull();
-    const link = block.querySelector('h1 a.hero__headline-link');
-    expect(link).toHaveAttribute('href', expect.stringMatching(/\/sneaks\/clean-take$/));
+  });
+
+  it('stays a linked hero without the video player when the headline is linked', async () => {
+    const { block, video } = setupPage({ headline: '<h1><a href="/sneaks/clean-take">Project Clean Take</a></h1>' });
+
+    await decorate(block);
+
+    expect(block.querySelector('.hero__play')).toBeNull();
+    expect(video).not.toHaveClass('video--in-hero');
+    expect(block.querySelector('.hero__link-wrap'))
+      .toHaveAttribute('href', expect.stringMatching(/\/sneaks\/clean-take$/));
   });
 
   it('plays in the hero and closes back to the poster', async () => {

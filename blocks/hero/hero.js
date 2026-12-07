@@ -330,28 +330,16 @@ export function buildHero(data = {}, root = document.createElement('div')) {
   if (pageCategory) pageCategoryEl.textContent = pageCategory;
   else pageCategoryEl.remove();
 
-  // A play button can't sit inside a link, so the video player keeps the
-  // headline as a text link instead of wrapping the whole hero.
-  const wrapperLink = href && !videoPlayer ? document.createElement('a') : null;
+  const wrapperLink = href ? document.createElement('a') : null;
   if (wrapperLink) wrapperLink.href = href;
   const external = isExternalLink(wrapperLink);
 
   const copy = fragment.querySelector('.hero__copy');
-  if (headline) {
-    const headlineEl = createHeadline(headlineTag, headline, external);
-    if (videoPlayer && href) {
-      const link = document.createElement('a');
-      link.className = 'hero__headline-link';
-      link.href = href;
-      link.append(...headlineEl.childNodes);
-      headlineEl.append(link);
-    }
-    copy.append(headlineEl);
-  }
+  if (headline) copy.append(createHeadline(headlineTag, headline, external));
   if (!copy.querySelector('.hero__category, .hero__headline')) copy.remove();
 
   const ctaText = fragment.querySelector('.hero__cta-text');
-  if (wrapperLink && linkLabel) ctaText.textContent = linkLabel;
+  if (href && linkLabel) ctaText.textContent = linkLabel;
   else ctaText.remove();
 
   const blockChildren = [...fragment.children];
@@ -783,7 +771,9 @@ export default async function decorate(block) {
   const isVideoPlayer = block.classList.contains(VIDEO_PLAYER_CLASS);
   // The video player is always full-screen, so authors set one variant.
   if (isVideoPlayer) block.classList.add('hero-full-screen');
-  const heroVideo = isVideoPlayer ? findHeroVideo(block) : null;
+  // A linked hero stays a link: a play button can't sit inside it.
+  const isLinked = Boolean(toSafeHttpUrl(data.href));
+  const heroVideo = isVideoPlayer && !isLinked ? findHeroVideo(block) : null;
   data.videoPlayer = Boolean(heroVideo);
   buildHero(data, block);
   if (heroVideo) buildVideoPlayer(block, heroVideo);
