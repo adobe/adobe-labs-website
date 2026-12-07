@@ -360,6 +360,7 @@ export function buildHero(data = {}, root = document.createElement('div')) {
   const linkLabel = data.linkLabel || '';
   const videoPlayer = Boolean(data.videoPlayer);
   const isVideo = Boolean(data.isVideo) && !videoPlayer;
+  const backgroundVideo = data.backgroundVideo || '';
   const showCategory = Boolean(category) && Boolean(firstSection(root));
 
   const template = document.createElement('template');
@@ -566,9 +567,10 @@ function buildVideoPlayer(block, { video, data }) {
     if (!title) return;
     playLabel = `Play video: ${title}`;
     play.setAttribute('aria-label', playLabel);
-     });
+  });
 }
 
+/**
  * Runs `callback` once the full-screen intro is over (or right away).
  *
  * @param {() => void} callback
