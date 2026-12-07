@@ -113,8 +113,10 @@ html.lightbox-open {
 /*
  * Scrolls independently of the dialog itself. Safari paints a scrollable
  * element's native scrollbar above any `position: fixed` descendant of that
- * same element, which would otherwise cover the close button; keeping the
- * close button a sibling of this wrapper, rather than inside it, avoids that.
+ * same element, which would otherwise cover the close and zoom buttons;
+ * keeping them siblings of this wrapper, rather than inside it, avoids that.
+ * Expanded, a tall image keeps its full width and this wrapper scrolls to
+ * show the rest.
  */
 .lightbox__scroll {
   box-sizing: border-box;
@@ -124,6 +126,15 @@ html.lightbox-open {
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
+
+  /*
+   * Browsers make a scroller a tab stop when it has nothing focusable inside.
+   * It fills the viewport, so an outside outline would be drawn off-screen; inset it.
+   */
+  &:focus-visible {
+    outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+    outline-offset: calc(-1 * var(--s2a-border-width-md));
+  }
 }
 
 /*
@@ -160,7 +171,7 @@ html.lightbox-open {
   }
 }
 
-/* Up to the available width, but never past the image's intrinsic width (its `width` attribute). */
+/* Up to the available width (expanded mode, and the cap when fitted), but never past the image's intrinsic width (its `width` attribute). */
 .lightbox__image {
   display: block;
   max-width: 100%;
@@ -202,8 +213,36 @@ html.lightbox-open {
   transition: visibility 0s var(--lightbox-duration);
 }
 
-.lightbox__close {
-  /* Fixed, so it stays in view while a tall image scrolls. */
+/*
+ * Fitted (the default): the whole image shows in the viewport. The script sets the
+ * image's width and aspect ratio; until it does (an image without dimensions that
+ * has not loaded yet), the `min()` is invalid and the width falls back to auto.
+ * Wins over the CR pin wrapper's `fit-content`, since the frame may also be that wrapper.
+ */
+.lightbox:not(.is-expanded) .lightbox__media > :is(.lightbox__frame, picture, .lightbox__image) {
+  width: min(
+    100%,
+    var(--lightbox-image-width) * 1px,
+    (100dvh - 2 * var(--lightbox-padding-block)) * var(--lightbox-image-ratio)
+  );
+  margin-inline: auto;
+}
+
+.lightbox.is-zoomable .lightbox__image {
+  cursor: zoom-in;
+}
+
+.lightbox.is-zoomable.is-expanded .lightbox__image {
+  cursor: zoom-out;
+}
+
+.lightbox:not(.is-expanded) .lightbox__media > picture .lightbox__image {
+  width: 100%;
+}
+
+.lightbox__close,
+.lightbox__zoom {
+  /* Fixed, so they stay in view while a tall image scrolls. */
   position: fixed;
   z-index: 1;
   top: var(--s2a-spacing-xs);
@@ -230,12 +269,37 @@ html.lightbox-open {
     outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
     outline-offset: var(--s2a-border-width-md);
   }
+
+  /* The background matches the page surface in forced colors; keep the button edge. */
+  @media (forced-colors: active) {
+    border: 1px solid ButtonText;
+  }
 }
 
-.lightbox__close-icon {
+/* Left of the close button; only offered when filling the width would differ from fitting. */
+.lightbox__zoom {
+  right: calc(var(--s2a-spacing-xs) * 2 + 2rem);
+
+  .lightbox:not(.is-zoomable) & {
+    display: none;
+  }
+}
+
+.lightbox__close-icon,
+.lightbox__zoom-icon {
   display: block;
   width: 1.25rem;
   height: 1.25rem;
+}
+
+/* The toggle shows the action it will take: zoom in when fitted, zoom out when expanded. */
+.lightbox__zoom-icon--out,
+.lightbox.is-expanded .lightbox__zoom-icon--in {
+  display: none;
+}
+
+.lightbox.is-expanded .lightbox__zoom-icon--out {
+  display: block;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -244,7 +308,8 @@ html.lightbox-open {
   .lightbox__original,
   .lightbox__frame.is-loaded .lightbox__placeholder,
   .lightbox-trigger,
-  .lightbox__close {
+  .lightbox__close,
+  .lightbox__zoom {
     transition: none;
   }
 

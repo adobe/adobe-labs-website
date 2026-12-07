@@ -242,4 +242,148 @@ describe('openLightbox', () => {
       expect(dialog).toHaveAttribute('open');
     });
   });
+
+  describe('fit / fill-width toggle', () => {
+    // jsdom has no layout: a 1000px-wide, 600px-tall content box.
+    let widthSpy;
+    let heightSpy;
+    beforeEach(() => {
+      widthSpy = jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+        .mockImplementation(function width() { return this.matches('.lightbox__media') ? 1000 : 0; });
+      heightSpy = jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+        .mockImplementation(function height() { return this.matches('.lightbox__scroll') ? 600 : 0; });
+    });
+    afterEach(() => {
+      widthSpy.mockRestore();
+      heightSpy.mockRestore();
+    });
+
+    /** A 1600×1600 image, which at the full 1000px width is taller than the viewport. */
+    const tallImage = () => {
+      const img = mediaWith('/media_abc.jpg').querySelector('img');
+      img.setAttribute('height', '1600');
+      return img;
+    };
+
+    it('opens fitted, and hands the image size to the stylesheet', async () => {
+      const dialog = await openLightbox(tallImage());
+
+      expect(dialog).not.toHaveClass('is-expanded');
+      expect(dialog.style.getPropertyValue('--lightbox-image-width')).toBe('1600');
+      expect(dialog.style.getPropertyValue('--lightbox-image-ratio')).toBe('1');
+    });
+
+    it('offers the toggle when filling the width would be taller than the viewport', async () => {
+      const dialog = await openLightbox(tallImage());
+      const toggle = within(dialog).getByRole('button', { name: 'Zoom in' });
+
+      expect(dialog).toHaveClass('is-zoomable');
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+      toggle.click();
+      expect(dialog).toHaveClass('is-expanded');
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+      toggle.click();
+      expect(dialog).not.toHaveClass('is-expanded');
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('hides the toggle when the image already fits at full width', async () => {
+      // 1600×900 at 1000px wide is 562.5px tall, under the 600px viewport.
+      const dialog = await openLightbox(mediaWith('/media_abc.jpg').querySelector('img'));
+
+      expect(dialog).not.toHaveClass('is-zoomable');
+    });
+
+    it('toggles on an image click without closing the dialog', async () => {
+      const dialog = await openLightbox(tallImage());
+      const image = within(dialog).getByAltText('A red rock canyon');
+
+      image.click();
+      expect(dialog).toHaveClass('is-expanded');
+      expect(dialog).toHaveAttribute('open');
+
+      image.click();
+      expect(dialog).not.toHaveClass('is-expanded');
+    });
+
+    it('does not toggle on an image click when there is nothing to expand', async () => {
+      const dialog = await openLightbox(mediaWith('/media_abc.jpg').querySelector('img'));
+
+      within(dialog).getByAltText('A red rock canyon').click();
+
+      expect(dialog).not.toHaveClass('is-expanded');
+    });
+
+    it('fits the image back when a resize leaves nothing to expand', async () => {
+      const dialog = await openLightbox(tallImage());
+      within(dialog).getByRole('button', { name: 'Zoom in' }).click();
+
+      heightSpy.mockImplementation(function height() { return this.matches('.lightbox__scroll') ? 2000 : 0; });
+      window.dispatchEvent(new Event('resize'));
+
+      expect(dialog).not.toHaveClass('is-zoomable');
+      expect(dialog).not.toHaveClass('is-expanded');
+    });
+
+    it('takes the size from the loaded file when the page image has no dimensions', async () => {
+      const img = mediaWith('https://example.com/photo.png').querySelector('img');
+      img.removeAttribute('width');
+      img.removeAttribute('height');
+      const dialog = await openLightbox(img);
+      expect(dialog).not.toHaveClass('is-zoomable');
+
+      const enlarged = within(dialog).getByAltText('A red rock canyon');
+      Object.defineProperties(enlarged, {
+        naturalWidth: { value: 2000 },
+        naturalHeight: { value: 4000 },
+      });
+      enlarged.dispatchEvent(new Event('load'));
+
+      expect(dialog.style.getPropertyValue('--lightbox-image-width')).toBe('2000');
+      expect(dialog).toHaveClass('is-zoomable');
+    });
+
+    describe('scroll keys on the dialog buttons', () => {
+      let scrollSpy;
+      beforeEach(() => {
+        scrollSpy = jest.spyOn(Element.prototype, 'scrollTop', 'set');
+      });
+      afterEach(() => scrollSpy.mockRestore());
+
+      const press = (target, key) => {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        return event;
+      };
+
+      it('scrolls the image wrapper when an arrow or page key is pressed on the toggle', async () => {
+        const dialog = await openLightbox(tallImage());
+        const toggle = within(dialog).getByRole('button', { name: 'Zoom in' });
+        toggle.click();
+        scrollSpy.mockClear();
+
+        expect(press(toggle, 'ArrowDown').defaultPrevented).toBe(true);
+        expect(scrollSpy).toHaveBeenLastCalledWith(40);
+
+        press(within(dialog).getByRole('button', { name: 'Close' }), 'PageDown');
+        // 40 from the arrow, plus 87.5% of the 600px viewport.
+        expect(scrollSpy).toHaveBeenLastCalledWith(565);
+        // The wrapper scrolls, not the dialog, so Safari's scrollbar never covers the buttons.
+        const scroller = dialog.querySelector('.lightbox__scroll');
+        expect(scrollSpy.mock.contexts.every((element) => element === scroller)).toBe(true);
+      });
+
+      it('leaves other keys, and keys on other elements, alone', async () => {
+        const dialog = await openLightbox(tallImage());
+        const toggle = within(dialog).getByRole('button', { name: 'Zoom in' });
+        scrollSpy.mockClear();
+
+        expect(press(toggle, 'Enter').defaultPrevented).toBe(false);
+        expect(press(dialog, 'ArrowDown').defaultPrevented).toBe(false);
+        expect(scrollSpy).not.toHaveBeenCalled();
+      });
+    });
+  });
 });
