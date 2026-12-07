@@ -825,19 +825,40 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     }
   }
 
+  /* Same solid fill as the play button, so it stays visible over white video. */
   .hero__close {
+    --hero-close-fill: var(--s2a-color-gray-800);
+
     display: grid;
     place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
+    box-sizing: border-box;
+    width: 2.125rem;
+    height: 2.125rem;
     padding: 0;
-    border: 0;
+    border: var(--s2a-border-width-sm) solid var(--s2a-color-transparent-white-16);
     border-radius: var(--s2a-border-radius-6);
     color: var(--s2a-color-content-knockout);
-    background: var(--s2a-color-transparent-white-16);
+    background-color: color-mix(in srgb, var(--hero-close-fill) 92%, transparent);
+    background-image: linear-gradient(
+      var(--s2a-color-transparent-white-12),
+      var(--s2a-color-transparent-white-00)
+    );
     cursor: pointer;
+    transition: background-color 200ms ease;
 
+    &:hover {
+      --hero-close-fill: var(--s2a-color-gray-700);
+    }
+
+    &:active {
+      --hero-close-fill: var(--s2a-color-gray-900);
+    }
+
+    /* On mobile it sits on black above the video, so the icon alone is enough. */
     @media (width < 48rem) {
+      width: 2.5rem;
+      height: 2.5rem;
+      border-color: transparent;
       background: none;
 
       &:active {
