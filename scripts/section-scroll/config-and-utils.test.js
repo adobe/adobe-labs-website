@@ -121,7 +121,7 @@ describe('coversPrevious', () => {
   it('does not cover a hero while it plays its video', () => {
     document.body.innerHTML = `
       <main>
-        <div class="section hero-container"><div class="hero hero--playing"></div></div>
+        <div class="section hero-container"><div class="hero hero--player-open"></div></div>
         <div class="section section-rounded-default"></div>
       </main>`;
     const [previous, next] = document.querySelector('main').children;

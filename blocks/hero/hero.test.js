@@ -1231,7 +1231,7 @@ describe('hero video player variant', () => {
 
       const iframe = block.querySelector('.hero__stage .hero__player iframe');
       expect(iframe).toBeTruthy();
-      expect(block).toHaveClass('hero--playing');
+      expect(block).toHaveClass('hero--player-open');
       expect(play.hidden).toBe(true);
       expect(document.activeElement).toBe(iframe);
       expect(iframe).toHaveAttribute('title', `Video player: ${VIDEO_ID}`);
@@ -1241,7 +1241,7 @@ describe('hero video player variant', () => {
       within(block).getByRole('button', { name: 'Close video' }).click();
 
       expect(block.querySelector('.hero__stage')).toBeNull();
-      expect(block).not.toHaveClass('hero--playing');
+      expect(block).not.toHaveClass('hero--player-open');
       expect(play.hidden).toBe(false);
       expect(document.activeElement).toBe(play);
       expect(onReclassify).toHaveBeenCalledTimes(2);

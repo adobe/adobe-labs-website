@@ -45,7 +45,7 @@ const FROST_DISPLACE = 18;
 const FROST_GRAIN_SIZE = 160; // higher = larger crystals
 const FROST_FREQ = 10 / FROST_GRAIN_SIZE;
 const FILTER_EPS = 0.01;
-const PLAYING_CLASS = 'hero--playing';
+const PLAYER_OPEN_CLASS = 'hero--player-open';
 const PROMOTED_VIDEO_CLASS = 'video--in-hero';
 const CLOSE_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
 const VIDEO_PLAYER_VARIANT = 'hero-video-player';
@@ -522,7 +522,7 @@ function buildVideoPlayer(block, { video, data }) {
 
   const close = () => {
     block.querySelector('.hero__stage')?.remove();
-    block.classList.remove(PLAYING_CLASS);
+    block.classList.remove(PLAYER_OPEN_CLASS);
     play.hidden = false;
     play.focus();
     notifyLayoutChange();
@@ -550,7 +550,7 @@ function buildVideoPlayer(block, { video, data }) {
     stage.append(bar, player);
 
     play.hidden = true;
-    block.classList.add(PLAYING_CLASS);
+    block.classList.add(PLAYER_OPEN_CLASS);
     block.append(stage);
     iframe.focus();
     startPlayer(iframe, source);

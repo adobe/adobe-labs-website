@@ -140,7 +140,7 @@ export function isHeaderHeroSection(el) {
  */
 export function coversPrevious(previous, next) {
   if (!isRounded(next)) return false;
-  if (previous.querySelector('.hero--playing')) return false;
+  if (previous.querySelector('.hero--player-open')) return false;
   return !(previous.classList.contains('section-rounded-default')
     && next.classList.contains('section-rounded-default'));
 }

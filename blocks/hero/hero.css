@@ -745,7 +745,7 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     }
   }
 
-  &.hero--playing {
+  &.hero--player-open {
     min-height: 0;
     max-height: none;
 
@@ -849,7 +849,7 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
 }
 
 /* Beats the section radius rules in styles.css. */
-main > .hero-container:has(.hero--playing) + .section[class*="section-rounded-"] {
+main > .hero-container:has(.hero--player-open) + .section[class*="section-rounded-"] {
   margin-block-start: 0;
   border-start-start-radius: 0;
   border-start-end-radius: 0;
