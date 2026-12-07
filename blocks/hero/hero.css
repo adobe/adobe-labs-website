@@ -715,34 +715,51 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
 
 /* --- Video player variant --- */
 .hero.hero-video-player {
+  .hero__play,
+  .hero__play .play-icon {
+    --play-icon-size: 5rem;
+    --play-icon-svg-size: 1.875rem;
+    --play-icon-radius: 0.9375rem;
+    --hero-play-fill: var(--s2a-color-gray-800);
+  }
+
   .hero__play {
-    grid-area: play;
-    place-self: start;
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    translate: -50% -50%;
     padding: 0;
     border: 0;
+    border-radius: var(--play-icon-radius);
     background: none;
     cursor: pointer;
+
+    &:hover {
+      --hero-play-fill: var(--s2a-color-gray-700);
+    }
+
+    &:active {
+      --hero-play-fill: var(--s2a-color-gray-900);
+    }
 
     &:focus-visible {
       outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-knockout);
       outline-offset: var(--s2a-border-width-md);
     }
 
-    @media (width >= 48rem) {
-      position: absolute;
-      inset-block-start: 50%;
-      inset-inline-start: 50%;
-      translate: -50% -50%;
-    }
-
     .play-icon {
-      @media (width >= 48rem) {
-        --play-icon-size: 5rem;
-        --play-icon-svg-size: 1.875rem;
-        --play-icon-radius: 0.9375rem;
-        --play-icon-blur: var(--s2a-blur-sm);
-      }
+      background-color: color-mix(in srgb, var(--hero-play-fill) 92%, transparent);
+      background-image: linear-gradient(
+        var(--s2a-color-transparent-white-12),
+        var(--s2a-color-transparent-white-00)
+      );
+      backdrop-filter: none;
+      transition: background-color 200ms ease;
     }
+  }
+
+  &:has(.hero__play:is(:hover, :focus-visible)) .hero__media::after {
+    background-color: var(--hero-scrim-pressed);
   }
 
   &.hero--player-open {
@@ -761,14 +778,12 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
   }
 
   &.hero-full-screen .hero__content:has(.hero__play) {
-    @media (width >= 48rem) {
-      grid-template-areas:
-        "top-left top-right"
-        "bottom-left bottom-right";
-      grid-template-rows: min-content min-content;
-      align-content: space-between;
-      row-gap: var(--hero-full-screen-content-min-gap);
-    }
+    grid-template-areas:
+      "top-left top-right"
+      "bottom-left bottom-right";
+    grid-template-rows: min-content min-content;
+    align-content: space-between;
+    row-gap: var(--hero-full-screen-content-min-gap);
   }
 
   .hero__stage {
