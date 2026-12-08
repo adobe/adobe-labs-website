@@ -7,11 +7,26 @@ import { loadCSS } from '../aem.js';
 import { fromHTML } from './utils.js';
 
 const OPEN_CLASS = 'lightbox-open';
+const EXPANDED_CLASS = 'is-expanded';
+const ZOOMABLE_CLASS = 'is-zoomable';
 
 /** Spectrum 2 close icon (20px), exported from the design. */
 const CLOSE_ICON = `
   <svg class="lightbox__close-icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
     <path fill="currentColor" d="M11.06 10.002 16.267 4.796a.75.75 0 1 0-1.06-1.061L10 8.941 4.793 3.735a.75.75 0 1 0-1.06 1.06l5.206 5.207-5.206 5.206a.75.75 0 1 0 1.06 1.06L10 11.063l5.207 5.206a.75.75 0 1 0 1.06-1.06z"/>
+  </svg>`;
+
+/** Magnifier icons for the fit / fill-width toggle (20px, matching the close icon). */
+const ZOOM_ICONS = `
+  <svg class="lightbox__zoom-icon lightbox__zoom-icon--in" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <circle cx="8.5" cy="8.5" r="5.75"/><path d="m12.75 12.75 4.5 4.5M6 8.5h5M8.5 6v5"/>
+    </g>
+  </svg>
+  <svg class="lightbox__zoom-icon lightbox__zoom-icon--out" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <circle cx="8.5" cy="8.5" r="5.75"/><path d="m12.75 12.75 4.5 4.5M6 8.5h5"/>
+    </g>
   </svg>`;
 
 /**
@@ -137,6 +152,145 @@ async function attachCrPin(img, enlarged) {
 }
 
 /**
+ * Hands the image's size to the stylesheet, which uses it to fit the whole image
+ * in the viewport. Taken from the `width`/`height` attributes when the page image
+ * has them, otherwise from the enlarged file once it loads.
+ *
+ * @param {HTMLDialogElement} dialog
+ * @param {HTMLImageElement} img Image shown on the page
+ * @param {Element} enlarged The node `buildEnlargedImage` built for it
+ * @param {(size: {width: number, ratio: number}) => void} onSize Called once the size is known
+ */
+function provideImageSize(dialog, img, enlarged, onSize) {
+  const apply = (width, height) => {
+    if (!width || !height) return;
+    const size = { width, ratio: width / height };
+    dialog.style.setProperty('--lightbox-image-width', String(width));
+    dialog.style.setProperty('--lightbox-image-ratio', String(size.ratio));
+    onSize(size);
+  };
+
+  const width = Number(img.getAttribute('width'));
+  const height = Number(img.getAttribute('height'));
+  if (width && height) {
+    apply(width, height);
+    return;
+  }
+  const file = enlarged.matches('img') ? enlarged : enlarged.querySelector('img:not(.lightbox__placeholder)');
+  file?.addEventListener('load', () => apply(file.naturalWidth, file.naturalHeight), { once: true });
+}
+
+/**
+ * Whether filling the available width would make the image taller than the
+ * viewport, which is the only case where the fit / fill-width toggle does anything.
+ *
+ * @param {HTMLDialogElement} dialog
+ * @param {{width: number, ratio: number}} size
+ * @returns {boolean}
+ */
+function canExpand(dialog, size) {
+  const scroller = dialog.querySelector('.lightbox__scroll');
+  const style = getComputedStyle(scroller);
+  const fitHeight = scroller.clientHeight
+    - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
+  const fullWidth = Math.min(dialog.querySelector('.lightbox__media').clientWidth, size.width);
+  // A pixel of slack, so rounding never offers a toggle that changes nothing.
+  return fullWidth / size.ratio > fitHeight + 1;
+}
+
+/**
+ * Adds the fit / fill-width toggle. The image opens fitted to the viewport; the
+ * toggle, or a click on the image, fills the available width instead and lets
+ * the image scroll, and toggling again fits it back.
+ *
+ * @param {HTMLDialogElement} dialog
+ * @returns {{ setSize: (size: {width: number, ratio: number}) => void, cleanup: () => void }}
+ */
+function setUpZoom(dialog) {
+  const toggle = dialog.querySelector('.lightbox__zoom');
+  const scroller = dialog.querySelector('.lightbox__scroll');
+  let size = null;
+
+  const isExpanded = () => dialog.classList.contains(EXPANDED_CLASS);
+
+  /**
+   * @param {boolean} expanded
+   * @param {MouseEvent} [event] An image click; keeps the clicked spot under the pointer
+   */
+  const setExpanded = (expanded, event) => {
+    const image = event?.target.closest('.lightbox__image');
+    const before = image?.getBoundingClientRect();
+
+    dialog.classList.toggle(EXPANDED_CLASS, expanded);
+    toggle.setAttribute('aria-pressed', String(expanded));
+
+    if (!expanded || !before?.height) {
+      scroller.scrollTop = 0;
+      return;
+    }
+    const fraction = (event.clientY - before.top) / before.height;
+    const after = image.getBoundingClientRect();
+    scroller.scrollTop += after.top + fraction * after.height - event.clientY;
+  };
+
+  const update = () => {
+    const zoomable = Boolean(size) && canExpand(dialog, size);
+    dialog.classList.toggle(ZOOMABLE_CLASS, zoomable);
+    if (zoomable) return;
+    // Hiding a focused button would drop focus to <body>.
+    if (toggle.matches(':focus')) dialog.querySelector('.lightbox__close').focus();
+    if (isExpanded()) setExpanded(false);
+  };
+
+  toggle.addEventListener('click', () => setExpanded(!isExpanded()));
+  dialog.addEventListener('click', (event) => {
+    if (dialog.classList.contains(ZOOMABLE_CLASS) && event.target.closest('.lightbox__image')) {
+      setExpanded(!isExpanded(), event);
+    }
+  });
+  window.addEventListener('resize', update);
+
+  return {
+    setSize(value) {
+      size = value;
+      if (dialog.isConnected) update();
+    },
+    update,
+    cleanup: () => window.removeEventListener('resize', update),
+  };
+}
+
+/** Line height of one arrow-key scroll step, in px. */
+const SCROLL_STEP = 40;
+
+/**
+ * Lets the scroll keys scroll the image while focus is on the dialog's buttons. Those
+ * keys do nothing on a button, and without this a keyboard user who has just expanded
+ * the image would first have to move focus to the scroll wrapper to scroll it.
+ *
+ * @param {HTMLDialogElement} dialog
+ */
+function forwardScrollKeys(dialog) {
+  const scroller = dialog.querySelector('.lightbox__scroll');
+  const page = () => scroller.clientHeight * 0.875;
+  const offsets = {
+    ArrowDown: () => SCROLL_STEP,
+    ArrowUp: () => -SCROLL_STEP,
+    PageDown: page,
+    PageUp: () => -page(),
+    End: () => scroller.scrollHeight,
+    Home: () => -scroller.scrollHeight,
+  };
+  dialog.addEventListener('keydown', (event) => {
+    const offset = offsets[event.key];
+    if (!offset || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!event.target.closest('.lightbox__zoom, .lightbox__close')) return;
+    event.preventDefault();
+    scroller.scrollTop += offset();
+  });
+}
+
+/**
  * Removes the dialog once its exit transition (if any) has finished.
  *
  * @param {HTMLDialogElement} dialog
@@ -149,7 +303,9 @@ async function removeAfterTransition(dialog) {
 }
 
 /**
- * Opens `img` enlarged in a modal dialog. Esc, the close button, or a click
+ * Opens `img` enlarged in a modal dialog, fitted to the viewport. When the image
+ * is too tall to fill the width, a toggle (or a click on the image) switches
+ * between fitting it and filling the width. Esc, the close button, or a click
  * outside the image closes it.
  *
  * @param {HTMLImageElement} img Image shown on the page
@@ -164,6 +320,7 @@ export async function openLightbox(img, { description = img.alt } = {}) {
   const label = description ? `Enlarged image: ${description}` : 'Enlarged image';
   const dialog = fromHTML(`
     <dialog class="lightbox">
+      <button type="button" class="lightbox__zoom" aria-label="Zoom in" aria-pressed="false">${ZOOM_ICONS}</button>
       <button type="button" class="lightbox__close" aria-label="Close">${CLOSE_ICON}</button>
       <div class="lightbox__scroll">
         <div class="lightbox__media"></div>
@@ -177,20 +334,27 @@ export async function openLightbox(img, { description = img.alt } = {}) {
   mediaSlot.append(enlarged);
   await attachCrPin(img, enlarged);
 
+  const zoom = setUpZoom(dialog);
+  forwardScrollKeys(dialog);
+  provideImageSize(dialog, img, enlarged, zoom.setSize);
+
   dialog.querySelector('.lightbox__close').addEventListener('click', () => dialog.close());
   // The dialog fills the viewport, so anything that is not the image (or the CR pin,
   // when there is one) is "backdrop".
   dialog.addEventListener('click', (event) => {
-    if (!event.target.closest('.lightbox__image, .lightbox__close, .cr-pin-image')) dialog.close();
+    if (!event.target.closest('.lightbox__image, .lightbox__close, .lightbox__zoom, .cr-pin-image')) dialog.close();
   });
   dialog.addEventListener('close', () => {
     document.documentElement.classList.remove(OPEN_CLASS);
+    zoom.cleanup();
     removeAfterTransition(dialog);
   }, { once: true });
 
   document.body.append(dialog);
   dialog.showModal();
   document.documentElement.classList.add(OPEN_CLASS);
+  // Measured once the dialog is laid out at full viewport size.
+  zoom.update();
   return dialog;
 }
 
