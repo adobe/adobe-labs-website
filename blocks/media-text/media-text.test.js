@@ -2,6 +2,7 @@ import { within } from '@testing-library/dom';
 import decorate, { getMediaTextData } from './media-text.js';
 
 jest.mock('../../scripts/aem.js', () => ({
+  loadCSS: jest.fn(() => Promise.resolve()),
   toClassName: (name) => (typeof name === 'string'
     ? name.toLowerCase().replace(/[^0-9a-z]/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
     : ''),
@@ -31,6 +32,34 @@ const PICTURE = '<picture><img src="canyon.jpg" alt="A red rock canyon"></pictur
 const WRAPPED_CAPTION = `<p>${PICTURE}Image: Bernardo Ramoning</p>`;
 
 describe('media-text block', () => {
+  it('adds a lightbox trigger over the image, named from its alt text', async () => {
+    const block = createBlock([PICTURE, '<p>Body text</p>']);
+
+    decorate(block);
+
+    const trigger = await within(block).findByRole('button', { name: 'Enlarge image: A red rock canyon' });
+    expect(block.querySelector('.media-text__image')).toContainElement(trigger);
+    expect(block.querySelector('.media-text__caption')).toBeNull();
+  });
+
+  it('keeps the caption outside the lightbox trigger area', async () => {
+    const block = createBlock([`${PICTURE}<p>Image: Jane Doe</p>`, '<p>Body text</p>']);
+
+    decorate(block);
+    await within(block).findByRole('button');
+
+    expect(block.querySelector('.media-text__image')).not.toContainElement(block.querySelector('.media-text__caption'));
+  });
+
+  it('adds no lightbox trigger when no image is authored', async () => {
+    const block = createBlock(['<p>Only text</p>']);
+
+    decorate(block);
+    await Promise.resolve();
+
+    expect(within(block).queryByRole('button')).toBeNull();
+  });
+
   it('renders the authored image with its alt text inside a figure', () => {
     const block = createBlock([
       PICTURE,

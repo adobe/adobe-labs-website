@@ -1,4 +1,9 @@
+import { within } from '@testing-library/dom';
 import decorate from './side-by-side-image.js';
+
+jest.mock('../../scripts/aem.js', () => ({
+  loadCSS: jest.fn(() => Promise.resolve()),
+}));
 
 function createBlock(html) {
   const block = document.createElement('div');
@@ -52,6 +57,29 @@ const ONE_CAPTION_ONLY = `
 `;
 
 describe('side-by-side-image block', () => {
+  it('adds a separate lightbox trigger over each image', async () => {
+    const block = createBlock(TWO_IMAGES);
+
+    decorate(block);
+
+    const left = await within(block).findByRole('button', { name: 'Enlarge image: Left sketch' });
+    const right = await within(block).findByRole('button', { name: 'Enlarge image: Right sketch' });
+    const [first, second] = block.querySelectorAll('.side-by-side-image__media');
+    expect(first).toContainElement(left);
+    expect(second).toContainElement(right);
+  });
+
+  it('keeps captions outside the lightbox trigger area', async () => {
+    const block = createBlock(TWO_IMAGES_WITH_CAPTIONS);
+
+    decorate(block);
+    await within(block).findAllByRole('button');
+
+    block.querySelectorAll('.side-by-side-image__caption').forEach((caption) => {
+      expect(caption.closest('.side-by-side-image__media')).toBeNull();
+    });
+  });
+
   it('flattens each authored cell into a direct side-by-side-image__item child', () => {
     const block = createBlock(TWO_IMAGES);
 
