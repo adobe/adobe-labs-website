@@ -1,4 +1,5 @@
 import { getAuthoredCells, getCellMedia, getCellText } from '../../scripts/utils/utils.js';
+import { attachLightbox } from '../../scripts/utils/lightbox.js';
 
 /**
  * Data used to decorate an image block. Parsed from a key/value block:
@@ -35,7 +36,12 @@ export function buildImage(data = {}, root = document.createElement('div')) {
   const figure = document.createElement('figure');
   figure.className = 'image__figure';
 
-  if (data.image) figure.append(data.image);
+  if (data.image) {
+    const media = document.createElement('div');
+    media.className = 'image__media';
+    media.append(data.image);
+    figure.append(media);
+  }
 
   if (data.caption) {
     const figcaption = document.createElement('figcaption');
@@ -49,9 +55,11 @@ export function buildImage(data = {}, root = document.createElement('div')) {
 }
 
 /**
- * loads and decorates the image block
+ * loads and decorates the image block. Every image opens in the lightbox; the
+ * trigger is added once its stylesheet loads, so the block never waits on it.
  * @param {Element} block The image block element
  */
 export default function decorate(block) {
   buildImage(getImageData(block), block);
+  attachLightbox(block.querySelector('.image__media'));
 }
