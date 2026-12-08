@@ -787,16 +787,26 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
   }
 
   .hero__stage {
+    /* Fits the viewport height on short windows instead of cutting off,
+       and stops at the site's max width on very large screens. */
+    --hero-player-width: min(
+      100%,
+      var(--site-max-inline-size),
+      calc((100svh - var(--nav-height)) * 16 / 9)
+    );
+
+    /* Figma's 26px close button inset from the video's corner has no s2a token. */
+    --hero-close-offset: 1.625rem;
+
     position: relative;
     z-index: 1;
     padding-block-start: var(--nav-height);
     background-color: var(--s2a-color-background-knockout, #000);
   }
 
-  /* Fits the viewport height on short windows instead of cutting off. */
   .hero__player {
     aspect-ratio: 16 / 9;
-    inline-size: min(100%, calc((100svh - var(--nav-height)) * 16 / 9));
+    inline-size: var(--hero-player-width);
     margin-inline: auto;
 
     iframe {
@@ -807,6 +817,9 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     }
   }
 
+  /* Own row above the player on mobile, so it never covers the video.
+     From tablet up it sits inside the video's top-right corner, measured
+     from the video's own edges whatever width the player ends up. */
   .hero__stage-bar {
     display: flex;
     justify-content: flex-end;
@@ -815,11 +828,9 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     @media (width >= 48rem) {
       position: absolute;
       z-index: 1;
-      inset-block-start: var(--nav-height);
+      inset-block-start: calc(var(--nav-height) + var(--hero-close-offset));
       inset-inline-end: calc(
-        var(--s2a-spacing-xs)
-        + max(0px, (100% - 2 * var(--s2a-spacing-xs) - var(--site-max-inline-size)) / 2)
-        + var(--s2a-spacing-md)
+        (100% - var(--hero-player-width)) / 2 + var(--hero-close-offset)
       );
       padding: 0;
     }
