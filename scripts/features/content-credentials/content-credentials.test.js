@@ -1,7 +1,7 @@
 import { buildHero } from '../../../blocks/hero/hero.js';
 import { buildMediaText } from '../../../blocks/media-text/media-text.js';
 import { createC2pa, Reader } from '../../../deps/c2pa-web/index.js';
-import initContentCredentials from './content-credentials.js';
+import initContentCredentials, { attachLightboxCrPin } from './content-credentials.js';
 
 jest.mock('../../../deps/c2pa-web/index.js', () => ({
   createC2pa: jest.fn(),
@@ -375,5 +375,34 @@ describe('content credentials', () => {
     expect(wrapper.querySelector('.cr-pin-popover__subheading'))
       .toHaveTextContent(/^Recorded by fastly_image_optimizer$/);
     expect(wrapper.querySelector('.cr-pin-popover__author-name')).toHaveTextContent('Resize Author');
+  });
+
+  describe('attachLightboxCrPin', () => {
+    it('gives a lightbox wrapper the same pin, without re-fetching the image', async () => {
+      const wrapper = createContentImage();
+      const img = wrapper.querySelector('img');
+
+      await initContentCredentials();
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+
+      const lightboxWrapper = document.createElement('div');
+      const attached = attachLightboxCrPin(img, lightboxWrapper);
+
+      expect(attached).toBe(true);
+      expect(lightboxWrapper).toHaveClass('cr-pin-image');
+      expect(lightboxWrapper.querySelector('.cr-pin-popover__author-name')).toHaveTextContent('Jane Example Creator');
+      // Reused the already-read credentials rather than reading the image again.
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns false, and attaches nothing, for an image that was never read', () => {
+      const lightboxWrapper = document.createElement('div');
+
+      const attached = attachLightboxCrPin(document.createElement('img'), lightboxWrapper);
+
+      expect(attached).toBe(false);
+      expect(lightboxWrapper).not.toHaveClass('cr-pin-image');
+      expect(lightboxWrapper.querySelector('.cr-pin-button')).toBeNull();
+    });
   });
 });
