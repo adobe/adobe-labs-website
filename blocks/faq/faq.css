@@ -1,3 +1,9 @@
+.faq-wrapper {
+  @media (width >= 48rem) {
+    --article-content-max-inline-size: min(max(calc(8 / 12 * 100%), var(--article-default-content-max-inline-size, 100%)), 77.875rem); /* 1246px max. Same as .image.lg. */
+  }
+}
+
 .faq {
   --color-faq-border: var(--s2a-color-border-subtle);
   --color-faq-question-hover: var(--s2a-color-transparent-black-08);
@@ -50,6 +56,7 @@
 
   .faq__question-heading {
     margin: 0;
+    text-wrap: wrap;
     font-size: var(--s2a-typography-font-size-heading-5);
     line-height: var(--s2a-typography-line-height-heading-5);
     letter-spacing: var(--s2a-typography-letter-spacing-heading-5);
