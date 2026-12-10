@@ -58,7 +58,9 @@
   .faq__answer {
     padding-block: var(--s2a-spacing-sm) var(--s2a-spacing-lg);
     padding-inline: calc(var(--faq-inline-padding) + var(--faq-chevron-size) + var(--faq-chevron-gap)) var(--faq-inline-padding);
-    color: var(--s2a-color-content-subtle);
+    font-family: var(--serif-font-family);
+    font-size: var(--serif-body-font-size);
+    line-height: var(--serif-body-line-height);
 
     & > * {
       margin: 0;
