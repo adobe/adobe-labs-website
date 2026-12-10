@@ -600,6 +600,35 @@ describe('hero block', () => {
     expect(block.querySelector('.hero__media img')).toHaveAttribute('alt', 'hero');
   });
 
+  it('wraps a linked hero in an article named by its headline', async () => {
+    const first = createHeroBlock([
+      ['Research', '<a href="/research/first">First story</a>', 'Read'],
+    ]);
+    const second = createHeroBlock([
+      ['<a href="https://www.adobe.com/">Second story</a>', 'Read'],
+    ]);
+    const main = placeInMain(first);
+    main.append(second);
+
+    await decorate(first);
+    await decorate(second);
+
+    const article = within(first).getByRole('article', { name: 'First story' });
+    expect(article).toHaveClass('hero__article');
+    expect(article.querySelector(':scope > .hero__link-wrap')).toBeTruthy();
+    expect(within(second).getByRole('article', { name: 'Second story' })).toBeTruthy();
+    const ids = [first, second].map((block) => block.querySelector('.hero__headline-text').id);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('does not add an article to an unlinked hero', async () => {
+    const block = createHeroBlock([['Unlinked headline']]);
+
+    await decorate(block);
+
+    expect(block.querySelector('article')).toBeNull();
+  });
+
   describe('full-screen loading intro', () => {
     /** @type {jest.SpyInstance} */
     let vendor;

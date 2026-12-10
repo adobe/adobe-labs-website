@@ -288,7 +288,7 @@ describe('buildArticleMetaActions', () => {
 
   function addArticleMeta(section, position, { byline = true } = {}) {
     const wrapper = document.createElement('div');
-    const meta = document.createElement('aside');
+    const meta = document.createElement(position === 'bottom' ? 'footer' : 'aside');
     meta.className = `article-meta article-meta--${position}`;
     if (byline) {
       const authors = document.createElement('div');
@@ -381,10 +381,9 @@ describe('buildArticleMetaActions', () => {
     expect(body.firstElementChild.querySelector('.article-meta')).toHaveClass('article-meta--top');
     expect(body.lastElementChild.querySelector('.article-meta')).toHaveClass('article-meta--bottom');
     expect(body.firstElementChild.querySelector('.article-meta').tagName).toBe('ASIDE');
+    expect(body.lastElementChild.querySelector('.article-meta').tagName).toBe('FOOTER');
     expect(main.querySelector('.article-meta--top')).toHaveAccessibleName('Article details');
-    expect(main.querySelector('.article-meta--bottom')).toHaveAccessibleName(
-      'Article details, bottom of article',
-    );
+    expect(main.querySelector('.article-meta--bottom')).toHaveAccessibleName('Article details');
     expect(main.querySelector('.article-meta-section')).toBeNull();
 
     const groups = main.querySelectorAll('.article-meta__actions');
@@ -466,7 +465,7 @@ describe('buildArticleMetaActions', () => {
     expect(topMeta.lastElementChild).toHaveClass('article-meta__actions');
     expect(bottomMeta.lastElementChild).toHaveClass('article-meta__actions');
     expect(topMeta).toHaveAccessibleName('Article details');
-    expect(bottomMeta).toHaveAccessibleName('Article details, bottom of article');
+    expect(bottomMeta).toHaveAccessibleName('Article details');
     expect(body.querySelector(':scope > .article-meta__actions')).toBeNull();
   });
 

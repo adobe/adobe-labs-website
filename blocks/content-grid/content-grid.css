@@ -50,12 +50,19 @@
       row-gap: var(--s2a-section-spacing-lg);
     }
 
-    .content-grid__list {
+    /* Related grids wrap the list in a nav, which takes the list's place
+       in this grid and passes the columns through to it. */
+    .content-grid__list,
+    .content-grid__nav {
       grid-column: 1 / -1;
 
       /* Fallback when subgrid is unsupported. */
       grid-template-columns: repeat(var(--content-grid-columns), 1fr);
       grid-template-columns: subgrid;
+    }
+
+    .content-grid__nav {
+      display: grid;
     }
   }
 
@@ -199,7 +206,7 @@
         grid-column: 1;
       }
 
-      .content-grid__list {
+      > :is(.content-grid__list, .content-grid__nav) {
         /* Three tracks beside the intro when subgrid is unsupported. */
         --content-grid-columns: 3;
 
