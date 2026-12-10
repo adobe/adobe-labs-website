@@ -1,5 +1,8 @@
 .faq {
   --color-faq-border: var(--s2a-color-border-subtle);
+  --faq-inline-padding: var(--s2a-spacing-xs);
+  --faq-chevron-size: 0.5rem;
+  --faq-chevron-gap: var(--s2a-spacing-sm);
 
   border-block-start: 1px solid var(--color-faq-border);
 
@@ -10,9 +13,9 @@
   .faq__question {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--s2a-spacing-md);
+    gap: var(--faq-chevron-gap);
     padding-block: var(--s2a-spacing-lg);
+    padding-inline: var(--faq-inline-padding);
     list-style: none;
     cursor: pointer;
 
@@ -20,16 +23,14 @@
       display: none;
     }
 
-    /* Decorative chevron; points down when closed, up when open. */
-    &::after {
+    &::before {
       content: '';
       flex-shrink: 0;
-      inline-size: 0.5rem;
-      block-size: 0.5rem;
-      margin-inline-end: var(--s2a-spacing-2xs);
-      border-block-end: 2px solid currentcolor;
+      inline-size: var(--faq-chevron-size);
+      block-size: var(--faq-chevron-size);
+      border-block-start: 2px solid currentcolor;
       border-inline-end: 2px solid currentcolor;
-      transform: translateY(-25%) rotate(45deg);
+      transform: rotate(45deg);
 
       @media (prefers-reduced-motion: no-preference) {
         transition: transform 0.15s ease;
@@ -37,8 +38,8 @@
     }
   }
 
-  .faq__item[open] > .faq__question::after {
-    transform: translateY(25%) rotate(-135deg);
+  .faq__item[open] > .faq__question::before {
+    transform: rotate(135deg);
   }
 
   .faq__question-heading {
@@ -50,6 +51,8 @@
 
   .faq__answer {
     padding-block-end: var(--s2a-spacing-lg);
+
+    padding-inline: calc(var(--faq-inline-padding) + var(--faq-chevron-size) + var(--faq-chevron-gap)) var(--faq-inline-padding);
     color: var(--s2a-color-content-subtle);
 
     & > * {
