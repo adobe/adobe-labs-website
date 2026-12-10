@@ -46,8 +46,6 @@
     align-items: center;
     gap: var(--s2a-spacing-sm, 0.75rem);
     box-sizing: border-box;
-
-    /* Minus the inset, so the bar's content lines up with section wrappers past the site max width. */
     max-inline-size: calc(var(--site-max-inline-size) - 2 * var(--header-inset));
     min-block-size: var(--header-bar-height);
     margin-inline: auto;
