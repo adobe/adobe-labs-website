@@ -1,0 +1,84 @@
+.faq-wrapper {
+  @media (width >= 48rem) {
+    --article-content-max-inline-size: min(max(calc(8 / 12 * 100%), var(--article-default-content-max-inline-size, 100%)), 77.875rem); /* 1246px max. Same as .image.lg. */
+  }
+}
+
+.faq {
+  --color-faq-border: var(--s2a-color-border-subtle);
+  --color-faq-question-hover: var(--s2a-color-transparent-black-08);
+  --faq-inline-padding: var(--s2a-spacing-xs);
+  --faq-chevron-size: 0.5rem;
+  --faq-chevron-gap: var(--s2a-spacing-sm);
+
+  border-block-start: 1px solid var(--color-faq-border);
+
+  .faq__item {
+    border-block-end: 1px solid var(--color-faq-border);
+  }
+
+  .faq__question {
+    display: flex;
+    align-items: center;
+    gap: var(--faq-chevron-gap);
+    padding-block: var(--s2a-spacing-lg);
+    padding-inline: var(--faq-inline-padding);
+    list-style: none;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background-color: var(--color-faq-question-hover);
+    }
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: '';
+      flex-shrink: 0;
+      inline-size: var(--faq-chevron-size);
+      block-size: var(--faq-chevron-size);
+      border-block-start: 2px solid currentcolor;
+      border-inline-end: 2px solid currentcolor;
+      transform: rotate(45deg);
+
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 0.15s ease;
+      }
+    }
+  }
+
+  .faq__item[open] > .faq__question::before {
+    transform: rotate(135deg);
+  }
+
+  .faq__question-heading {
+    margin: 0;
+    text-wrap: wrap;
+    font-size: var(--s2a-typography-font-size-heading-5);
+    line-height: var(--s2a-typography-line-height-heading-5);
+    letter-spacing: var(--s2a-typography-letter-spacing-heading-5);
+  }
+
+  .faq__answer {
+    padding-block: var(--s2a-spacing-sm) var(--s2a-spacing-lg);
+    padding-inline: calc(var(--faq-inline-padding) + var(--faq-chevron-size) + var(--faq-chevron-gap)) var(--faq-inline-padding);
+    font-family: var(--serif-font-family);
+    font-size: var(--serif-body-font-size);
+    line-height: var(--serif-body-line-height);
+
+    & > * {
+      margin: 0;
+    }
+
+    & > * + * {
+      margin-block-start: var(--s2a-spacing-md);
+    }
+  }
+}
+
+:root[data-theme="dark"] .faq {
+  --color-faq-question-hover: var(--s2a-color-transparent-white-08);
+}
