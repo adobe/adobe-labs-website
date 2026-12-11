@@ -733,6 +733,7 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     border-radius: var(--play-icon-radius);
     background: none;
     cursor: pointer;
+    will-change: scale;
 
     @media (prefers-reduced-motion: no-preference) {
       transition: scale 200ms ease;
