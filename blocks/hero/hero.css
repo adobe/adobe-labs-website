@@ -748,6 +748,8 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
 
     &:active {
       --hero-play-fill: var(--s2a-color-gray-900);
+
+      scale: 1.12;
     }
 
     &:focus-visible {
@@ -757,19 +759,20 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
 
     .play-icon {
       box-sizing: border-box;
-      border: var(--s2a-border-width-md) solid var(--s2a-color-content-knockout);
-      background-color: color-mix(in srgb, var(--hero-play-fill) 92%, transparent);
+      border: var(--s2a-border-width-md) solid rgb(255 255 255 / 76%);
+      background-color: color-mix(in srgb, var(--hero-play-fill) 96%, transparent);
       background-image: linear-gradient(
         var(--s2a-color-transparent-white-12),
         var(--s2a-color-transparent-white-00)
       );
+      box-shadow: 0 0 0.75rem rgb(0 0 0 / 20%);
       backdrop-filter: none;
       transition: background-color 200ms ease;
     }
   }
 
   &:has(.hero__play:is(:hover, :focus-visible)) .hero__media::after {
-    background-color: var(--hero-scrim-pressed);
+    background-color: rgb(0 0 0 / 60%);
   }
 
   &.hero--player-open {
