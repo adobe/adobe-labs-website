@@ -571,6 +571,13 @@ function buildVideoPlayer(block, { video, data }) {
     open();
   });
 
+  // Clicking anywhere on the hero also plays. The play button stays the only
+  // focusable control, and clicks on other links or buttons are left alone.
+  block.addEventListener('click', (event) => {
+    if (block.classList.contains(PLAYER_OPEN_CLASS) || event.target.closest('a, button')) return;
+    play.click();
+  });
+
   if (hasCustomPlayLabel) return;
   fetchVideoInfo(source).then(({ title }) => {
     if (!title) return;

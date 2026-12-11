@@ -776,6 +776,10 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     background-color: rgb(0 0 0 / 60%);
   }
 
+  &:has(.hero__play):not(.hero--player-open) {
+    cursor: pointer;
+  }
+
   &.hero--player-open {
     min-height: 0;
     max-height: none;

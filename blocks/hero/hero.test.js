@@ -1259,6 +1259,24 @@ describe('hero video player variant', () => {
     expect(block.closest('.section')).toHaveClass('hero-container--overlay');
   });
 
+  it('plays when clicking anywhere on the hero, but not on its links or buttons', async () => {
+    const { block } = setupPage();
+    await decorate(block);
+
+    block.querySelector('.hero__media').click();
+    expect(block).toHaveClass('hero--player-open');
+    expect(block.querySelector('.hero__player iframe')).toBeTruthy();
+
+    within(block).getByRole('button', { name: 'Close video' }).click();
+    expect(block).not.toHaveClass('hero--player-open');
+
+    const link = document.createElement('a');
+    link.href = '#';
+    block.querySelector('.hero__content').append(link);
+    link.click();
+    expect(block).not.toHaveClass('hero--player-open');
+  });
+
   it('closes on Escape and returns focus to the play button', async () => {
     const { block } = setupPage();
     await decorate(block);
