@@ -519,6 +519,7 @@
   margin-block-start: var(--hero-margin-negative-offset);
 }
 
+
 /* Default hero keeps main > .section > div max-inline-size and padding. */
 .hero-container:has(.hero-full-screen) .hero-wrapper {
   max-inline-size: unset;
@@ -710,4 +711,204 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
   to {
     opacity: 1;
   }
+}
+
+/* --- Video player variant --- */
+.hero.hero-video-player {
+  .hero__play,
+  .hero__play .play-icon {
+    --play-icon-size: 6.25rem;
+    --play-icon-svg-size: 1.875rem;
+    --play-icon-radius: 50%;
+    --hero-play-fill: var(--s2a-color-gray-800);
+  }
+
+  .hero__play {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    translate: -50% -50%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--play-icon-radius);
+    background: none;
+    cursor: pointer;
+    will-change: scale;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: scale 200ms ease;
+    }
+
+    &:is(:hover, :focus-visible) {
+      scale: 1.2;
+    }
+
+    &:hover {
+      --hero-play-fill: var(--s2a-color-gray-700);
+    }
+
+    &:active {
+      --hero-play-fill: var(--s2a-color-gray-900);
+
+      scale: 1.12;
+    }
+
+    &:focus-visible {
+      outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-knockout);
+      outline-offset: var(--s2a-border-width-md);
+    }
+
+    .play-icon {
+      box-sizing: border-box;
+      border: var(--s2a-border-width-md) solid rgb(255 255 255 / 76%);
+      background-color: color-mix(in srgb, var(--hero-play-fill) 96%, transparent);
+      background-image: linear-gradient(
+        var(--s2a-color-transparent-white-12),
+        var(--s2a-color-transparent-white-00)
+      );
+      box-shadow: 0 0 0.75rem rgb(0 0 0 / 20%);
+      backdrop-filter: none;
+      transition: background-color 200ms ease;
+    }
+  }
+
+  &:has(.hero__play:is(:hover, :focus-visible)) .hero__media::after {
+    background-color: rgb(0 0 0 / 60%);
+  }
+
+  &:has(.hero__play):not(.hero--player-open) {
+    cursor: pointer;
+  }
+
+  &.hero--player-open {
+    min-height: 0;
+    max-height: none;
+
+    .hero__content {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  &.hero-full-screen .hero__content:has(.hero__play) {
+    grid-template-areas:
+      "top-left top-right"
+      "bottom-left bottom-right";
+    grid-template-rows: min-content min-content;
+    align-content: space-between;
+    row-gap: var(--hero-full-screen-content-min-gap);
+  }
+
+  .hero__stage {
+    --hero-player-width: min(
+      100%,
+      var(--site-max-inline-size),
+      calc((100svh - var(--nav-height)) * 16 / 9)
+    );
+    --hero-close-offset: 1.625rem;
+
+    position: relative;
+    z-index: 1;
+    padding-block-start: var(--nav-height);
+    background-color: var(--s2a-color-background-knockout, #000);
+  }
+
+  .hero__player {
+    aspect-ratio: 16 / 9;
+    inline-size: var(--hero-player-width);
+    margin-inline: auto;
+
+    iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+  }
+
+  .hero__stage-bar {
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--s2a-spacing-xs) var(--s2a-spacing-md);
+
+    @media (width >= 48rem) {
+      position: absolute;
+      z-index: 1;
+      inset-block-start: calc(var(--nav-height) + var(--hero-close-offset));
+      inset-inline-end: calc(
+        (100% - var(--hero-player-width)) / 2 + var(--hero-close-offset)
+      );
+      padding: 0;
+    }
+  }
+
+  /* Same solid fill as the play button, so it stays visible over white video. */
+  .hero__close {
+    --hero-close-fill: var(--s2a-color-gray-800);
+
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: 2.125rem;
+    height: 2.125rem;
+    padding: 0;
+    border: var(--s2a-border-width-sm) solid var(--s2a-color-transparent-white-16);
+    border-radius: var(--s2a-border-radius-6);
+    color: var(--s2a-color-content-knockout);
+    background-color: color-mix(in srgb, var(--hero-close-fill) 92%, transparent);
+    background-image: linear-gradient(
+      var(--s2a-color-transparent-white-12),
+      var(--s2a-color-transparent-white-00)
+    );
+    cursor: pointer;
+    transition: background-color 200ms ease;
+
+    &:hover {
+      --hero-close-fill: var(--s2a-color-gray-700);
+    }
+
+    &:active {
+      --hero-close-fill: var(--s2a-color-gray-900);
+    }
+
+    /* On mobile it sits on black above the video, so the icon alone is enough. */
+    @media (width < 48rem) {
+      width: 2.5rem;
+      height: 2.5rem;
+      border-color: transparent;
+      background: none;
+
+      &:active {
+        background: var(--s2a-color-transparent-white-16);
+      }
+    }
+
+    &:focus-visible {
+      outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-knockout);
+      outline-offset: var(--s2a-border-width-md);
+    }
+  }
+}
+
+.hero-container:has(.hero-video-player) + [class*="section-rounded-"] {
+  transition:
+    margin-block-start 0.4s ease,
+    border-start-start-radius 0.4s ease,
+    border-start-end-radius 0.4s ease;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* Beats the section radius rules in styles.css. */
+main > .hero-container:has(.hero--player-open) + .section[class*="section-rounded-"] {
+  margin-block-start: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
 }

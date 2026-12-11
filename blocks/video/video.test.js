@@ -55,10 +55,7 @@ describe('video block', () => {
     expect(img).toHaveAttribute('alt', '');
     expect(button.querySelector('.play-icon')).toHaveAttribute('aria-hidden', 'true');
     expect(within(block).queryByText('Video article')).toBeNull();
-    const status = within(block).getByRole('status');
-    expect(status).toHaveTextContent('');
-    expect(status).toHaveAttribute('aria-live', 'polite');
-    expect(status).toHaveAttribute('aria-atomic', 'true');
+    expect(within(block).queryByRole('status')).toBeNull();
   });
 
   it('leaves an authored size variant class untouched', () => {
@@ -165,7 +162,7 @@ describe('video block', () => {
     }).click();
     expect(block.querySelector('iframe')).toHaveAttribute(
       'title',
-      'How Creatives are thinking about AI',
+      'Video player: How Creatives are thinking about AI',
     );
   });
 
@@ -186,11 +183,10 @@ describe('video block', () => {
     expect(iframe.src).toContain('cc_load_policy=1');
     expect(iframe.src).toContain('playsinline=1');
     expect(iframe.src).toContain('enablejsapi=1');
-    expect(iframe).toHaveAttribute('title', `video ${VIDEO_ID}`);
+    expect(iframe).toHaveAttribute('title', `Video player: ${VIDEO_ID}`);
     expect(iframe.allow).toContain('fullscreen');
     expect(iframe).not.toHaveAttribute('allowfullscreen');
     expect(iframe).not.toHaveAttribute('tabindex');
-    expect(within(block).getByRole('status')).toHaveTextContent('Video player loaded');
   });
 
   it('titles the iframe from custom link text', () => {
@@ -201,7 +197,7 @@ describe('video block', () => {
     decorate(block);
     within(block).getByRole('button', { name: 'Play video: Keynote' }).click();
 
-    expect(block.querySelector('iframe')).toHaveAttribute('title', 'Keynote');
+    expect(block.querySelector('iframe')).toHaveAttribute('title', 'Video player: Keynote');
   });
 
   it('removes the block and logs when the YouTube URL is invalid', () => {
@@ -333,22 +329,20 @@ describe('video block', () => {
     expect(block.querySelector('.video__transcript-panel')).toHaveTextContent('Hello from the talk.');
   });
 
-  it('describes the play control and player by the transcript', () => {
+  it('does not describe the play control or player by the transcript', () => {
     const block = createBlock({
       'YouTube URL': youtubeLink(WATCH_URL),
       Transcript: '<p>Hello from the talk.</p>',
     });
 
     decorate(block);
-    const details = block.querySelector('.video__transcript');
     const button = within(block).getByRole('button', { name: `Play video ${VIDEO_ID}` });
 
-    expect(details.id).toBeTruthy();
-    expect(button).toHaveAttribute('aria-describedby', details.id);
+    expect(button).not.toHaveAttribute('aria-describedby');
 
     button.click();
 
-    expect(block.querySelector('iframe')).toHaveAttribute('aria-describedby', details.id);
+    expect(block.querySelector('iframe')).not.toHaveAttribute('aria-describedby');
   });
 
   it('gives each transcript a unique ID', () => {
@@ -361,21 +355,6 @@ describe('video block', () => {
     const [first, second] = blocks.map((block) => block.querySelector('.video__transcript').id);
 
     expect(first).not.toBe(second);
-  });
-
-  it('omits aria-describedby without a transcript', () => {
-    const block = createBlock({
-      'YouTube URL': youtubeLink(WATCH_URL),
-    });
-
-    decorate(block);
-    const button = within(block).getByRole('button', { name: `Play video ${VIDEO_ID}` });
-
-    expect(button).not.toHaveAttribute('aria-describedby');
-
-    button.click();
-
-    expect(block.querySelector('iframe')).not.toHaveAttribute('aria-describedby');
   });
 
   it('opens the transcript disclosure on summary click', () => {
@@ -640,8 +619,7 @@ describe('video block', () => {
       expect(iframe.allow).toContain('autoplay');
       expect(iframe.allow).toContain('fullscreen');
       expect(iframe).not.toHaveAttribute('allowfullscreen');
-      expect(iframe).toHaveAttribute('title', `video ${ADOBE_ID}`);
-      expect(within(block).getByRole('status')).toHaveTextContent('Video player loaded');
+      expect(iframe).toHaveAttribute('title', `Video player: ${ADOBE_ID}`);
     });
 
     it('keeps authored player params and the tracking suffix', () => {
@@ -658,5 +636,34 @@ describe('video block', () => {
       expect(src.searchParams.get('hidetitle')).toBe('false');
       expect(src.searchParams.get('autoplay')).toBe('1');
     });
+  });
+});
+
+describe('video block played by the hero', () => {
+  it('keeps only the transcript', () => {
+    const block = createBlock({
+      'YouTube URL': youtubeLink(WATCH_URL),
+      Transcript: '<p>Hello.</p>',
+    });
+    block.classList.add('video--in-hero');
+
+    decorate(block);
+
+    expect(block.querySelector('.video__poster, iframe')).toBeNull();
+    expect(block.children).toHaveLength(1);
+    expect(block.querySelector('details.video__transcript')).toBeTruthy();
+  });
+
+  it('removes itself and an empty wrapper when there is no transcript', () => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'video-wrapper';
+    const block = createBlock({ 'YouTube URL': youtubeLink(WATCH_URL) });
+    block.classList.add('video--in-hero');
+    wrapper.append(block);
+    document.body.append(wrapper);
+
+    decorate(block);
+
+    expect(document.body.contains(wrapper)).toBe(false);
   });
 });
