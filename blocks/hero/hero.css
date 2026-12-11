@@ -717,9 +717,9 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
 .hero.hero-video-player {
   .hero__play,
   .hero__play .play-icon {
-    --play-icon-size: 5rem;
+    --play-icon-size: 6.25rem;
     --play-icon-svg-size: 1.875rem;
-    --play-icon-radius: 0.9375rem;
+    --play-icon-radius: 50%;
     --hero-play-fill: var(--s2a-color-gray-800);
   }
 
@@ -733,6 +733,14 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     border-radius: var(--play-icon-radius);
     background: none;
     cursor: pointer;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: scale 200ms ease;
+    }
+
+    &:is(:hover, :focus-visible) {
+      scale: 1.2;
+    }
 
     &:hover {
       --hero-play-fill: var(--s2a-color-gray-700);
@@ -748,6 +756,8 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     }
 
     .play-icon {
+      box-sizing: border-box;
+      border: var(--s2a-border-width-md) solid var(--s2a-color-content-knockout);
       background-color: color-mix(in srgb, var(--hero-play-fill) 92%, transparent);
       background-image: linear-gradient(
         var(--s2a-color-transparent-white-12),
@@ -787,15 +797,11 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
   }
 
   .hero__stage {
-    /* Fits the viewport height on short windows instead of cutting off,
-       and stops at the site's max width on very large screens. */
     --hero-player-width: min(
       100%,
       var(--site-max-inline-size),
       calc((100svh - var(--nav-height)) * 16 / 9)
     );
-
-    /* Figma's 26px close button inset from the video's corner has no s2a token. */
     --hero-close-offset: 1.625rem;
 
     position: relative;
@@ -817,9 +823,6 @@ html.hero-intro body.appear .hero-full-screen :is(.hero__content, .hero__control
     }
   }
 
-  /* Own row above the player on mobile, so it never covers the video.
-     From tablet up it sits inside the video's top-right corner, measured
-     from the video's own edges whatever width the player ends up. */
   .hero__stage-bar {
     display: flex;
     justify-content: flex-end;
