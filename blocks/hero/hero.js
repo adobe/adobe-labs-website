@@ -813,12 +813,17 @@ function beginBodyIntro(root) {
  * Waits for `body.appear` and a visible first section, then two frames so
  * parked styles paint. Do not show the second section while the hero is
  * still `display: none` (`waitForFirstImage`): the parked offset is only
- * enough after the hero is in the layout.
+ * enough after the hero is in the layout. Skips the intro when the section
+ * shows before its image has loaded (`LCP_IMAGE_TIMEOUT_MS` in scripts.js).
  */
 function waitForBodyIntro(root, section) {
   if (!root.classList.contains('hero-intro')) return;
   if (!document.body.classList.contains('appear') || sectionIsHidden(section)) {
     paintRaf = window.requestAnimationFrame(() => waitForBodyIntro(root, section));
+    return;
+  }
+  if (mediaEl && !mediaEl.complete) {
+    clearHeroIntro();
     return;
   }
   revealSecondSection();

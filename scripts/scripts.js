@@ -239,6 +239,9 @@ async function loadFonts() {
   }
 }
 
+/** Show the first section even while its image loads, so a slow image can't blank the page. */
+const LCP_IMAGE_TIMEOUT_MS = 2000;
+
 /**
  * Loads everything needed to get to LCP.
  * @param {Element} doc The container element
@@ -263,7 +266,10 @@ async function loadEager(doc) {
 
   if (main) {
     document.body.classList.add('appear');
-    await loadSection(main.querySelector('.section'), waitForFirstImage);
+    await loadSection(main.querySelector('.section'), (section) => Promise.race([
+      waitForFirstImage(section),
+      new Promise((resolve) => { setTimeout(resolve, LCP_IMAGE_TIMEOUT_MS); }),
+    ]));
   }
 
   try {
