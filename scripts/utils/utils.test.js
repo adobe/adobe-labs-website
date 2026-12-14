@@ -5,6 +5,8 @@ import {
   buildArticleMetaActions,
   buildArticlePreFooter,
   buildAuthorByline,
+  buildArticleCredits,
+  buildProducedWith,
   buildPlayIcon,
   ensureSkipLink,
   ensureArticleBackToTop,
@@ -1051,7 +1053,7 @@ describe('buildAuthorByline', () => {
     expect(img.hidden).toBe(true);
   });
 
-  it('reveals the image on load and removes it on error', () => {
+  it('reveals the image on load and swaps in a gray circle on error', () => {
     getMetadata.mockReturnValue('Randy Oest');
     const byline = buildAuthorByline();
     const img = byline.querySelector('.article-meta__author-image');
@@ -1061,7 +1063,12 @@ describe('buildAuthorByline', () => {
     expect(img.hidden).toBe(false);
 
     img.dispatchEvent(new Event('error'));
-    expect(item.querySelector('.article-meta__author-image')).toBeNull();
+    expect(item.querySelector('img')).toBeNull();
+    const placeholder = item.querySelector('.article-meta__author-image');
+    expect(placeholder.tagName).toBe('SPAN');
+    expect(placeholder).toHaveClass('article-meta__author-image--placeholder');
+    expect(placeholder).toHaveAttribute('aria-hidden', 'true');
+    expect(item.firstElementChild).toBe(placeholder);
     expect(item.querySelector('.article-meta__author-name')).toHaveTextContent('Randy Oest');
   });
 
@@ -1077,6 +1084,41 @@ describe('buildAuthorByline', () => {
     getMetadata.mockReturnValue('Randy Oest');
 
     expect(buildAuthorByline()).not.toBe(buildAuthorByline());
+  });
+});
+
+describe('buildProducedWith and buildArticleCredits', () => {
+  const metadata = (values) => getMetadata.mockImplementation((name) => values[name] || '');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getMetadata.mockReturnValue('');
+  });
+
+  it('omits "Produced with" when the metadata is empty', () => {
+    metadata({ author: 'Adobe Labs' });
+    expect(buildProducedWith()).toBeNull();
+    const credits = buildArticleCredits();
+    expect(credits.children).toHaveLength(1);
+    expect(credits.firstElementChild).toHaveClass('article-meta__authors');
+  });
+
+  it('lists each "Produced with" name with a logo, under the byline', () => {
+    metadata({ author: 'Adobe Labs', 'produced-with': 'Adobe Labs, Parsons' });
+
+    const credits = buildArticleCredits();
+    expect(credits).toHaveClass('article-meta__credits');
+    const [byline, produced] = credits.children;
+    expect(byline).toHaveClass('article-meta__credit', 'article-meta__authors');
+    expect(produced).toHaveClass('article-meta__credit', 'article-meta__produced-with');
+    expect(produced.querySelector('.article-meta__authors-label').textContent).toBe('Produced with:');
+    const items = produced.querySelectorAll('li.article-meta__author');
+    expect([...items].map((item) => item.textContent)).toEqual(['Adobe Labs', 'Parsons']);
+    expect(items[1].querySelector('img').getAttribute('src')).toBe('/media/authors/parsons.png');
+  });
+
+  it('returns null when neither row has names', () => {
+    expect(buildArticleCredits()).toBeNull();
   });
 });
 

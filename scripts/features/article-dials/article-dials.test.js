@@ -11,13 +11,11 @@ function setup(metas = '') {
 }
 
 describe('article dials', () => {
-  it('turns on with ?dials and off with ?dials=off', () => {
-    sessionStorage.clear();
-    expect(isDialsEnabled({ search: '' }, sessionStorage)).toBe(false);
-    expect(isDialsEnabled({ search: '?dials' }, sessionStorage)).toBe(true);
-    expect(isDialsEnabled({ search: '' }, sessionStorage)).toBe(true);
-    expect(isDialsEnabled({ search: '?dials=off' }, sessionStorage)).toBe(false);
-    expect(isDialsEnabled({ search: '' }, sessionStorage)).toBe(false);
+  it('is on only while the URL has ?dials', () => {
+    expect(isDialsEnabled({ search: '?dials' })).toBe(true);
+    expect(isDialsEnabled({ search: '?foo=1&dials=on' })).toBe(true);
+    expect(isDialsEnabled({ search: '' })).toBe(false);
+    expect(isDialsEnabled({ search: '?dials=off' })).toBe(false);
   });
 
   it('rebuilds the byline and actions from the settings', () => {
@@ -29,14 +27,14 @@ describe('article dials', () => {
     design.actions.download.show = true;
     design.order = ['download', 'copy-link', 'feedback'];
 
-    applyDials(main, design, { authors: 'Linus', downloadHref: '/media/x.zip' });
+    applyDials(main, design, { authors: 'Linus', producedWith: '', downloadHref: '/media/x.zip' });
 
     const metas = main.querySelectorAll('.article-meta');
     expect(metas).toHaveLength(2);
     metas.forEach((meta) => {
       expect(meta.querySelector('.article-meta__authors-label').textContent).toBe('By');
       expect(meta.querySelector('.article-meta__author-name').textContent).toBe('Linus');
-      expect(meta.querySelector('.article-meta__author-image')).toBeNull();
+      expect(meta.querySelector('.article-meta__authors .article-meta__author-image')).toBeNull();
       expect(meta.querySelector('[data-meta-action="feedback"]')).toBeNull();
       const download = meta.querySelector('[data-meta-action="download"]');
       expect(download.getAttribute('href')).toContain('/media/x.zip');
@@ -52,11 +50,63 @@ describe('article dials', () => {
     design.rows.bottom = false;
     design.byline.show = false;
 
-    applyDials(main, design, { authors: 'Ada', downloadHref: '' });
+    design.producedWith.show = false;
+    applyDials(main, design, { authors: 'Ada', producedWith: '', downloadHref: '' });
 
     const bottom = main.querySelector('.article-meta--bottom');
     expect(bottom.parentElement.hidden).toBe(true);
     expect(main.querySelector('.article-meta__authors')).toBeNull();
     expect(main.querySelector('[data-meta-action="download"]')).toBeNull();
+  });
+
+  it('adds a "Produced with" row under the byline and controls it', () => {
+    const main = setup();
+    const design = defaultDesign();
+    design.producedWith.label = 'Made with:';
+    design.producedWith.photos = false;
+
+    applyDials(main, design, { authors: 'Ada', producedWith: 'Adobe Labs, Parsons', downloadHref: '' });
+
+    const credits = main.querySelector('.article-meta--top .article-meta__credits');
+    expect([...credits.children].map((row) => row.classList[1]))
+      .toEqual(['article-meta__authors', 'article-meta__produced-with']);
+    const produced = credits.querySelector('.article-meta__produced-with');
+    expect(produced.querySelector('.article-meta__authors-label').textContent).toBe('Made with:');
+    expect([...produced.querySelectorAll('.article-meta__author-name')].map((n) => n.textContent))
+      .toEqual(['Adobe Labs', 'Parsons']);
+    expect(produced.querySelector('.article-meta__author-image')).toBeNull();
+
+    applyDials(main, design, { authors: 'Ada', producedWith: '', downloadHref: '' });
+    expect([...main.querySelectorAll('.article-meta--top .article-meta__produced-with .article-meta__author-name')]
+      .map((n) => n.textContent)).toEqual(['Parsons', 'Bond']);
+
+    design.producedWith.show = false;
+    applyDials(main, design, { authors: 'Ada', producedWith: 'Adobe Labs', downloadHref: '' });
+    expect(main.querySelector('.article-meta__produced-with')).toBeNull();
+    expect(main.querySelectorAll('.article-meta__credits')).toHaveLength(2);
+  });
+
+  it('uses the override images for Parsons and Bond', () => {
+    const main = setup();
+    applyDials(main, defaultDesign(), { authors: 'Bond', producedWith: 'Parsons', downloadHref: '' });
+
+    const images = main.querySelector('.article-meta--top').querySelectorAll('.article-meta__author-image');
+    expect([...images].map((img) => img.getAttribute('src'))).toEqual([
+      'https://pbs.twimg.com/profile_images/1948185413224632320/a59zt-dk.jpg',
+      '/media/authors/richard-example.png',
+    ]);
+  });
+
+  it('marks the "Produced with" row smaller when asked', () => {
+    const main = setup();
+    const design = defaultDesign();
+    applyDials(main, design, { authors: 'Ada', producedWith: 'Parsons', downloadHref: '' });
+    expect(main.querySelector('.article-meta__credit--small')).toBeNull();
+
+    design.producedWith.small = true;
+    applyDials(main, design, { authors: 'Ada', producedWith: 'Parsons', downloadHref: '' });
+    const small = main.querySelectorAll('.article-meta__credit--small');
+    expect(small).toHaveLength(2);
+    small.forEach((row) => expect(row).toHaveClass('article-meta__produced-with'));
   });
 });

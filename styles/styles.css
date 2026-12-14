@@ -750,7 +750,7 @@ main:focus-visible::after {
 
 /* Shared container for the top and bottom meta sections of an article.
    Append the actions markup as a second child of `.article-meta` (sibling
-   to `.article-meta__authors`, wrapped in `.article-meta__actions`).
+   to `.article-meta__credits`, wrapped in `.article-meta__actions`).
    `justify-content: space-between` pushes that second child to the inline
    end when the byline is present. When the byline is absent, the top row
    keeps the actions at the inline end with `margin-inline-start: auto`.
@@ -765,17 +765,25 @@ main:focus-visible::after {
   gap: var(--s2a-spacing-sm);
 }
 
-.article-meta__authors {
+/* Credit rows ("Words by", "Produced with"), stacked. */
+.article-meta__credits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2a-spacing-xs);
+  padding-block: var(--s2a-spacing-xs);
+}
+
+.article-meta__credit {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2a-spacing-xs);
 }
 
-/* Top byline only: stack "Words by:" above the author list at narrow
-   viewports instead of wrapping mid-row. */
+/* Top credit rows only: stack each label ("Words by:") above its list at
+   narrow viewports instead of wrapping mid-row. */
 @media (width <= 23.4375rem) {
-  .article-meta--top .article-meta__authors {
+  .article-meta--top .article-meta__credit {
     flex-direction: column;
     align-items: flex-start;
   }
@@ -812,13 +820,31 @@ main:focus-visible::after {
   }
 
   /* Top actions are hidden here, so a byline-less top row is an empty landmark. */
-  .article-meta-section:has(.article-meta--top):not(:has(.article-meta__authors)) {
+  .article-meta-section:has(.article-meta--top):not(:has(.article-meta__credits)) {
     display: none;
   }
 }
 
 @media (width >= 64rem) {
+  /* The actions keep the top-right corner. Long credits wrap their names
+     onto more lines instead of pushing the actions below them. */
+  .article-meta--top {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+
+  .article-meta--top .article-meta__credits {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+
+    /* Centers the first credit line on the 32px action buttons:
+       (2rem - 20px line) / 2. */
+    padding-block-start: calc((2rem - 20px) / 2);
+  }
+
   .article-meta--top .article-meta__actions {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
     margin-inline-start: auto;
   }
 }
@@ -864,6 +890,12 @@ main:focus-visible::after {
   block-size: 20px;
   border-radius: var(--s2a-border-radius-round);
   object-fit: cover;
+}
+
+/* Stand-in for an author or collaborator with no image. */
+.article-meta__author-image--placeholder {
+  flex-shrink: 0;
+  background-color: var(--s2a-color-gray-400);
 }
 
 /* --- Buttons --- */
@@ -1144,7 +1176,7 @@ main > .section {
   z-index: 1;
 }
 
-/* Wrappers: block wrappers (`.BLOCKNAME-wrapper`) and `.default-content-wrapper`. 
+/* Wrappers: block wrappers (`.BLOCKNAME-wrapper`) and `.default-content-wrapper`.
    The custom property `--wrapper-max-inline-size` can be overriden by block classes.
    Low specificity is used so block wrapper classes can easily change styles without adding specificity. */
 :where(main > .section > div) {
@@ -1505,4 +1537,3 @@ body.article main > [class*="section-rounded-"]:not(
 .cr-pin-button {
   position: absolute;
 }
-

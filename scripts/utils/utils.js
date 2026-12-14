@@ -640,25 +640,28 @@ function hiddenArticleMetaPositions() {
 }
 
 /**
- * Author names from page `author` metadata (comma-separated for multiple
- * authors). An empty field yields no names, so the byline is omitted.
+ * Names from a comma-separated page metadata field (`author`,
+ * `produced-with`). An empty field yields no names, so its row is omitted.
  *
+ * @param {string} name Metadata name
  * @returns {string[]}
  */
-function getAuthorNames() {
-  return getMetadata('author')
+function getMetadataNames(name) {
+  return getMetadata(name)
     .split(',')
-    .map((name) => name.trim())
+    .map((value) => value.trim())
     .filter(Boolean);
 }
 
 /**
- * Author photo, requested by convention from a slugified file name
+ * Credit photo or logo, requested by convention from a slugified file name
  * (e.g. "Adobe Labs" → /media/authors/adobe-labs.png) rather than an
- * authored field or extra fetch. Hidden until it loads, and removed on
- * 404 so a missing photo leaves no broken-image icon or empty space.
+ * authored field or extra fetch. Authors and "Produced with" names share the
+ * folder. Hidden until it loads. On 404 (an unknown name) it is swapped for
+ * a gray circle, so every name keeps the same shape and no broken-image icon
+ * shows.
  *
- * @param {string} name Author name
+ * @param {string} name Author or producer name
  * @returns {HTMLImageElement}
  */
 function buildAuthorImage(name) {
@@ -669,17 +672,21 @@ function buildAuthorImage(name) {
   img.decoding = 'async';
   img.hidden = true;
   img.addEventListener('load', () => { img.hidden = false; });
-  img.addEventListener('error', () => img.remove());
+  img.addEventListener('error', () => {
+    const placeholder = document.createElement('span');
+    placeholder.className = 'article-meta__author-image article-meta__author-image--placeholder';
+    placeholder.setAttribute('aria-hidden', 'true');
+    img.replaceWith(placeholder);
+  });
   img.src = `${AUTHOR_IMAGE_DIR}/${toClassName(name)}.png`;
   return img;
 }
 
 /**
- * One author entry: an optional photo followed by the author's name.
- * Author information is not a link.
+ * One credit entry: an optional image followed by the name. Not a link.
  *
- * @param {string} name Author name
- * @param {string} tagName `li` inside a list, `div` for a lone author
+ * @param {string} name Author or producer name
+ * @param {string} tagName `li` inside a list, `div` for a lone name
  * @returns {HTMLElement}
  */
 function buildAuthorItem(name, tagName) {
@@ -696,6 +703,36 @@ function buildAuthorItem(name, tagName) {
 }
 
 /**
+ * One "<Label>: <name>, <name>" credit row. Every row shares the byline's
+ * inner classes so they look the same.
+ *
+ * @param {string} className Row class (`article-meta__authors`, …)
+ * @param {string} labelText Visible label, e.g. "Words by:"
+ * @param {string[]} names Names to list
+ * @returns {HTMLDivElement|null} Null when there are no names
+ */
+function buildCreditRow(className, labelText, names) {
+  if (!names.length) return null;
+
+  const row = document.createElement('div');
+  row.className = `article-meta__credit ${className}`;
+
+  const label = document.createElement('span');
+  label.className = 'article-meta__authors-label';
+  label.textContent = labelText;
+  row.append(label);
+
+  // A one-item list makes screen readers announce "list, 1 item".
+  const isList = names.length > 1;
+  const list = document.createElement(isList ? 'ul' : 'div');
+  list.className = 'article-meta__author-list';
+  names.forEach((name) => list.append(buildAuthorItem(name, isList ? 'li' : 'div')));
+  row.append(list);
+
+  return row;
+}
+
+/**
  * Builds the "Words by: <author>, <author>" byline from page metadata.
  * Returns null when no author is authored, and a new element on every
  * other call so it can be placed in both meta sections of an article.
@@ -703,31 +740,39 @@ function buildAuthorItem(name, tagName) {
  * @returns {HTMLDivElement|null}
  */
 export function buildAuthorByline() {
-  const names = getAuthorNames();
-  if (!names.length) return null;
+  return buildCreditRow('article-meta__authors', 'Words by:', getMetadataNames('author'));
+}
 
-  const byline = document.createElement('div');
-  byline.className = 'article-meta__authors';
+/**
+ * Builds the "Produced with: <name>, <name>" row from page `produced-with`
+ * metadata (comma-separated). Null when the field is empty.
+ *
+ * @returns {HTMLDivElement|null}
+ */
+export function buildProducedWith() {
+  return buildCreditRow('article-meta__produced-with', 'Produced with:', getMetadataNames('produced-with'));
+}
 
-  const label = document.createElement('span');
-  label.className = 'article-meta__authors-label';
-  label.textContent = 'Words by:';
-  byline.append(label);
-
-  // A one-item list makes screen readers announce "list, 1 item".
-  const isList = names.length > 1;
-  const list = document.createElement(isList ? 'ul' : 'div');
-  list.className = 'article-meta__author-list';
-  names.forEach((name) => list.append(buildAuthorItem(name, isList ? 'li' : 'div')));
-  byline.append(list);
-
-  return byline;
+/**
+ * The credit rows, stacked: "Words by" then "Produced with". Null when the
+ * page authors neither.
+ *
+ * @returns {HTMLDivElement|null}
+ */
+export function buildArticleCredits() {
+  const rows = [buildAuthorByline(), buildProducedWith()].filter(Boolean);
+  if (!rows.length) return null;
+  const credits = document.createElement('div');
+  credits.className = 'article-meta__credits';
+  credits.append(...rows);
+  return credits;
 }
 
 /**
  * Meta section container shared by the top and bottom of an article. Holds
- * the author byline today; action buttons (copy/download/feedback) join it
- * in the same container later (ADBLABS-144/ADBLABS-155).
+ * the credit rows (byline, "Produced with"); action buttons
+ * (copy/download/feedback) join it in the same container later
+ * (ADBLABS-144/ADBLABS-155).
  *
  * Returns the `<aside class="article-meta">` wrapped in a plain, classless
  * `<div>`. Two reasons:
@@ -758,8 +803,8 @@ export function buildAuthorByline() {
 function buildArticleMeta(position) {
   const meta = document.createElement('aside');
   meta.className = `article-meta article-meta--${position}`;
-  const byline = buildAuthorByline();
-  if (byline) meta.append(byline);
+  const credits = buildArticleCredits();
+  if (credits) meta.append(credits);
 
   const wrapper = document.createElement('div');
   wrapper.append(meta);

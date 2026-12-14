@@ -6,21 +6,12 @@
   display: none !important;
 }
 
-.article-meta__actions[data-button-style="icon"] .action-button__label {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.article-meta__actions[data-button-style="icon"] .action-button {
-  padding-inline: var(--s2a-spacing-xs);
-}
-
-.article-meta__actions[data-button-style="label"] .action-button__icon {
-  display: none;
+/* "Smaller line": 3px under the byline's type at every breakpoint, since
+   both read the same responsive heading-6 tokens. */
+.article-meta__credit--small .article-meta__authors-label,
+.article-meta__credit--small .article-meta__author-name {
+  font-size: calc(var(--s2a-typography-font-size-heading-6) - 3px);
+  line-height: calc(var(--s2a-typography-line-height-heading-6) - 3px);
 }
 
 @media (width < 64rem) {
