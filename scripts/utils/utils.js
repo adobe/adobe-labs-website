@@ -683,13 +683,52 @@ function buildAuthorImage(name) {
 }
 
 /**
- * One credit entry: an optional image followed by the name. Not a link.
+ * Splits a credit entry written as `Name | https://url` into its name and a
+ * safe http(s) URL. An entry without ` | ` (or with an unsafe URL) has no
+ * link. A pipe, not parentheses, since names like "Victoria Hollis (PhD)"
+ * already use them.
  *
- * @param {string} name Author or producer name
+ * @param {string} entry One comma-separated metadata value
+ * @returns {{ name: string, href: string }}
+ */
+export function parseCreditEntry(entry) {
+  const [name, ...rest] = entry.split('|');
+  return { name: name.trim(), href: toSafeHttpUrl(rest.join('|').trim()) };
+}
+
+/**
+ * A credit name as a link with the site's animated underline: an underlined,
+ * text-transparent copy (text from `setGhostText`) sits over the name and is
+ * revealed on hover and focus. External links open in a new tab.
+ *
+ * @param {HTMLSpanElement} label `.article-meta__author-name`
+ * @param {string} href Safe http(s) URL
+ * @returns {HTMLAnchorElement}
+ */
+function buildCreditLink(label, href) {
+  const link = document.createElement('a');
+  link.className = 'article-meta__author-link';
+  link.href = href;
+
+  const underline = document.createElement('span');
+  underline.className = 'article-meta__author-underline';
+  underline.setAttribute('aria-hidden', 'true');
+  setGhostText(underline, label.textContent);
+
+  link.append(label, underline);
+  markExternalLink(link);
+  return link;
+}
+
+/**
+ * One credit entry: an optional image followed by the name. The name is a
+ * link only when the entry carries a URL (see `parseCreditEntry`).
+ *
+ * @param {{ name: string, href?: string }} credit Name and optional URL
  * @param {string} tagName `li` inside a list, `div` for a lone name
  * @returns {HTMLElement}
  */
-function buildAuthorItem(name, tagName) {
+function buildAuthorItem({ name, href }, tagName) {
   const item = document.createElement(tagName);
   item.className = 'article-meta__author';
   item.append(buildAuthorImage(name));
@@ -697,7 +736,7 @@ function buildAuthorItem(name, tagName) {
   const label = document.createElement('span');
   label.className = 'article-meta__author-name';
   label.textContent = name;
-  item.append(label);
+  item.append(href ? buildCreditLink(label, href) : label);
 
   return item;
 }
@@ -708,11 +747,12 @@ function buildAuthorItem(name, tagName) {
  *
  * @param {string} className Row class (`article-meta__authors`, …)
  * @param {string} labelText Visible label, e.g. "Words by:"
- * @param {string[]} names Names to list
+ * @param {Array<{ name: string, href?: string }>} credits Names to list,
+ *   each with an optional link
  * @returns {HTMLDivElement|null} Null when there are no names
  */
-function buildCreditRow(className, labelText, names) {
-  if (!names.length) return null;
+function buildCreditRow(className, labelText, credits) {
+  if (!credits.length) return null;
 
   const row = document.createElement('div');
   row.className = `article-meta__credit ${className}`;
@@ -723,10 +763,10 @@ function buildCreditRow(className, labelText, names) {
   row.append(label);
 
   // A one-item list makes screen readers announce "list, 1 item".
-  const isList = names.length > 1;
+  const isList = credits.length > 1;
   const list = document.createElement(isList ? 'ul' : 'div');
   list.className = 'article-meta__author-list';
-  names.forEach((name) => list.append(buildAuthorItem(name, isList ? 'li' : 'div')));
+  credits.forEach((credit) => list.append(buildAuthorItem(credit, isList ? 'li' : 'div')));
   row.append(list);
 
   return row;
@@ -740,17 +780,21 @@ function buildCreditRow(className, labelText, names) {
  * @returns {HTMLDivElement|null}
  */
 export function buildAuthorByline() {
-  return buildCreditRow('article-meta__authors', 'Words by:', getMetadataNames('author'));
+  const credits = getMetadataNames('author').map((name) => ({ name }));
+  return buildCreditRow('article-meta__authors', 'Words by:', credits);
 }
 
 /**
  * Builds the "Produced with: <name>, <name>" row from page `produced-with`
- * metadata (comma-separated). Null when the field is empty.
+ * metadata (comma-separated). An entry written `Name | https://url` links
+ * the name, e.g. `Parsons | https://www.newschool.edu/parsons/, Bond`.
+ * Null when the field is empty.
  *
  * @returns {HTMLDivElement|null}
  */
 export function buildProducedWith() {
-  return buildCreditRow('article-meta__produced-with', 'Produced with:', getMetadataNames('produced-with'));
+  const credits = getMetadataNames('produced-with').map(parseCreditEntry).filter(({ name }) => name);
+  return buildCreditRow('article-meta__produced-with', 'Produced with:', credits);
 }
 
 /**

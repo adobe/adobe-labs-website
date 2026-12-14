@@ -9,7 +9,8 @@
 /* "Smaller line": 3px under the byline's type at every breakpoint, since
    both read the same responsive heading-6 tokens. */
 .article-meta__credit--small .article-meta__authors-label,
-.article-meta__credit--small .article-meta__author-name {
+.article-meta__credit--small .article-meta__author-name,
+.article-meta__credit--small .article-meta__author-underline {
   font-size: calc(var(--s2a-typography-font-size-heading-6) - 3px);
   line-height: calc(var(--s2a-typography-line-height-heading-6) - 3px);
 }
@@ -32,6 +33,7 @@
   z-index: 10000;
   inline-size: min(320px, calc(100vw - 32px));
   max-block-size: calc(100vh - 32px);
+  max-block-size: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
   border: 1px solid rgb(0 0 0 / 15%);
@@ -90,7 +92,12 @@
 }
 
 .article-dials__body {
+  /* Let the body shrink below its content so it scrolls when the window is
+     shorter than the panel; the header stays put. */
+  flex: 1 1 auto;
+  min-block-size: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 12px 12px;
 }
 

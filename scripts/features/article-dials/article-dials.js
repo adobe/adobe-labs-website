@@ -16,7 +16,9 @@ import { buildArticleCredits, createMetaActionGroup } from '../../utils/utils.js
 const DESIGN_KEY = 'article-dials:design';
 const PAGE_KEY_PREFIX = 'article-dials:page:';
 const SAMPLE_DOWNLOAD = '/media/sample.pdf';
-const SAMPLE_PRODUCED_WITH = 'Parsons, Bond';
+// `Name | URL` links a name, as in page `produced-with` metadata. Adobe.com
+// stands in until the real collaborator URLs are known.
+const SAMPLE_PRODUCED_WITH = 'Parsons | https://www.adobe.com/, Bond | https://www.adobe.com/';
 
 /** Wordings offered for the "Produced with" label. Shown with a colon. */
 export const PRODUCED_WITH_LABELS = ['Produced with', 'Made with', 'In collaboration with'];
@@ -339,9 +341,9 @@ export default function initArticleDials(main = document.querySelector('main')) 
         .map((text) => [`${text}:`, text]), (v) => {
         design.producedWith.label = v; update();
       }),
-      textField('Names (comma-separated)', page.producedWith, (v) => {
+      textField('Names (comma-separated; “Name | URL” links a name)', page.producedWith, (v) => {
         page.producedWith = v; update();
-      }, `${SAMPLE_PRODUCED_WITH} (sample)`),
+      }, 'Parsons, Bond (sample)'),
       checkbox('Logos', design.producedWith.photos, (v) => {
         design.producedWith.photos = v; update();
       }),

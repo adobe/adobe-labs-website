@@ -7,6 +7,7 @@ import {
   buildAuthorByline,
   buildArticleCredits,
   buildProducedWith,
+  parseCreditEntry,
   buildPlayIcon,
   ensureSkipLink,
   ensureArticleBackToTop,
@@ -1119,6 +1120,34 @@ describe('buildProducedWith and buildArticleCredits', () => {
 
   it('returns null when neither row has names', () => {
     expect(buildArticleCredits()).toBeNull();
+  });
+
+  it('parses "Name | URL" entries and drops unsafe URLs', () => {
+    expect(parseCreditEntry(' Parsons | https://www.newschool.edu/parsons/ '))
+      .toEqual({ name: 'Parsons', href: 'https://www.newschool.edu/parsons/' });
+    expect(parseCreditEntry('Bond')).toEqual({ name: 'Bond', href: '' });
+    expect(parseCreditEntry('Evil | javascript:alert(1)')).toEqual({ name: 'Evil', href: '' });
+  });
+
+  it('links collaborator names that carry a URL, with the animated underline copy', () => {
+    metadata({ 'produced-with': 'Parsons | https://www.newschool.edu/parsons/, Bond' });
+
+    const [parsons, bond] = buildProducedWith().querySelectorAll('.article-meta__author');
+    const link = parsons.querySelector('a.article-meta__author-link');
+    expect(link).toHaveAttribute('href', 'https://www.newschool.edu/parsons/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.querySelector('.article-meta__author-name')).toHaveTextContent('Parsons');
+    const underline = link.querySelector('.article-meta__author-underline');
+    expect(underline).toHaveAttribute('aria-hidden', 'true');
+    expect(underline.dataset.ghostText).toBe('Parsons');
+    expect(underline.textContent).toBe('');
+    expect(parsons.querySelector('img')).toHaveAttribute('src', '/media/authors/parsons.png');
+    expect(bond.querySelector('a')).toBeNull();
+  });
+
+  it('never links author names', () => {
+    metadata({ author: 'Ada | https://example.com' });
+    expect(buildAuthorByline().querySelector('a')).toBeNull();
   });
 });
 
