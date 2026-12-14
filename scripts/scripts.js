@@ -335,6 +335,20 @@ async function loadLazy(doc) {
   loadCSS(`${window.hlx.codeBasePath}/styles/lazy-styles.css`);
   loadFonts();
 
+  // Article meta design dials (design exploration only). `?dials` turns them
+  // on for the tab; nothing is fetched otherwise.
+  let dialsFlag = null;
+  try { dialsFlag = sessionStorage.getItem('article-dials-enabled'); } catch { /* blocked */ }
+  if (isArticleDetailPage() && (new URLSearchParams(window.location.search).has('dials') || dialsFlag)) {
+    import('./features/article-dials/article-dials.js')
+      .then(({ default: initArticleDials, isDialsEnabled }) => {
+        if (!isDialsEnabled()) return;
+        loadCSS(`${window.hlx.codeBasePath}/styles/features/article-dials.css`);
+        initArticleDials(main);
+      })
+      .catch(() => { /* dials are a design tool: never break the page */ });
+  }
+
   // Down state: include inline and block sizes for elements that use S2 calculated perspective.
   setCalculatedPerspective();
   const setCalcPerspectiveDebounced = debounce(setCalculatedPerspective);

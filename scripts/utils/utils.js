@@ -1186,7 +1186,7 @@ function createMetaActionControl(action) {
  * @param {'top'|'bottom'} position Which instance this is
  * @returns {HTMLElement|null}
  */
-function createMetaActionGroup(position) {
+export function createMetaActionGroup(position) {
   const group = document.createElement('div');
   group.className = 'article-meta__actions';
   group.setAttribute('role', 'group');
