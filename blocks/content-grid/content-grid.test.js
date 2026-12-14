@@ -1618,6 +1618,84 @@ describe('content-grid block', () => {
     });
   });
 
+  describe('Exclude row', () => {
+    it('omits excluded posts and fills the count with later results', async () => {
+      const block = createBlock({ Count: '2', Exclude: '/research/newer' });
+
+      await decorate(block);
+
+      expect(titlesFromCards()).toEqual(['Workflow video', 'Older research']);
+    });
+
+    it.each([
+      ['a comma-separated list', '/research/newer, /workflows/clip'],
+      ['a bulleted list of links', '<ul><li><a href="https://labs.adobe.com/research/newer">Newer</a></li>'
+        + '<li><a href="/workflows/clip">Clip</a></li></ul>'],
+      ['trailing slashes and .html', '/research/newer/ /workflows/clip.html'],
+      ['DA editor URLs', 'https://da.live/edit#/adobe/adobe-labs-website/research/newer, '
+        + 'https://da.live/edit#/adobe/adobe-labs-website/workflows/clip'],
+    ])('reads %s', async (_, exclude) => {
+      const block = createBlock({ Count: '8', Exclude: exclude });
+
+      await decorate(block);
+
+      expect(titlesFromCards()).toEqual(['Older research']);
+    });
+
+    it.each([
+      ['empty', ''],
+      ['an empty paragraph', '<p></p>'],
+      ['not a path', 'Some article'],
+    ])('excludes nothing when the row is %s', async (_, exclude) => {
+      const block = createBlock({ 'Content Type': 'Research', Count: '8', Exclude: exclude });
+
+      await decorate(block);
+
+      expect(titlesFromCards()).toEqual(['Newer research', 'Workflow video', 'Older research']);
+    });
+
+    it('does not treat the Exclude row as a config filter', async () => {
+      const block = createBlock({ Count: '8', Exclude: '/research/newer' });
+
+      await decorate(block);
+
+      expect(readBlockConfig.mock.calls[0][0].textContent).not.toContain('/research/newer');
+    });
+
+    it('hides the grid when every result is excluded', async () => {
+      const block = createBlock({
+        Count: '8',
+        Exclude: '/research/newer, /research/older, /workflows/clip',
+      });
+
+      await decorate(block);
+
+      expect(buildGridItem).not.toHaveBeenCalled();
+      expect(block.parentElement.hidden).toBe(true);
+    });
+
+    it('omits excluded posts from an Articles row', async () => {
+      const block = createBlock({
+        Count: '8',
+        Articles: '/research/older, /research/newer',
+        Exclude: '/research/newer',
+      });
+
+      await decorate(block);
+
+      expect(titlesFromCards()).toEqual(['Older research']);
+    });
+
+    it('omits excluded posts alongside the current page on a related grid', async () => {
+      window.history.pushState({}, '', '/research/newer');
+      const block = createBlock({ 'Related content': 'true', Count: '8', Exclude: '/research/older' });
+
+      await decorate(block);
+
+      expect(titlesFromCards()).toEqual(['Workflow video']);
+    });
+  });
+
   describe('stacked jump links', () => {
     function createStackedPage(specs) {
       const main = document.createElement('main');
