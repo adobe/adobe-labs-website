@@ -1,12 +1,12 @@
 const HEADINGS = 'h1, h2, h3, h4, h5, h6';
 
 /**
- * Turns the authored question cell into a heading. An authored heading keeps
+ * Turns the authored label cell into a heading. An authored heading keeps
  * its level; plain text becomes an h3.
- * @param {HTMLElement} cell Question cell
+ * @param {HTMLElement} cell Label cell
  * @returns {HTMLElement} Heading element
  */
-function buildQuestion(cell) {
+function buildLabel(cell) {
   let heading = cell.querySelector(HEADINGS);
 
   if (!heading) {
@@ -25,26 +25,26 @@ function buildQuestion(cell) {
   // Links inside <summary> would compete with the toggle, so keep only their text.
   heading.querySelectorAll('a').forEach((a) => a.replaceWith(...a.childNodes));
 
-  heading.className = 'faq__question-heading';
+  heading.className = 'accordion__heading';
   return heading;
 }
 
 export default function decorate(block) {
   const items = [...block.children].map((row) => {
-    const [questionCell, answerCell] = row.children;
-    if (!questionCell?.textContent.trim()) return null;
+    const [labelCell, bodyCell] = row.children;
+    if (!labelCell?.textContent.trim()) return null;
 
     const summary = document.createElement('summary');
-    summary.className = 'faq__question';
-    summary.append(buildQuestion(questionCell));
+    summary.className = 'accordion__label';
+    summary.append(buildLabel(labelCell));
 
     const details = document.createElement('details');
-    details.className = 'faq__item';
+    details.className = 'accordion__item';
     details.append(summary);
 
-    if (answerCell?.textContent.trim() || answerCell?.querySelector('img, picture, video')) {
-      answerCell.className = 'faq__answer';
-      details.append(answerCell);
+    if (bodyCell?.textContent.trim() || bodyCell?.querySelector('img, picture, video')) {
+      bodyCell.className = 'accordion__body';
+      details.append(bodyCell);
     }
 
     return details;
