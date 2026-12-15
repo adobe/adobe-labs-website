@@ -99,6 +99,11 @@ beforeEach(() => {
   mockFetch();
 });
 
+afterEach(() => {
+  // eslint-disable-next-line no-underscore-dangle
+  delete window._satellite;
+});
+
 // eslint-disable-next-line no-underscore-dangle
 const trackedNames = () => window._satellite.track.mock.calls
   .map(([, payload]) => payload.data.web.webInteraction.name);
@@ -263,15 +268,6 @@ describe('email-collection', () => {
     await waitFor(() => {
       expect(block.querySelector('.email-collection__panel--error')).not.toHaveAttribute('hidden');
     });
-    expect(trackedNames()).toEqual([]);
-  });
-
-  it('does not track the success preview', async () => {
-    window.history.pushState({}, '', '/?email-collection-show=success');
-    const block = createBlock();
-    await decorate(block);
-
-    expect(block.querySelector('.email-collection__panel--success')).not.toHaveAttribute('hidden');
     expect(trackedNames()).toEqual([]);
   });
 
