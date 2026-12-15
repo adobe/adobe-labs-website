@@ -654,6 +654,48 @@ describe('video block played by the hero', () => {
     expect(block.querySelector('details.video__transcript')).toBeTruthy();
   });
 
+  it('moves to the start of the top byline row, removing its empty wrapper', () => {
+    document.body.innerHTML = `
+      <main>
+        <div class="section"><aside class="article-meta article-meta--top">
+          <div class="article-meta__actions"></div>
+        </aside></div>
+        <div class="section"><div class="video-wrapper"></div></div>
+      </main>`;
+    const wrapper = document.querySelector('.video-wrapper');
+    const block = createBlock({
+      'YouTube URL': youtubeLink(WATCH_URL),
+      Transcript: '<p>Hello.</p>',
+    });
+    block.classList.add('video--in-hero');
+    wrapper.append(block);
+
+    decorate(block);
+
+    const meta = document.querySelector('.article-meta--top');
+    expect(meta.firstElementChild).toBe(block);
+    expect(block.querySelector('.video__transcript')).toBeTruthy();
+    expect(document.querySelector('.video-wrapper')).toBeNull();
+    document.body.innerHTML = '';
+  });
+
+  it('stays where it was authored when there is no top byline row', () => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'video-wrapper';
+    const block = createBlock({
+      'YouTube URL': youtubeLink(WATCH_URL),
+      Transcript: '<p>Hello.</p>',
+    });
+    block.classList.add('video--in-hero');
+    wrapper.append(block);
+    document.body.append(wrapper);
+
+    decorate(block);
+
+    expect(block.parentElement).toBe(wrapper);
+    wrapper.remove();
+  });
+
   it('removes itself and an empty wrapper when there is no transcript', () => {
     const wrapper = document.createElement('div');
     wrapper.className = 'video-wrapper';

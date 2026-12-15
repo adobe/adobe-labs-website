@@ -192,7 +192,6 @@ function discardBrokenBlock(block, href) {
 }
 
 /**
- * A video the hero plays in place keeps only its transcript here.
  *
  * @param {Element} block The video block, marked by the hero
  */
@@ -203,6 +202,14 @@ function buildPromotedVideo(block) {
     return;
   }
   block.replaceChildren(transcript);
+
+  const meta = document.querySelector('main .article-meta--top');
+  if (!meta) return;
+  const wrapper = block.parentElement;
+  meta.prepend(block);
+  if (wrapper?.classList.contains('video-wrapper') && !wrapper.children.length) {
+    wrapper.remove();
+  }
 }
 
 /**
