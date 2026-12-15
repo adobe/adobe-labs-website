@@ -3,6 +3,8 @@
  * plus section metadata (`email`, `mps-sname`, `subscription-name`).
  * Consent copy and field errors come from federal content.
  */
+import { trackInteraction } from '../../scripts/utils/utils.js';
+
 const FEDERAL_ROOT = 'https://main--federal--adobecom.aem.page/federal/email-collection';
 const IMS_CLIENT_ID = 'adlabs';
 const IMS_CHECK = {
@@ -686,6 +688,7 @@ export default async function decorate(block) {
     submitButton.setAttribute('aria-disabled', 'true');
     try {
       const ok = await postSubscription(config, consent.consentId, form);
+      if (ok) trackInteraction('subscribe-success', window.location.href);
       reveal(ok ? 'success' : 'error');
     } catch {
       reveal('error');
