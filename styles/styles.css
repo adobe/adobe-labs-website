@@ -773,6 +773,22 @@ main:focus-visible::after {
   padding-block: var(--s2a-spacing-xs);
 }
 
+/* "Last modified: <date>" under the bottom credits. */
+.article-meta__modified {
+  margin: 0;
+  font-family: var(--body-font-family);
+  font-size: var(--s2a-typography-font-size-body-sm);
+  font-weight: var(--s2a-font-weight-body);
+  line-height: var(--s2a-typography-line-height-body-md);
+  letter-spacing: var(--s2a-typography-letter-spacing-body-md);
+  color: var(--s2a-color-content-default);
+}
+
+.article-meta__modified-label {
+  font-weight: var(--s2a-font-weight-adobe-clean-bold);
+  color: var(--s2a-color-content-subtle);
+}
+
 .article-meta__credit {
   display: flex;
   flex-wrap: wrap;

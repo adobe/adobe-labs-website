@@ -11,7 +11,7 @@
  * names, "Produced with" names) start from each page's
  * metadata and are kept per page path. They apply only while `?dials` is on.
  */
-import { buildArticleCredits, createMetaActionGroup } from '../../utils/utils.js';
+import { buildArticleCredits, buildLastModified, createMetaActionGroup } from '../../utils/utils.js';
 
 const DESIGN_KEY = 'article-dials:design';
 const PAGE_KEY_PREFIX = 'article-dials:page:';
@@ -48,6 +48,8 @@ export function defaultDesign() {
     producedWith: {
       show: true, label: 'Produced with:', photos: true, small: false,
     },
+    // Bottom row only. Off by default, as in production.
+    lastModified: { show: false },
     actions: Object.fromEntries(ACTIONS.map((action) => [
       action.id,
       // Download ships only when the page has `download-link` metadata.
@@ -98,6 +100,7 @@ function mergeDesign(saved) {
     ...saved,
     rows: { ...base.rows, ...saved.rows },
     byline: { ...base.byline, ...saved.byline },
+    lastModified: { ...base.lastModified, ...saved.lastModified },
     producedWith: (() => {
       const merged = { ...base.producedWith, ...saved.producedWith };
       // Older saves allowed any text; keep only the offered wordings.
@@ -170,9 +173,17 @@ export function applyDials(main, design, page) {
     section.hidden = !design.rows[position];
     meta.classList.toggle('article-meta--dials-top-actions', design.topActionsOnSmall);
 
-    // Credit rows ("Words by", "Produced with")
+    // Credit rows ("Words by", "Produced with"), then "Last modified" at the
+    // bottom
     meta.querySelector('.article-meta__credits')?.remove();
-    const credits = buildArticleCredits();
+    let credits = buildArticleCredits();
+    const modified = position === 'bottom' && design.lastModified.show
+      ? buildLastModified()
+      : null;
+    if (modified && !credits) {
+      credits = document.createElement('div');
+      credits.className = 'article-meta__credits';
+    }
     if (credits) {
       CREDIT_ROWS.forEach(({ key, selector }) => {
         const row = credits.querySelector(selector);
@@ -196,6 +207,7 @@ export function applyDials(main, design, page) {
           if (src && img?.tagName === 'IMG') img.src = src;
         });
       });
+      if (modified) credits.append(modified);
       if (credits.children.length) meta.prepend(credits);
     }
 
@@ -349,6 +361,12 @@ export default function initArticleDials(main = document.querySelector('main')) 
       }),
       checkbox('Smaller line (text 3px smaller)', design.producedWith.small, (v) => {
         design.producedWith.small = v; update();
+      }),
+    ]));
+
+    body.append(fieldGroup('Last modified', [
+      checkbox('Show last modified (bottom)', design.lastModified.show, (v) => {
+        design.lastModified.show = v; update();
       }),
     ]));
 

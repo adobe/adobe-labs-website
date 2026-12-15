@@ -1,6 +1,7 @@
 import { within } from '@testing-library/dom';
 import { buildBlock, getMetadata } from '../aem.js';
 import {
+  buildLastModified,
   buildArticleAuthorMeta,
   buildArticleMetaActions,
   buildArticlePreFooter,
@@ -1564,5 +1565,18 @@ describe('external links', () => {
 
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+});
+
+describe('buildLastModified', () => {
+  it('formats the Last-Modified date', () => {
+    const doc = { lastModified: '01/05/2027 23:10:00', createElement: (t) => document.createElement(t) };
+    const row = buildLastModified(doc);
+    expect(row.textContent).toBe('Last modified: January 5, 2027');
+    expect(row.querySelector('time').dateTime).toBe(new Date(2027, 0, 5, 23, 10).toISOString());
+  });
+
+  it('returns null without a date', () => {
+    expect(buildLastModified({ lastModified: '' })).toBeNull();
   });
 });

@@ -109,4 +109,42 @@ describe('article dials', () => {
     expect(small).toHaveLength(2);
     small.forEach((row) => expect(row).toHaveClass('article-meta__produced-with'));
   });
+  describe('last modified', () => {
+    let spy;
+    beforeEach(() => {
+      spy = jest.spyOn(document, 'lastModified', 'get').mockReturnValue('12/11/2026 09:30:00');
+    });
+    afterEach(() => spy.mockRestore());
+
+    it('adds "Last modified" under the bottom credits only', () => {
+      const main = setup();
+      const design = defaultDesign();
+      applyDials(main, design, { authors: 'Ada', producedWith: '', downloadHref: '' });
+      expect(main.querySelector('.article-meta__modified')).toBeNull();
+
+      design.lastModified.show = true;
+      applyDials(main, design, { authors: 'Ada', producedWith: '', downloadHref: '' });
+      expect(main.querySelector('.article-meta--top .article-meta__modified')).toBeNull();
+      const credits = main.querySelector('.article-meta--bottom .article-meta__credits');
+      const row = credits.lastElementChild;
+      expect(row.className).toBe('article-meta__modified');
+      expect(row.querySelector('.article-meta__modified-label').textContent).toBe('Last modified:');
+      expect(row.querySelector('time').textContent).toBe('December 11, 2026');
+      expect(row.textContent).toBe('Last modified: December 11, 2026');
+    });
+
+    it('keeps the date when the byline is off, and hides it when asked', () => {
+      const main = setup();
+      const design = defaultDesign();
+      design.byline.show = false;
+      design.producedWith.show = false;
+      design.lastModified.show = true;
+      applyDials(main, design, { authors: 'Ada', producedWith: '', downloadHref: '' });
+      expect(main.querySelector('.article-meta--bottom .article-meta__modified')).not.toBeNull();
+
+      design.lastModified.show = false;
+      applyDials(main, design, { authors: 'Ada', producedWith: '', downloadHref: '' });
+      expect(main.querySelector('.article-meta__modified')).toBeNull();
+    });
+  });
 });

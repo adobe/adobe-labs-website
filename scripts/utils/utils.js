@@ -2016,6 +2016,31 @@ function contentModifiedTime(doc) {
 }
 
 /**
+ * "Last modified: December 11, 2026" for the bottom article meta, from the
+ * page's `Last-Modified` header. Null when the browser gives no date.
+ *
+ * @param {Document} [doc]
+ * @returns {HTMLParagraphElement|null}
+ */
+export function buildLastModified(doc = document) {
+  const date = lastModifiedInstant(doc);
+  if (!date) return null;
+
+  const row = doc.createElement('p');
+  row.className = 'article-meta__modified';
+  const label = doc.createElement('span');
+  label.className = 'article-meta__modified-label';
+  label.textContent = 'Last modified:';
+  const time = doc.createElement('time');
+  time.dateTime = date.toISOString();
+  time.textContent = date.toLocaleDateString('en-US', {
+    month: 'long', day: 'numeric', year: 'numeric',
+  });
+  row.append(label, ' ', time);
+  return row;
+}
+
+/**
  * Adobe Labs on every indexable page.
  * @returns {object}
  */
