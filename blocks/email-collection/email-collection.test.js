@@ -94,8 +94,25 @@ beforeEach(() => {
   document.body.innerHTML = '';
   window.history.pushState({}, '', '/');
   delete window.adobeIMS;
+  // eslint-disable-next-line no-underscore-dangle
+  window._satellite = { track: jest.fn() };
   mockFetch();
 });
+
+afterEach(() => {
+  // eslint-disable-next-line no-underscore-dangle
+  delete window._satellite;
+});
+
+// eslint-disable-next-line no-underscore-dangle
+const trackedNames = () => window._satellite.track.mock.calls
+  .map(([, payload]) => payload.data.web.webInteraction.name);
+
+function submitEmail(block) {
+  const email = within(block).getByRole('textbox', { name: /email address/i });
+  email.value = 'ada@adobe.com';
+  email.closest('form').requestSubmit();
+}
 
 describe('email-collection', () => {
   it('builds an email and country form with federal consent', async () => {
@@ -219,6 +236,39 @@ describe('email-collection', () => {
       expect.stringContaining('/form-submit'),
       expect.anything(),
     );
+  });
+
+  it('tracks a completed sign-up with the source page URL', async () => {
+    window.history.pushState({}, '', '/sneaks/project-x');
+    const block = createBlock({ country: '' });
+    await decorate(block);
+
+    expect(trackedNames()).toEqual([]);
+    submitEmail(block);
+
+    await waitFor(() => {
+      expect(block.querySelector('.email-collection__panel--success')).not.toHaveAttribute('hidden');
+    });
+    // eslint-disable-next-line no-underscore-dangle
+    expect(window._satellite.track).toHaveBeenCalledTimes(1);
+    // eslint-disable-next-line no-underscore-dangle
+    expect(window._satellite.track.mock.calls[0][1].data.web.webInteraction).toEqual({
+      name: 'subscribe-success',
+      URL: 'http://localhost/sneaks/project-x',
+    });
+  });
+
+  it('does not track a sign-up the API rejects', async () => {
+    mockFetch({ postOk: false });
+    const block = createBlock({ country: '' });
+    await decorate(block);
+
+    submitEmail(block);
+
+    await waitFor(() => {
+      expect(block.querySelector('.email-collection__panel--error')).not.toHaveAttribute('hidden');
+    });
+    expect(trackedNames()).toEqual([]);
   });
 
   it('closes the dialog from Back to the website and returns to the form', async () => {
