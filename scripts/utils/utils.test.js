@@ -99,6 +99,11 @@ describe('getSection', () => {
       label: 'Workflows',
       path: '/workflows/',
     });
+    expect(getSection('Field Notes')).toEqual({
+      slug: 'field-notes',
+      label: 'Field Notes',
+      path: '/field-notes/',
+    });
   });
 
   it('returns null for unknown names', () => {
@@ -117,6 +122,11 @@ describe('getSectionFromPath', () => {
   });
 
   it('returns null for unknown folders', () => {
+    expect(getSectionFromPath('/field-notes/first-note')).toEqual({
+      slug: 'field-notes',
+      label: 'Field Notes',
+      path: '/field-notes/',
+    });
     expect(getSectionFromPath('/policy/terms')).toBeNull();
   });
 });
