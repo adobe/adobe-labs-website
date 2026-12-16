@@ -119,14 +119,14 @@ describe('getSectionFromPath', () => {
       label: 'Sneaks',
       path: '/sneaks/',
     });
-  });
-
-  it('returns null for unknown folders', () => {
-    expect(getSectionFromPath('/field-notes/first-note')).toEqual({
+    expect(getSectionFromPath('/field-notes/test-note')).toEqual({
       slug: 'field-notes',
       label: 'Field Notes',
       path: '/field-notes/',
     });
+  });
+
+  it('returns null for unknown folders', () => {
     expect(getSectionFromPath('/policy/terms')).toBeNull();
   });
 });
