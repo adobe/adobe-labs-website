@@ -634,7 +634,7 @@ describe('buildArticleMetaActions', () => {
     buildArticleMetaActions(main);
 
     const download = within(main.querySelector('.article-meta__actions'))
-      .getByRole('link', { name: 'Download' });
+      .getByRole('link', { name: 'Download (PDF, opens in a new tab)' });
     const href = new URL(download.getAttribute('href'));
     expect(href.origin).toBe(window.location.origin);
     expect(href.pathname).toBe('/media/dataset.pdf');
@@ -652,7 +652,7 @@ describe('buildArticleMetaActions', () => {
     buildArticleMetaActions(main);
 
     const download = within(main.querySelector('.article-meta__actions'))
-      .getByRole('link', { name: 'Download' });
+      .getByRole('link', { name: 'Download (PDF, opens in a new tab)' });
     const href = new URL(download.getAttribute('href'));
     expect(href.origin).toBe(window.location.origin);
     expect(href.pathname).toBe('/media/c4611-sample-explain.pdf');
@@ -668,10 +668,24 @@ describe('buildArticleMetaActions', () => {
     buildArticleMetaActions(main);
 
     const download = within(main.querySelector('.article-meta__actions'))
-      .getByRole('link', { name: 'Download' });
+      .getByRole('link', { name: 'Download (PDF, opens in a new tab)' });
     expect(download).not.toHaveAttribute('download');
     expect(download).toHaveAttribute('target', '_blank');
     expect(download).toHaveAttribute('rel', 'noopener');
+    expect(download.querySelector('.action-button__label')).toHaveTextContent(/^Download$/);
+    expect(download.querySelector('.visually-hidden')).toHaveTextContent('(PDF, opens in a new tab)');
+  });
+
+  it('gives an external PDF download a single new-tab hint', () => {
+    mockTemplate('article', { 'download-link': 'https://example.com/report.pdf' });
+    const { main } = createArticleMain();
+
+    buildArticleMetaActions(main);
+    markExternalLinks(main);
+
+    const download = within(main.querySelector('.article-meta__actions'))
+      .getByRole('link', { name: 'Download (PDF, opens in a new tab)' });
+    expect(download.querySelectorAll('.visually-hidden')).toHaveLength(1);
   });
 
   it('detects a PDF download-link even with a query string', () => {
@@ -681,7 +695,7 @@ describe('buildArticleMetaActions', () => {
     buildArticleMetaActions(main);
 
     const download = within(main.querySelector('.article-meta__actions'))
-      .getByRole('link', { name: 'Download' });
+      .getByRole('link', { name: 'Download (PDF, opens in a new tab)' });
     expect(download).not.toHaveAttribute('download');
     expect(download).toHaveAttribute('target', '_blank');
     expect(download).toHaveAttribute('rel', 'noopener');
@@ -713,7 +727,7 @@ describe('buildArticleMetaActions', () => {
       buildArticleMetaActions(main);
 
       const download = within(main.querySelector('.article-meta__actions'))
-        .getByRole('link', { name: 'Download' });
+        .getByRole('link', { name: 'Download (PDF, opens in a new tab)' });
       expect(new URL(download.getAttribute('href')).pathname).toBe(
         '/media/c4611-sample-explain.pdf',
       );
@@ -1482,6 +1496,31 @@ describe('external links', () => {
 
     expect(link).toHaveAttribute('aria-label', 'Adobe Research (opens in a new tab)');
     expect(link.querySelector('.visually-hidden')).toBeNull();
+  });
+
+  it('adds an email hint to mailto links without opening a new tab', () => {
+    const mail = makeLink('mailto:labs@adobe.com');
+    mail.textContent = 'Collaborate';
+    document.body.append(mail);
+
+    markExternalLinks(document.body);
+
+    expect(mail).toHaveAccessibleName('Collaborate (opens email)');
+    expect(mail).not.toHaveAttribute('target');
+    expect(mail).not.toHaveAttribute('rel');
+  });
+
+  it('does not repeat an email hint the link already has', () => {
+    const mail = makeLink('mailto:labs@adobe.com');
+    const hint = document.createElement('span');
+    hint.className = 'visually-hidden';
+    hint.textContent = ' (opens email)';
+    mail.append(hint);
+
+    markExternalLink(mail);
+    markExternalLink(mail);
+
+    expect(mail.querySelectorAll('.visually-hidden')).toHaveLength(1);
   });
 
   it('marks external links inserted after the watcher starts', async () => {
