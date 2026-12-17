@@ -1618,6 +1618,143 @@ describe('content-grid block', () => {
     });
   });
 
+  describe('Source row (authored sheet)', () => {
+    const SHEET = {
+      data: [
+        {
+          path: '/playground/preview-only',
+          title: 'Preview only',
+          category: 'Playground',
+          publicationDate: '2025-01-01',
+        },
+        {
+          path: 'https://example.com/experiment',
+          title: 'External experiment',
+          category: 'Partners',
+          publicationDate: '2026-06-01',
+        },
+        {
+          path: '/research/newer',
+          title: 'Newer research',
+          category: 'Research',
+          publicationDate: '2026-08-20',
+        },
+        {
+          path: '/sneaks/hidden',
+          title: 'Noindex sneak',
+          robots: 'noindex',
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      dataStore.getData.mockImplementation(async (endpoint) => (
+        endpoint === '/playground/cards.json' ? SHEET : INDEX
+      ));
+    });
+
+    it('shows only the sheet rows, in sheet order, instead of the content type index', async () => {
+      const block = createBlock({
+        'Content Type': 'Research',
+        Count: '8',
+        Source: '/playground/cards.json',
+      });
+
+      await decorate(block);
+
+      expect(dataStore.getData).toHaveBeenCalledTimes(1);
+      expect(dataStore.getData).toHaveBeenCalledWith('/playground/cards.json');
+      expect(titlesFromCards()).toEqual(['Preview only', 'External experiment', 'Newer research']);
+    });
+
+    it('links preview-only paths and external URLs as authored', async () => {
+      const block = createBlock({ Count: '8', Source: '/playground/cards.json' });
+
+      await decorate(block);
+
+      expect(dataFromCall(0).href).toBe('/playground/preview-only');
+      expect(dataFromCall(1).href).toBe('https://example.com/experiment');
+    });
+
+    it.each([
+      ['a path without .json', '/playground/cards'],
+      ['a link, by href', '<a href="/playground/cards.json">Cards</a>'],
+      ['a preview URL', 'https://main--adobe-labs-website--adobe.aem.page/playground/cards.json'],
+      ['a DA sheet URL', 'https://da.live/sheet#/adobe/adobe-labs-website/playground/cards'],
+    ])('reads the sheet from %s as a site path', async (_, source) => {
+      const block = createBlock({ Count: '8', Source: source });
+
+      await decorate(block);
+
+      expect(dataStore.getData).toHaveBeenCalledWith('/playground/cards.json');
+    });
+
+    it('applies Category and Count to the sheet rows', async () => {
+      const block = createBlock({
+        Category: 'Playground, Research',
+        Count: '1',
+        Source: '/playground/cards.json',
+      });
+
+      await decorate(block);
+
+      expect(titlesFromCards()).toEqual(['Preview only']);
+    });
+
+    it('resolves Articles picks against the sheet', async () => {
+      const block = createBlock({
+        Count: '8',
+        Source: '/playground/cards.json',
+        Articles: '/research/newer, /playground/preview-only',
+      });
+
+      await decorate(block);
+
+      expect(dataStore.getData).toHaveBeenCalledWith('/playground/cards.json');
+      expect(titlesFromCards()).toEqual(['Newer research', 'Preview only']);
+    });
+
+    it.each([
+      ['empty', ''],
+      ['the site root', '/'],
+    ])('stays on the content type index when Source is %s', async (_, source) => {
+      const block = createBlock({ 'Content Type': 'Research', Count: '8', Source: source });
+
+      await decorate(block);
+
+      expect(dataStore.getData).toHaveBeenCalledWith('/research/content.json');
+      expect(titlesFromCards()).toEqual(['Newer research', 'Workflow video', 'Older research']);
+    });
+
+    it('does not treat the Source row as a config filter', async () => {
+      const block = createBlock({ Count: '8', Source: '/playground/cards.json' });
+
+      await decorate(block);
+
+      expect(readBlockConfig.mock.calls[0][0].textContent).not.toContain('cards');
+    });
+
+    it('ignores the Source row on a related content grid', async () => {
+      window.history.pushState({}, '', '/research/current');
+      const block = createBlock({ 'Related content': 'true', Count: '8', Source: '/playground/cards.json' });
+
+      await decorate(block);
+
+      expect(dataStore.getData).toHaveBeenCalledWith('/research/content.json');
+      expect(titlesFromCards()).not.toContain('Preview only');
+    });
+
+    it('hides the grid when the sheet fails to load', async () => {
+      dataStore.getData.mockResolvedValue(null);
+      const block = createBlock({ Count: '8', Source: '/playground/missing.json' });
+
+      await decorate(block);
+
+      expect(buildGridItem).not.toHaveBeenCalled();
+      expect(block.parentElement.hidden).toBe(true);
+    });
+  });
+
   describe('stacked jump links', () => {
     function createStackedPage(specs) {
       const main = document.createElement('main');
