@@ -407,15 +407,15 @@ function isListable(item, excludePath) {
  * @param {string} [options.category]
  * @param {number} options.count
  * @param {string} [options.excludePath] Extra path to omit (the current page, in auto modes)
+ * @param {boolean} [options.keepOrder] Keep the data's own row order instead of newest first
  * @returns {ContentItem[]}
  */
 function selectItems(data, {
-  category, count, excludePath,
+  category, count, excludePath, keepOrder,
 }) {
-  return data
-    .filter((item) => isListable(item, excludePath) && matchesCategory(item, category))
-    .sort(compareNewestFirst)
-    .slice(0, count);
+  const items = data
+    .filter((item) => isListable(item, excludePath) && matchesCategory(item, category));
+  return (keepOrder ? items : items.sort(compareNewestFirst)).slice(0, count);
 }
 
 /**
@@ -485,6 +485,22 @@ function takeArticlePaths(block) {
 }
 
 /**
+ * Sheet endpoint from the block's `Source` row, as a site path ending in `.json`.
+ * A link counts by its href. Only the path is kept, so preview reads the
+ * previewed sheet and live reads the published one.
+ * @param {Element} block
+ * @returns {string} Endpoint, or '' when the row is missing, blank, or the site root
+ */
+function takeSourceEndpoint(block) {
+  const cell = takeConfigCell(block, 'source');
+  if (!cell) return '';
+  const link = cell.querySelector('a[href]');
+  const path = toPagePath(link ? link.getAttribute('href') : cell.textContent);
+  if (!path || path === '/') return '';
+  return path.endsWith('.json') ? path : `${path}.json`;
+}
+
+/**
  * Index rows for the given paths, in that order. Skips duplicates, paths
  * missing from the index, and the same rows {@link selectItems} skips.
  * @param {ContentItem[]} data
@@ -513,15 +529,17 @@ function selectPinnedItems(data, paths, { count, excludePath }) {
  * @property {string} [category]
  * @property {string} excludePath Path to omit, or ''
  * @property {string[]|null} pinnedPaths Paths the author chose; null for automatic results
+ * @property {boolean} keepOrder Whether cards follow the authored sheet's row order
  */
 
 /**
  * Read a grid's source from its config, or from the current page in related mode.
  * @param {object} config Block config from {@link readBlockConfig}
  * @param {string[]|null} articlePaths Paths from the block's `Articles` row
+ * @param {string} sourceEndpoint Sheet from the block's `Source` row, or ''
  * @returns {GridSource}
  */
-function getGridSource(config, articlePaths) {
+function getGridSource(config, articlePaths, sourceEndpoint) {
   const { allContent } = dataStore.commonEndpoints;
   const endpointFor = (section) => (section ? dataStore.commonEndpoints[section.slug] : allContent);
 
@@ -530,10 +548,11 @@ function getGridSource(config, articlePaths) {
     return {
       isRelated: false,
       section,
-      endpoint: articlePaths ? allContent : endpointFor(section),
+      endpoint: sourceEndpoint || (articlePaths ? allContent : endpointFor(section)),
       category: config.category,
       excludePath: '',
       pinnedPaths: articlePaths,
+      keepOrder: Boolean(sourceEndpoint),
     };
   }
 
@@ -549,6 +568,7 @@ function getGridSource(config, articlePaths) {
     category: getMetadata('category'),
     excludePath: currentPath,
     pinnedPaths,
+    keepOrder: false,
   };
 }
 
@@ -560,11 +580,13 @@ function getGridSource(config, articlePaths) {
  * @returns {ContentItem[]}
  */
 function selectGridItems(data, {
-  isRelated, category, excludePath, pinnedPaths,
+  isRelated, category, excludePath, pinnedPaths, keepOrder,
 }, count) {
   if (pinnedPaths) return selectPinnedItems(data, pinnedPaths, { count, excludePath });
 
-  const items = selectItems(data, { category, count, excludePath });
+  const items = selectItems(data, {
+    category, count, excludePath, keepOrder,
+  });
   if (items.length || !isRelated || !category) return items;
   // A related grid with no category match widens to its whole content type.
   return selectItems(data, { category: '', count, excludePath });
@@ -970,15 +992,22 @@ async function renderGrid(block, gridItems, header) {
  * Content Type and Category, and hides itself when none of them resolve.
  * A page's `Related Heading` metadata (often set per folder in bulk metadata)
  * replaces the text of the related grid's intro heading.
+ *
+ * Any grid without `Related content` can read its cards from an authored
+ * sheet with a `Source` row (e.g. `/playground/cards.json`) instead of the
+ * content index. The sheet uses the content index columns, so its rows can
+ * list preview-only pages or external links. Cards keep the sheet's row
+ * order; Category, Count, and an `Articles` row still apply to its rows.
  * @param {Element} block The content-grid block element
  * @returns {Promise<void>}
  */
 export default async function decorate(block) {
   const intro = takeIntro(block);
   const articlePaths = takeArticlePaths(block);
+  const sourceEndpoint = takeSourceEndpoint(block);
 
   const config = readBlockConfig(block);
-  const source = getGridSource(config, articlePaths);
+  const source = getGridSource(config, articlePaths, sourceEndpoint);
   const {
     isRelated, section, endpoint, category,
   } = source;
