@@ -62,6 +62,38 @@ const EMPTY_ITEM_ROW = `
   </div>
 `;
 
+const STATS_CELLS = `
+  <div>
+    <div></div>
+  </div>
+  <div>
+    <div>25%</div>
+    <div>AI Champions</div>
+    <div>Younger, less experienced.</div>
+  </div>
+  <div>
+    <div>24%</div>
+    <div>Enthusiastic Converts</div>
+  </div>
+  <div>
+    <div></div>
+    <div> </div>
+  </div>
+`;
+
+const STATS_SINGLE_CELL = `
+  <div>
+    <div><h3>Survey stats</h3></div>
+  </div>
+  <div>
+    <div>
+      <p>41%</p>
+      <p>Pragmatic Middle</p>
+      <p>The largest group.</p>
+    </div>
+  </div>
+`;
+
 describe('abstract block', () => {
   it('uses Key findings as the title when the first row is empty', () => {
     const block = createBlock(EMPTY_TITLE);
@@ -150,5 +182,65 @@ describe('abstract block', () => {
 
     expect(block.querySelector('.abstract__items').tagName).toBe('UL');
     expect(block.querySelector('.abstract__number')).not.toBeInTheDocument();
+  });
+  describe('stats', () => {
+    it('uses Key stats as the default title', () => {
+      const block = createBlock(STATS_CELLS, 'abstract stats');
+
+      decorate(block);
+
+      expect(block.querySelector('.abstract__title h2')).toHaveTextContent('Key stats');
+    });
+
+    it('builds value, label and description from separate cells', () => {
+      const block = createBlock(STATS_CELLS, 'abstract stats');
+
+      decorate(block);
+
+      const stats = block.querySelectorAll('.abstract__items > .abstract__stat');
+      expect(stats).toHaveLength(2);
+      expect(stats[0].querySelector('.abstract__stat-value')).toHaveTextContent('25%');
+      expect(stats[0].querySelector('.abstract__stat-label')).toHaveTextContent('AI Champions');
+      expect(stats[0].querySelector('.abstract__stat-description')).toHaveTextContent('Younger, less experienced.');
+    });
+
+    it('omits the description when the author leaves it out', () => {
+      const block = createBlock(STATS_CELLS, 'abstract stats');
+
+      decorate(block);
+
+      const stat = block.querySelectorAll('.abstract__stat')[1];
+      expect(stat.querySelector('.abstract__stat-label')).toHaveTextContent('Enthusiastic Converts');
+      expect(stat.querySelector('.abstract__stat-description')).not.toBeInTheDocument();
+    });
+
+    it('splits paragraphs when the stat is authored in a single cell', () => {
+      const block = createBlock(STATS_SINGLE_CELL, 'abstract stats grid');
+
+      decorate(block);
+
+      expect(block.querySelector('.abstract__title h3')).toHaveTextContent('Survey stats');
+      expect(block.querySelector('.abstract__stat-value')).toHaveTextContent('41%');
+      expect(block.querySelector('.abstract__stat-label')).toHaveTextContent('Pragmatic Middle');
+      expect(block.querySelector('.abstract__stat-description')).toHaveTextContent('The largest group.');
+      expect(block.querySelector('.abstract__stat p')).not.toBeInTheDocument();
+    });
+
+    it('renders an unordered list without numbers even when numbered', () => {
+      const block = createBlock(STATS_CELLS, 'abstract stats numbered');
+
+      decorate(block);
+
+      expect(block.querySelector('.abstract__items').tagName).toBe('UL');
+      expect(block.querySelector('.abstract__number')).not.toBeInTheDocument();
+    });
+
+    it('does not add headings for stat values', () => {
+      const block = createBlock(STATS_CELLS, 'abstract stats');
+
+      decorate(block);
+
+      expect(block.querySelectorAll('h1, h2, h3, h4, h5, h6')).toHaveLength(1);
+    });
   });
 });
