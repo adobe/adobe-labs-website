@@ -3,6 +3,7 @@ const HEADINGS = 'h1, h2, h3, h4, h5, h6';
 /**
  * Turns the authored label cell into a heading. An authored heading keeps
  * its level; plain text becomes an h3.
+ *
  * @param {HTMLElement} cell Label cell
  * @returns {HTMLElement} Heading element
  */

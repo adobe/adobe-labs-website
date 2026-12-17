@@ -59,7 +59,6 @@ const INCOMPLETE_ROWS = `
 describe('accordion block', () => {
   it('builds a details element per authored row', () => {
     const block = createBlock(PLAIN_LABELS);
-
     decorate(block);
 
     const items = block.querySelectorAll(':scope > details.accordion__item');
@@ -78,7 +77,6 @@ describe('accordion block', () => {
 
   it('wraps plain-text labels in an h3', () => {
     const block = createBlock(PLAIN_LABELS);
-
     decorate(block);
 
     const heading = block.querySelector('.accordion__label > .accordion__heading');
@@ -88,7 +86,6 @@ describe('accordion block', () => {
 
   it('keeps the level of an authored heading', () => {
     const block = createBlock(AUTHORED_HEADING);
-
     decorate(block);
 
     const heading = block.querySelector('.accordion__heading');
@@ -98,7 +95,6 @@ describe('accordion block', () => {
 
   it('joins multi-paragraph labels and drops links from the summary', () => {
     const block = createBlock(MULTI_PARAGRAPH_LABEL);
-
     decorate(block);
 
     const heading = block.querySelector('.accordion__heading');
@@ -109,7 +105,6 @@ describe('accordion block', () => {
 
   it('skips rows without a label and keeps labels without a body', () => {
     const block = createBlock(INCOMPLETE_ROWS);
-
     decorate(block);
 
     const items = block.querySelectorAll('.accordion__item');
