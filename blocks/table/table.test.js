@@ -373,6 +373,47 @@ describe('table block', () => {
     expect(block.querySelectorAll('tr')).toHaveLength(2);
   });
 
+  it('pads the scroller by the pinned column width while a sticky-column table overflows', () => {
+    jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(120);
+    const block = createBlock(WAGE_SUMMARY, 'table header-column sticky-column');
+    const wrapper = decorateInWrapper(block, { tableScrollWidth: 900, clientWidth: 400 });
+
+    expect(within(block).getAllByRole('rowheader')).toHaveLength(4);
+    expect(wrapper.style.getPropertyValue('--table-sticky-column-size')).toBe('120px');
+
+    block.querySelector('table').scrollWidth = 300;
+    wrapper.scrollWidth = 300;
+    triggerResize();
+
+    expect(wrapper.style.getPropertyValue('--table-sticky-column-size')).toBe('');
+
+    wrapper.remove();
+  });
+
+  it('shows the pinned column shadow only after scrolling away from the start', () => {
+    const block = createBlock(WAGE_SUMMARY, 'table sticky-column');
+    const wrapper = decorateInWrapper(block, { tableScrollWidth: 500, clientWidth: 200 });
+
+    expect(block).toHaveClass('table--scrolled-start');
+
+    wrapper.scrollLeft = 120;
+    wrapper.dispatchEvent(new Event('scroll'));
+
+    expect(block).not.toHaveClass('table--scrolled-start');
+
+    wrapper.remove();
+  });
+
+  it('leaves tables without sticky-column unpinned', () => {
+    const block = createBlock(WAGE_SUMMARY);
+    const wrapper = decorateInWrapper(block, { tableScrollWidth: 900, clientWidth: 400 });
+
+    expect(block).not.toHaveClass('table--scrolled-start');
+    expect(wrapper.style.getPropertyValue('--table-sticky-column-size')).toBe('');
+
+    wrapper.remove();
+  });
+
   it('keeps a table fitted when it only fills the padded column', () => {
     const block = createBlock(WAGE_SUMMARY);
     const wrapper = decorateInWrapper(block, {

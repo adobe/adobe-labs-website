@@ -39,17 +39,24 @@
       scrollbar-color: var(--table-scrollbar-thumb) var(--table-scrollbar-track);
     }
   }
+
+  &:has(.sticky-column.table--scrollable) {
+    scroll-padding-inline-start: var(--table-sticky-column-size, 0);
+  }
 }
 
 .table {
   /* Table chrome */
   --table-border-color: var(--s2a-color-border-subtle);
   --table-fade-size: var(--s2a-spacing-3xl);
+  --table-fade-color: color-mix(in srgb, var(--s2a-color-gray-600) 50%, transparent);
   --table-th-background: var(--s2a-color-transparent-black-08);
+  --table-sticky-background: var(--s2a-color-background-default);
+  --table-sticky-shadow-size: var(--s2a-spacing-md);
 
   table {
     min-inline-size: 100%;
-    overflow: hidden;
+    overflow: clip; /* Unlike hidden, clip doesn't become the sticky cells' scroll container. */
     border-spacing: 0;
     border: 1px solid var(--table-border-color);
     border-radius: var(--s2a-border-radius-xs);
@@ -73,11 +80,7 @@
       position: sticky;
       inset-inline-end: 0;
       pointer-events: none;
-      background: linear-gradient(
-        270deg,
-        color-mix(in srgb, var(--s2a-color-gray-600) 50%, transparent) 0%,
-        transparent 79.25%
-      );
+      background: linear-gradient(270deg, var(--table-fade-color) 0%, transparent 79.25%);
     }
 
     &.table--scrolled-end::after {
@@ -126,6 +129,35 @@
   table > :last-child > tr:last-child > * {
     border-block-end: 0;
   }
+
+  &.sticky-column.table--scrollable {
+    tr > :first-child {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background-color: var(--table-sticky-background);
+
+      /* Shadow over the columns scrolling underneath */
+      &::after {
+        content: "";
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 100%;
+        inline-size: var(--table-sticky-shadow-size);
+        pointer-events: none;
+        background: linear-gradient(90deg, var(--table-fade-color) 0%, transparent 100%);
+      }
+    }
+
+    th:first-child {
+      background: linear-gradient(var(--table-th-background), var(--table-th-background)),
+        var(--table-sticky-background);
+    }
+
+    &.table--scrolled-start tr > :first-child::after {
+      opacity: 0;
+    }
+  }
 }
 
 :root[data-theme="dark"] {
@@ -136,12 +168,7 @@
   
   .table {
     --table-border-color: var(--s2a-color-gray-700);
+    --table-fade-color: var(--s2a-color-gray-900);
     --table-th-background: var(--s2a-color-transparent-white-12);
-  }
-  
-  .table--scrollable::after {
-    background: linear-gradient(270deg,
-        var(--s2a-color-gray-900) 0%,
-        transparent 79.25%);
   }
 }
