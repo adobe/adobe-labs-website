@@ -99,6 +99,11 @@ describe('getSection', () => {
       label: 'Workflows',
       path: '/workflows/',
     });
+    expect(getSection('Field Notes')).toEqual({
+      slug: 'field-notes',
+      label: 'Field Notes',
+      path: '/field-notes/',
+    });
   });
 
   it('returns null for unknown names', () => {
@@ -113,6 +118,11 @@ describe('getSectionFromPath', () => {
       slug: 'sneaks',
       label: 'Sneaks',
       path: '/sneaks/',
+    });
+    expect(getSectionFromPath('/field-notes/test-note')).toEqual({
+      slug: 'field-notes',
+      label: 'Field Notes',
+      path: '/field-notes/',
     });
   });
 

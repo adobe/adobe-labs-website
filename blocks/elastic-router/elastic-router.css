@@ -218,6 +218,10 @@
   --elastic-router-content-type-color: var(--color-content-type-playground);
 }
 
+.elastic-router__item[data-content-type="field-notes"] {
+  --elastic-router-content-type-color: var(--color-content-type-field-notes);
+}
+
 .elastic-router__item[data-content-type] .elastic-router__title::before {
   content: "";
   flex-shrink: 0;
