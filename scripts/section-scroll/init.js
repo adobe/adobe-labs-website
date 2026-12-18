@@ -45,6 +45,7 @@ import {
   footerCoverDistance,
   footerCoverFits,
   pinTopPx,
+  RECLASSIFY_EVENT,
   staysInFlow,
   coverStartPx,
   usesCssCover,
@@ -1191,6 +1192,8 @@ let boundToTouch = false;
 let boundToCssCover = false;
 /** @type {((event: MouseEvent) => void) | null} */
 let onHashClick = null;
+/** @type {(() => void) | null} */
+let onReclassify = null;
 /**
  * True while Lenis is paused for the mobile menu. Tracks the last lock we
  * applied so unrelated `class` changes on `html` do not call `stop`/`start`.
@@ -1776,6 +1779,10 @@ function stop() {
     document.removeEventListener('click', onHashClick, true);
     onHashClick = null;
   }
+  if (onReclassify) {
+    document.removeEventListener(RECLASSIFY_EVENT, onReclassify);
+    onReclassify = null;
+  }
   clear();
 }
 
@@ -1807,6 +1814,12 @@ async function start() {
   classifySectionScroll();
   onResize = debounce(onViewportChange);
   window.addEventListener('resize', onResize);
+  // Same-size layout changes, such as the hero video player opening.
+  onReclassify = () => {
+    lenis?.resize();
+    classifySectionScroll();
+  };
+  document.addEventListener(RECLASSIFY_EVENT, onReclassify);
 }
 
 /**

@@ -185,3 +185,11 @@
 :root[data-theme="dark"] .video {
   --video-transcript-summary-hover: var(--s2a-color-transparent-white-08);
 }
+
+.article-meta--top .video--in-hero {
+  margin-inline-start: -0.625rem;
+}
+
+.article-meta--top:has(.article-meta__authors) .video--in-hero {
+  flex-basis: 100%;
+}

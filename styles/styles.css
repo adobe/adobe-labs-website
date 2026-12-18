@@ -811,8 +811,9 @@ main:focus-visible::after {
     display: none;
   }
 
-  /* Top actions are hidden here, so a byline-less top row is an empty landmark. */
-  .article-meta-section:has(.article-meta--top):not(:has(.article-meta__authors)) {
+  /* Top actions are hidden here, so a top row with neither a byline nor the
+     hero video's transcript is an empty landmark. */
+  .article-meta-section:has(.article-meta--top):not(:has(.article-meta__authors, .video--in-hero)) {
     display: none;
   }
 }

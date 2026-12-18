@@ -13,8 +13,17 @@ import {
   isReducedDataOff,
   setGhostText,
   toSafeHttpUrl,
+  trackInteraction,
   toSiteFileUrl,
 } from '../../scripts/utils/utils.js';
+import {
+  bindWarmUp,
+  buildPlayerIframe,
+  fetchVideoInfo,
+  getVideoData,
+  startPlayer,
+} from '../../scripts/utils/video.js';
+import { RECLASSIFY_EVENT } from '../../scripts/section-scroll/config-and-utils.js';
 
 const REDUCED_MOTION_MQ = '(prefers-reduced-motion: reduce)';
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -36,7 +45,9 @@ const FROST_DISPLACE = 18;
 const FROST_GRAIN_SIZE = 160; // higher = larger crystals
 const FROST_FREQ = 10 / FROST_GRAIN_SIZE;
 const FILTER_EPS = 0.01;
-
+const PLAYER_OPEN_CLASS = 'hero--player-open';
+const PROMOTED_VIDEO_CLASS = 'video--in-hero';
+const CLOSE_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
 const VIDEO_PLAYER_VARIANT = 'hero-video-player';
 const BACKGROUND_VIDEO_CLASS = 'hero--background-video';
 const VIDEO_PLAYING_CLASS = 'hero--video-playing';
@@ -100,6 +111,7 @@ function firstSection(block) {
  * @property {string} href Article URL from the headline link
  * @property {string} linkLabel
  * @property {boolean} [isVideo]
+ * @property {boolean} [videoPlayer] Hero plays the page's video block in place
  * @property {string} [backgroundVideo] MP4 URL for the looping background
  * @property {string} [videoDescription] Visually hidden text describing the video
  */
@@ -346,7 +358,8 @@ export function buildHero(data = {}, root = document.createElement('div')) {
   const headline = data.headline || '';
   const headlineTag = data.headlineTag || 'p';
   const linkLabel = data.linkLabel || '';
-  const isVideo = Boolean(data.isVideo);
+  const videoPlayer = Boolean(data.videoPlayer);
+  const isVideo = Boolean(data.isVideo) && !videoPlayer;
   const backgroundVideo = data.backgroundVideo || '';
   const showCategory = Boolean(category) && Boolean(firstSection(root));
 
@@ -459,6 +472,118 @@ export function buildHero(data = {}, root = document.createElement('div')) {
   }
 
   return root;
+}
+
+/**
+ * The page's first video block, when the hero can play it. The hero decorates
+ * first, so an already decorated block (no raw rows left) is skipped.
+ *
+ * @param {Element} block Hero block
+ * @returns {{ video: Element, data: object }|null}
+ */
+function findHeroVideo(block) {
+  const video = [...document.querySelectorAll('main .video')]
+    .find((el) => !block.contains(el));
+  if (!video || video.querySelector('.video__poster, .video__player')) return null;
+  const data = getVideoData(video);
+  return data.source ? { video, data } : null;
+}
+
+/**
+ * Tells section scroll to reclassify, since the hero's height and its
+ * cover pair change when the player opens or closes.
+ */
+function notifyLayoutChange() {
+  document.dispatchEvent(new CustomEvent(RECLASSIFY_EVENT));
+}
+
+/**
+ * Adds a play button that swaps the hero for the page video's player.
+ * The video block keeps only its transcript.
+ *
+ * @param {Element} block Hero block
+ * @param {{ video: Element, data: object }} heroVideo From `findHeroVideo`
+ */
+function buildVideoPlayer(block, { video, data }) {
+  const { source, hasCustomPlayLabel } = data;
+  let { playLabel } = data;
+
+  video.classList.add(PROMOTED_VIDEO_CLASS);
+
+  const play = document.createElement('button');
+  play.type = 'button';
+  play.className = 'hero__play';
+  play.setAttribute('aria-label', playLabel);
+  play.append(buildPlayIcon().icon);
+  bindWarmUp(play, source);
+
+  const content = block.querySelector('.hero__content');
+  content.insertBefore(play, content.querySelector('.hero__top-row, .hero__copy'));
+
+  let onKeydown;
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeydown);
+    block.querySelector('.hero__stage')?.remove();
+    block.classList.remove(PLAYER_OPEN_CLASS);
+    play.hidden = false;
+    play.focus();
+    notifyLayoutChange();
+  };
+
+  onKeydown = (event) => {
+    if (event.key !== 'Escape' || event.target.closest?.('dialog[open]')) return;
+    close();
+  };
+
+  const open = () => {
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'hero__close';
+    closeButton.setAttribute('aria-label', 'Close video');
+    closeButton.innerHTML = CLOSE_ICON_SVG;
+    closeButton.addEventListener('click', close);
+
+    const bar = document.createElement('div');
+    bar.className = 'hero__stage-bar';
+    bar.append(closeButton);
+
+    const iframe = buildPlayerIframe(source, playLabel);
+    const player = document.createElement('div');
+    player.className = 'hero__player';
+    player.append(iframe);
+
+    const stage = document.createElement('div');
+    stage.className = 'hero__stage';
+    stage.append(bar, player);
+
+    play.hidden = true;
+    block.classList.add(PLAYER_OPEN_CLASS);
+    block.append(stage);
+    document.addEventListener('keydown', onKeydown);
+    iframe.focus();
+    startPlayer(iframe, source);
+    notifyLayoutChange();
+  };
+
+  play.addEventListener('click', () => {
+    trackInteraction('video-play', window.location.href);
+    open();
+  });
+
+  // Clicking anywhere on the hero also plays. The play button stays the only
+  // focusable control, and clicks on other links or buttons are left alone.
+  block.addEventListener('click', (event) => {
+    if (block.classList.contains(PLAYER_OPEN_CLASS) || event.target.closest('a, button')) return;
+    play.click();
+  });
+
+  if (hasCustomPlayLabel) return;
+  fetchVideoInfo(source).then(({ title }) => {
+    if (!title) return;
+    playLabel = `Play video: ${title}`;
+    play.setAttribute('aria-label', playLabel);
+  });
 }
 
 /**
@@ -855,7 +980,15 @@ export default async function decorate(block) {
   if (isArticleDetailPage()) {
     data.pageCategory = getMetadata('category');
   }
+  const isVideoPlayer = block.classList.contains(VIDEO_PLAYER_VARIANT);
+  // The video player is always full-screen, so authors set one variant.
+  if (isVideoPlayer) block.classList.add('hero-full-screen');
+  // A linked hero stays a link: a play button can't sit inside it.
+  const isLinked = Boolean(toSafeHttpUrl(data.href));
+  const heroVideo = isVideoPlayer && !isLinked ? findHeroVideo(block) : null;
+  data.videoPlayer = Boolean(heroVideo);
   buildHero(data, block);
+  if (heroVideo) buildVideoPlayer(block, heroVideo);
   initBackgroundVideo(block);
   const section = firstSection(block);
   if (!section || !block.classList.contains('hero-full-screen')) return;

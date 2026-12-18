@@ -1154,3 +1154,179 @@ describe('hero block', () => {
     });
   });
 });
+
+describe('hero video player variant', () => {
+  const VIDEO_ID = '1F-5bZC_M7Q';
+  const WATCH_URL = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
+
+  /**
+   * Builds a page with a hero-video-player hero and an undecorated video block.
+   *
+   * @param {{ video?: boolean, transcript?: boolean, headline?: string }} [options]
+   * @returns {{ block: HTMLElement, video: HTMLElement|null }}
+   */
+  function setupPage({ video = true, transcript = true, headline = '<h1>Project Clean Take</h1>' } = {}) {
+    const block = createHeroBlock([
+      ['Sneaks', 'Oct 2026', headline],
+      ['<picture><img src="/hero.jpg" alt="Flowers"></picture>'],
+      ['Show video icon', 'true'],
+    ]);
+    block.classList.add('hero-video-player');
+    const main = placeInMain(block);
+    if (!video) return { block, video: null };
+
+    const section = document.createElement('div');
+    section.className = 'section section-rounded-default';
+    const videoBlock = document.createElement('div');
+    videoBlock.className = 'video';
+    videoBlock.innerHTML = `<div><div>YouTube URL</div><div><a href="${WATCH_URL}">${WATCH_URL}</a></div></div>`;
+    if (transcript) {
+      videoBlock.insertAdjacentHTML('beforeend', '<div><div>Transcript</div><div><p>Hello.</p></div></div>');
+    }
+    section.append(videoBlock);
+    main.append(section);
+    return { block, video: videoBlock };
+  }
+
+  it('adds a play button named from the video and loads no player', async () => {
+    const { block, video } = setupPage();
+
+    await decorate(block);
+
+    const play = within(block).getByRole('button', { name: `Play video ${VIDEO_ID}` });
+    expect(play).toHaveClass('hero__play');
+    expect(block.querySelector('iframe')).toBeNull();
+    expect(video).toHaveClass('video--in-hero');
+    expect(play).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('skips the decorative video icon', async () => {
+    const { block } = setupPage();
+
+    await decorate(block);
+
+    expect(within(block).queryByText('Video article')).toBeNull();
+  });
+
+  it('stays a linked hero without the video player when the headline is linked', async () => {
+    const { block, video } = setupPage({ headline: '<h1><a href="/sneaks/clean-take">Project Clean Take</a></h1>' });
+
+    await decorate(block);
+
+    expect(block.querySelector('.hero__play')).toBeNull();
+    expect(video).not.toHaveClass('video--in-hero');
+    expect(block.querySelector('.hero__link-wrap'))
+      .toHaveAttribute('href', expect.stringMatching(/\/sneaks\/clean-take$/));
+  });
+
+  it('plays in the hero and closes back to the poster', async () => {
+    const { block } = setupPage();
+    const onReclassify = jest.fn();
+    document.addEventListener('section-scroll:reclassify', onReclassify);
+
+    try {
+      await decorate(block);
+      const play = block.querySelector('.hero__play');
+      play.click();
+
+      const iframe = block.querySelector('.hero__stage .hero__player iframe');
+      expect(iframe).toBeTruthy();
+      expect(block).toHaveClass('hero--player-open');
+      expect(play.hidden).toBe(true);
+      expect(document.activeElement).toBe(iframe);
+      expect(iframe).toHaveAttribute('title', `Video player: ${VIDEO_ID}`);
+      expect(block.querySelector('h1')).toHaveTextContent('Project Clean Take');
+      expect(onReclassify).toHaveBeenCalledTimes(1);
+
+      within(block).getByRole('button', { name: 'Close video' }).click();
+
+      expect(block.querySelector('.hero__stage')).toBeNull();
+      expect(block).not.toHaveClass('hero--player-open');
+      expect(play.hidden).toBe(false);
+      expect(document.activeElement).toBe(play);
+      expect(onReclassify).toHaveBeenCalledTimes(2);
+    } finally {
+      document.removeEventListener('section-scroll:reclassify', onReclassify);
+    }
+  });
+
+  it('makes the hero full-screen without a second variant', async () => {
+    const { block } = setupPage();
+
+    await decorate(block);
+
+    expect(block).toHaveClass('hero-full-screen');
+    expect(block.closest('.section')).toHaveClass('hero-container--overlay');
+  });
+
+  it('plays when clicking anywhere on the hero, but not on its links or buttons', async () => {
+    const { block } = setupPage();
+    await decorate(block);
+
+    block.querySelector('.hero__media').click();
+    expect(block).toHaveClass('hero--player-open');
+    expect(block.querySelector('.hero__player iframe')).toBeTruthy();
+
+    within(block).getByRole('button', { name: 'Close video' }).click();
+    expect(block).not.toHaveClass('hero--player-open');
+
+    const link = document.createElement('a');
+    link.href = '#';
+    block.querySelector('.hero__content').append(link);
+    link.click();
+    expect(block).not.toHaveClass('hero--player-open');
+  });
+
+  it('closes on Escape and returns focus to the play button', async () => {
+    const { block } = setupPage();
+    await decorate(block);
+    const play = block.querySelector('.hero__play');
+    play.click();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(block).toHaveClass('hero--player-open');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(block.querySelector('.hero__stage')).toBeNull();
+    expect(block).not.toHaveClass('hero--player-open');
+    expect(document.activeElement).toBe(play);
+  });
+
+  it('leaves Escape to an open dialog and stops listening after close', async () => {
+    const { block } = setupPage();
+    await decorate(block);
+    block.querySelector('.hero__play').click();
+
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    const field = document.createElement('input');
+    dialog.append(field);
+    document.body.append(dialog);
+    try {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(block).toHaveClass('hero--player-open');
+    } finally {
+      dialog.remove();
+    }
+
+    within(block).getByRole('button', { name: 'Close video' }).click();
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    try {
+      elsewhere.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
+  it('renders a normal full-screen hero when the page has no video block', async () => {
+    const { block } = setupPage({ video: false });
+
+    await decorate(block);
+
+    expect(block.querySelector('.hero__play')).toBeNull();
+    expect(block.querySelector('.hero__headline')).toHaveTextContent('Project Clean Take');
+  });
+});
