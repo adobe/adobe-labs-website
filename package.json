@@ -30,7 +30,7 @@
     "@babel/core": "7.29.20",
     "@babel/eslint-parser": "7.29.20",
     "@babel/preset-env": "7.29.20",
-    "@contentauth/c2pa-web": "0.17.3",
+    "@contentauth/c2pa-web": "0.17.4",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "8.0.0",
     "babel-jest": "30.5.1",
