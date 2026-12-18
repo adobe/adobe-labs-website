@@ -52,7 +52,8 @@
   --table-fade-color: color-mix(in srgb, var(--s2a-color-gray-600) 50%, transparent);
   --table-th-background: var(--s2a-color-transparent-black-08);
   --table-sticky-background: var(--s2a-color-background-default);
-  --table-sticky-shadow-size: var(--s2a-spacing-md);
+  --table-sticky-shadow-size: var(--s2a-spacing-xs);
+  --table-sticky-shadow-color: color-mix(in srgb, var(--s2a-color-gray-600) 20%, transparent);
 
   table {
     min-inline-size: 100%;
@@ -136,6 +137,7 @@
       inset-inline-start: 0;
       z-index: 1;
       background-color: var(--table-sticky-background);
+      border-inline-end-color: transparent; /* The shadow replaces the divider while scrolled. */
 
       /* Shadow over the columns scrolling underneath */
       &::after {
@@ -145,7 +147,7 @@
         inset-inline-start: 100%;
         inline-size: var(--table-sticky-shadow-size);
         pointer-events: none;
-        background: linear-gradient(90deg, var(--table-fade-color) 0%, transparent 100%);
+        background: linear-gradient(270deg, transparent 0%, var(--table-sticky-shadow-color) 79.25%);
       }
     }
 
@@ -154,8 +156,12 @@
         var(--table-sticky-background);
     }
 
-    &.table--scrolled-start tr > :first-child::after {
-      opacity: 0;
+    &.table--scrolled-start tr > :first-child {
+      border-inline-end-color: var(--table-border-color);
+
+      &::after {
+        opacity: 0;
+      }
     }
   }
 }
@@ -169,6 +175,7 @@
   .table {
     --table-border-color: var(--s2a-color-gray-700);
     --table-fade-color: var(--s2a-color-gray-900);
+    --table-sticky-shadow-color: var(--s2a-color-gray-900);
     --table-th-background: var(--s2a-color-transparent-white-12);
   }
 }
