@@ -126,6 +126,21 @@ describe('grid-line-content reveal', () => {
     expect(observer.disconnect).toHaveBeenCalled();
   });
 
+  it('groups words by rendered line when revealing', () => {
+    const block = createBlock([['<p>One two three</p>'], ['<p>Four</p>']]);
+
+    decorate(block);
+
+    const words = [...block.querySelectorAll('.grid-line-content__word')];
+    const tops = [0, 2, 40, 120];
+    words.forEach((word, i) => {
+      word.getBoundingClientRect = () => ({ top: tops[i], height: 32 });
+    });
+    observers[0].callback([{ isIntersecting: true }]);
+
+    expect(words.map((w) => w.style.getPropertyValue('--line-index'))).toEqual(['0', '0', '1', '2']);
+  });
+
   it('leaves statements with links untouched', () => {
     const block = createBlock([['<p>Read <a href="/x">more</a></p>']]);
 

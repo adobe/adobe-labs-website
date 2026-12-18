@@ -39,7 +39,25 @@ function splitWords(el, start) {
 }
 
 /**
- * Splits the statement into words and reveals them once the block scrolls into view.
+ * Numbers the rendered lines so each word waits for its line, not its position.
+ * Measured at reveal time because line breaks depend on fonts and viewport width.
+ * @param {Element[]} words Word spans in reading order
+ */
+function setLineIndexes(words) {
+  let line = -1;
+  let lineTop = -Infinity;
+  words.forEach((word) => {
+    const { top, height } = word.getBoundingClientRect();
+    if (top - lineTop > height / 2) {
+      line += 1;
+      lineTop = top;
+    }
+    word.style.setProperty('--line-index', String(line));
+  });
+}
+
+/**
+ * Splits the statement into words and reveals them line by line once the block scrolls into view.
  * Screen readers get the sentence from a visually hidden copy instead of word by word.
  * @param {Element} block The grid-line-content block element
  * @param {Element} text The decorated text wrapper
@@ -72,6 +90,7 @@ function setupReveal(block, text) {
   block.classList.add('grid-line-content--reveal');
   const observer = new IntersectionObserver((entries) => {
     if (!entries.some((entry) => entry.isIntersecting)) return;
+    setLineIndexes([...text.querySelectorAll('.grid-line-content__word')]);
     block.classList.add('grid-line-content--revealed');
     observer.disconnect();
   }, { threshold: REVEAL_THRESHOLD });
