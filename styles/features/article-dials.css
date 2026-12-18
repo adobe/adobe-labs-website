@@ -1,0 +1,201 @@
+/* Article meta design dials. Loaded only with `?dials` on an article page.
+   See scripts/features/article-dials/article-dials.js. */
+
+/* Effects of the dials on the page */
+.article-meta-section[hidden] {
+  display: none !important;
+}
+
+/* "Smaller line": 3px under the byline's type at every breakpoint, since
+   both read the same responsive heading-6 tokens. */
+.article-meta__credit--small .article-meta__authors-label,
+.article-meta__credit--small .article-meta__author-name,
+.article-meta__credit--small .article-meta__author-underline {
+  font-size: calc(var(--s2a-typography-font-size-heading-6) - 3px);
+  line-height: calc(var(--s2a-typography-line-height-heading-6) - 3px);
+}
+
+@media (width < 64rem) {
+  .article-meta--dials-top-actions .article-meta__actions {
+    display: flex;
+  }
+
+  .article-meta-section:has(.article-meta--dials-top-actions) {
+    display: block;
+  }
+}
+
+/* Panel */
+.article-dials {
+  position: fixed;
+  inset-block-end: 16px;
+  inset-inline-end: 16px;
+  z-index: 10000;
+  inline-size: min(320px, calc(100vw - 32px));
+  max-block-size: calc(100vh - 32px);
+  max-block-size: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgb(0 0 0 / 15%);
+  border-radius: 12px;
+  background: #fff;
+  color: #222;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 20%);
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.article-dials button,
+.article-dials input,
+.article-dials select {
+  font: inherit;
+  color: inherit;
+}
+
+.article-dials__header {
+  display: flex;
+  align-items: center;
+  border-block-end: 1px solid rgb(0 0 0 / 10%);
+}
+
+.article-dials__toggle {
+  flex: 1;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  font-weight: 700;
+  text-align: start;
+  cursor: pointer;
+}
+
+.article-dials__toggle::after {
+  content: "▾";
+  margin-inline-start: 6px;
+}
+
+.article-dials__toggle[aria-expanded="false"]::after {
+  content: "▸";
+}
+
+.article-dials[data-side="left"] {
+  inset-inline: 16px auto;
+}
+
+.article-dials__dock,
+.article-dials__close {
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.article-dials__body {
+  /* Let the body shrink below its content so it scrolls when the window is
+     shorter than the panel; the header stays put. */
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px 12px;
+}
+
+.article-dials__body[hidden] {
+  display: none;
+}
+
+.article-dials__group {
+  margin: 0 0 10px;
+  padding: 8px 0 0;
+  border: 0;
+  border-block-start: 1px solid rgb(0 0 0 / 8%);
+}
+
+.article-dials__group:first-child {
+  border-block-start: 0;
+}
+
+.article-dials__group legend {
+  padding: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #666;
+}
+
+.article-dials__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-block: 6px;
+}
+
+.article-dials__field--check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.article-dials__field input[type="text"],
+.article-dials__field select {
+  padding: 4px 6px;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.article-dials__action {
+  margin-block: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #f4f4f4;
+}
+
+.article-dials__action-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.article-dials__action-head .article-dials__field {
+  font-weight: 600;
+}
+
+.article-dials__moves {
+  display: flex;
+  gap: 2px;
+}
+
+.article-dials__move,
+.article-dials__footer button {
+  padding: 2px 8px;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.article-dials__move:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.article-dials__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 8px;
+}
+
+.article-dials__status {
+  margin: 6px 0 0;
+  min-block-size: 1.4em;
+  color: #555;
+}
+
+.article-dials :focus-visible {
+  outline: 2px solid #1473e6;
+  outline-offset: 1px;
+}

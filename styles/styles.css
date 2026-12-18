@@ -750,7 +750,7 @@ main:focus-visible::after {
 
 /* Shared container for the top and bottom meta sections of an article.
    Append the actions markup as a second child of `.article-meta` (sibling
-   to `.article-meta__authors`, wrapped in `.article-meta__actions`).
+   to `.article-meta__credits`, wrapped in `.article-meta__actions`).
    `justify-content: space-between` pushes that second child to the inline
    end when the byline is present. When the byline is absent, the top row
    keeps the actions at the inline end with `margin-inline-start: auto`.
@@ -765,17 +765,41 @@ main:focus-visible::after {
   gap: var(--s2a-spacing-sm);
 }
 
-.article-meta__authors {
+/* Credit rows ("Words by", "Produced with"), stacked. */
+.article-meta__credits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2a-spacing-xs);
+  padding-block: var(--s2a-spacing-xs);
+}
+
+/* "Last modified: <date>" under the bottom credits. */
+.article-meta__modified {
+  margin: 0;
+  font-family: var(--body-font-family);
+  font-size: var(--s2a-typography-font-size-body-sm);
+  font-weight: var(--s2a-font-weight-body);
+  line-height: var(--s2a-typography-line-height-body-md);
+  letter-spacing: var(--s2a-typography-letter-spacing-body-md);
+  color: var(--s2a-color-content-default);
+}
+
+.article-meta__modified-label {
+  font-weight: var(--s2a-font-weight-adobe-clean-bold);
+  color: var(--s2a-color-content-subtle);
+}
+
+.article-meta__credit {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2a-spacing-xs);
 }
 
-/* Top byline only: stack "Words by:" above the author list at narrow
-   viewports instead of wrapping mid-row. */
+/* Top credit rows only: stack each label ("Words by:") above its list at
+   narrow viewports instead of wrapping mid-row. */
 @media (width <= 23.4375rem) {
-  .article-meta--top .article-meta__authors {
+  .article-meta--top .article-meta__credit {
     flex-direction: column;
     align-items: flex-start;
   }
@@ -812,20 +836,40 @@ main:focus-visible::after {
   }
 
   /* Top actions are hidden here, so a byline-less top row is an empty landmark. */
-  .article-meta-section:has(.article-meta--top):not(:has(.article-meta__authors)) {
+  .article-meta-section:has(.article-meta--top):not(:has(.article-meta__credits)) {
     display: none;
   }
 }
 
 @media (width >= 64rem) {
+  /* The actions keep the top-right corner. Long credits wrap their names
+     onto more lines instead of pushing the actions below them. */
+  .article-meta--top {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+
+  .article-meta--top .article-meta__credits {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+
+    /* Centers the first credit line on the 32px action buttons:
+       (2rem - 20px line) / 2. */
+    padding-block-start: calc((2rem - 20px) / 2);
+  }
+
   .article-meta--top .article-meta__actions {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
     margin-inline-start: auto;
   }
 }
 
 .article-meta__authors-label,
-.article-meta__author-name {
-  /* s2a/typography/heading-6 */
+.article-meta__author-name,
+.article-meta__author-underline {
+  /* s2a/typography/heading-6. The underline copy must match the name's type
+     exactly or its underline ends short of the text. */
   font-family: var(--heading-font-family);
   font-size: var(--s2a-typography-font-size-heading-6);
   font-weight: 900;
@@ -864,6 +908,66 @@ main:focus-visible::after {
   block-size: 20px;
   border-radius: var(--s2a-border-radius-round);
   object-fit: cover;
+}
+
+/* Stand-in for an author or collaborator with no image. */
+.article-meta__author-image--placeholder {
+  flex-shrink: 0;
+  background-color: var(--s2a-color-gray-400);
+}
+
+/* Linked collaborator name. Same animated underline as linkbox/hero: an
+   underlined, text-transparent copy over the name is revealed on hover and
+   focus (in 0.3s, out 0.2s; instant with reduced motion). */
+.article-meta__author-link {
+  --article-meta-underline-duration: 0s;
+
+  display: inline-grid;
+  color: inherit;
+  text-decoration: none;
+
+  @media (prefers-reduced-motion: no-preference) {
+    --article-meta-underline-duration: var(--underline-transition-duration-exit);
+  }
+}
+
+.article-meta__author-link > .article-meta__author-name,
+.article-meta__author-underline {
+  grid-area: 1 / 1;
+}
+
+.article-meta__author-underline {
+  pointer-events: none;
+  user-select: none;
+  color: transparent;
+  text-decoration-line: underline;
+  text-decoration-color: var(--s2a-color-content-default);
+
+  /* A 0% mask is dropped for a frame in Chrome and the underline flashes. */
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path var(--article-meta-underline-duration) var(--underline-transition-easing);
+
+  :dir(rtl) & {
+    clip-path: inset(0 0 0 100%);
+  }
+}
+
+.article-meta__author-link:is(:focus-visible, :active) .article-meta__author-underline {
+  clip-path: inset(0 0 0 0);
+
+  @media (prefers-reduced-motion: no-preference) {
+    --article-meta-underline-duration: var(--underline-transition-duration);
+  }
+}
+
+@media (hover: hover) {
+  .article-meta__author-link:hover .article-meta__author-underline {
+    clip-path: inset(0 0 0 0);
+
+    @media (prefers-reduced-motion: no-preference) {
+      --article-meta-underline-duration: var(--underline-transition-duration);
+    }
+  }
 }
 
 /* --- Buttons --- */
@@ -1144,7 +1248,7 @@ main > .section {
   z-index: 1;
 }
 
-/* Wrappers: block wrappers (`.BLOCKNAME-wrapper`) and `.default-content-wrapper`. 
+/* Wrappers: block wrappers (`.BLOCKNAME-wrapper`) and `.default-content-wrapper`.
    The custom property `--wrapper-max-inline-size` can be overriden by block classes.
    Low specificity is used so block wrapper classes can easily change styles without adding specificity. */
 :where(main > .section > div) {
@@ -1505,4 +1609,3 @@ body.article main > [class*="section-rounded-"]:not(
 .cr-pin-button {
   position: absolute;
 }
-

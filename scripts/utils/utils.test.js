@@ -1,10 +1,14 @@
 import { within } from '@testing-library/dom';
 import { buildBlock, getMetadata } from '../aem.js';
 import {
+  buildLastModified,
   buildArticleAuthorMeta,
   buildArticleMetaActions,
   buildArticlePreFooter,
   buildAuthorByline,
+  buildArticleCredits,
+  buildProducedWith,
+  parseCreditEntry,
   buildPlayIcon,
   ensureSkipLink,
   ensureArticleBackToTop,
@@ -1051,7 +1055,7 @@ describe('buildAuthorByline', () => {
     expect(img.hidden).toBe(true);
   });
 
-  it('reveals the image on load and removes it on error', () => {
+  it('reveals the image on load and swaps in a gray circle on error', () => {
     getMetadata.mockReturnValue('Randy Oest');
     const byline = buildAuthorByline();
     const img = byline.querySelector('.article-meta__author-image');
@@ -1061,7 +1065,12 @@ describe('buildAuthorByline', () => {
     expect(img.hidden).toBe(false);
 
     img.dispatchEvent(new Event('error'));
-    expect(item.querySelector('.article-meta__author-image')).toBeNull();
+    expect(item.querySelector('img')).toBeNull();
+    const placeholder = item.querySelector('.article-meta__author-image');
+    expect(placeholder.tagName).toBe('SPAN');
+    expect(placeholder).toHaveClass('article-meta__author-image--placeholder');
+    expect(placeholder).toHaveAttribute('aria-hidden', 'true');
+    expect(item.firstElementChild).toBe(placeholder);
     expect(item.querySelector('.article-meta__author-name')).toHaveTextContent('Randy Oest');
   });
 
@@ -1077,6 +1086,69 @@ describe('buildAuthorByline', () => {
     getMetadata.mockReturnValue('Randy Oest');
 
     expect(buildAuthorByline()).not.toBe(buildAuthorByline());
+  });
+});
+
+describe('buildProducedWith and buildArticleCredits', () => {
+  const metadata = (values) => getMetadata.mockImplementation((name) => values[name] || '');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getMetadata.mockReturnValue('');
+  });
+
+  it('omits "Produced with" when the metadata is empty', () => {
+    metadata({ author: 'Adobe Labs' });
+    expect(buildProducedWith()).toBeNull();
+    const credits = buildArticleCredits();
+    expect(credits.children).toHaveLength(1);
+    expect(credits.firstElementChild).toHaveClass('article-meta__authors');
+  });
+
+  it('lists each "Produced with" name with a logo, under the byline', () => {
+    metadata({ author: 'Adobe Labs', 'produced-with': 'Adobe Labs, Parsons' });
+
+    const credits = buildArticleCredits();
+    expect(credits).toHaveClass('article-meta__credits');
+    const [byline, produced] = credits.children;
+    expect(byline).toHaveClass('article-meta__credit', 'article-meta__authors');
+    expect(produced).toHaveClass('article-meta__credit', 'article-meta__produced-with');
+    expect(produced.querySelector('.article-meta__authors-label').textContent).toBe('Produced with:');
+    const items = produced.querySelectorAll('li.article-meta__author');
+    expect([...items].map((item) => item.textContent)).toEqual(['Adobe Labs', 'Parsons']);
+    expect(items[1].querySelector('img').getAttribute('src')).toBe('/media/authors/parsons.png');
+  });
+
+  it('returns null when neither row has names', () => {
+    expect(buildArticleCredits()).toBeNull();
+  });
+
+  it('parses "Name | URL" entries and drops unsafe URLs', () => {
+    expect(parseCreditEntry(' Parsons | https://www.newschool.edu/parsons/ '))
+      .toEqual({ name: 'Parsons', href: 'https://www.newschool.edu/parsons/' });
+    expect(parseCreditEntry('Bond')).toEqual({ name: 'Bond', href: '' });
+    expect(parseCreditEntry('Evil | javascript:alert(1)')).toEqual({ name: 'Evil', href: '' });
+  });
+
+  it('links collaborator names that carry a URL, with the animated underline copy', () => {
+    metadata({ 'produced-with': 'Parsons | https://www.newschool.edu/parsons/, Bond' });
+
+    const [parsons, bond] = buildProducedWith().querySelectorAll('.article-meta__author');
+    const link = parsons.querySelector('a.article-meta__author-link');
+    expect(link).toHaveAttribute('href', 'https://www.newschool.edu/parsons/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.querySelector('.article-meta__author-name')).toHaveTextContent('Parsons');
+    const underline = link.querySelector('.article-meta__author-underline');
+    expect(underline).toHaveAttribute('aria-hidden', 'true');
+    expect(underline.dataset.ghostText).toBe('Parsons');
+    expect(underline.textContent).toBe('');
+    expect(parsons.querySelector('img')).toHaveAttribute('src', '/media/authors/parsons.png');
+    expect(bond.querySelector('a')).toBeNull();
+  });
+
+  it('never links author names', () => {
+    metadata({ author: 'Ada | https://example.com' });
+    expect(buildAuthorByline().querySelector('a')).toBeNull();
   });
 });
 
@@ -1493,5 +1565,18 @@ describe('external links', () => {
 
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+});
+
+describe('buildLastModified', () => {
+  it('formats the Last-Modified date', () => {
+    const doc = { lastModified: '01/05/2027 23:10:00', createElement: (t) => document.createElement(t) };
+    const row = buildLastModified(doc);
+    expect(row.textContent).toBe('Last modified: January 5, 2027');
+    expect(row.querySelector('time').dateTime).toBe(new Date(2027, 0, 5, 23, 10).toISOString());
+  });
+
+  it('returns null without a date', () => {
+    expect(buildLastModified({ lastModified: '' })).toBeNull();
   });
 });
