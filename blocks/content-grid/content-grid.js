@@ -145,6 +145,8 @@ function ensureSectionId(section, heading) {
     const occupied = document.getElementById(id);
     if (occupied && occupied === heading) {
       heading.id = unusedId(`${id}-title`, heading);
+      section.querySelectorAll(`[aria-labelledby="${id}"]`)
+        .forEach((el) => el.setAttribute('aria-labelledby', heading.id));
       section.id = id;
     } else if (occupied && occupied !== section) {
       section.id = unusedId(`${id}-section`, section);
@@ -907,6 +909,26 @@ function hideEmptyBlock(block) {
 }
 
 /**
+ * Related links as a navigation landmark, named by the intro heading.
+ * @param {Element} list
+ * @param {Element|null} header
+ * @returns {HTMLElement}
+ */
+function wrapInNav(list, header) {
+  const nav = document.createElement('nav');
+  nav.className = 'content-grid__nav';
+  const heading = header?.querySelector('h1, h2, h3, h4, h5, h6');
+  if (heading) {
+    heading.id ||= unusedId('related-content-heading');
+    nav.setAttribute('aria-labelledby', heading.id);
+  } else {
+    nav.setAttribute('aria-label', 'Related content');
+  }
+  nav.append(list);
+  return nav;
+}
+
+/**
  * Replace the block with an optional intro header and a list of cards.
  * @param {Element} block
  * @param {Element[]} gridItems
@@ -937,7 +959,7 @@ async function renderGrid(block, gridItems, header) {
     list.append(item);
     decorateBlock(gridItem);
   });
-  nodes.push(list);
+  nodes.push(block.classList.contains('content-grid--related') ? wrapInNav(list, header) : list);
 
   block.replaceChildren(...nodes);
   stageGridStagger(block);

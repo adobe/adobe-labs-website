@@ -1264,6 +1264,68 @@ describe('content-grid block', () => {
       });
     });
 
+    describe('navigation landmark', () => {
+      beforeEach(() => {
+        window.history.pushState({}, '', '/research/current');
+        mockCategory('Future of Creative Work');
+        dataStore.getData.mockResolvedValue(RELATED_INDEX);
+      });
+
+      afterEach(() => {
+        document.body.replaceChildren();
+      });
+
+      it('wraps related cards in a nav named by the intro heading', async () => {
+        getMetadata.mockImplementation((name) => {
+          if (name === 'related-heading') return 'Related Research';
+          return name === 'category' ? 'Future of Creative Work' : '';
+        });
+        const block = createBlock({
+          'Related content:': 'true', 'Count:': '8', Intro: '<h2>Related content</h2>',
+        });
+        document.body.append(block.parentElement);
+
+        await decorate(block);
+
+        const nav = within(block).getByRole('navigation', { name: 'Related Research' });
+        expect(nav).toHaveClass('content-grid__nav');
+        expect(within(nav).getByRole('list').children).toHaveLength(1);
+      });
+
+      it('keeps an authored heading id as the nav label', async () => {
+        const block = createBlock({
+          'Related content:': 'true', 'Count:': '8', Intro: '<h2 id="related-content">Related content</h2>',
+        });
+        document.body.append(block.parentElement);
+
+        await decorate(block);
+
+        expect(block.querySelector('.content-grid__nav'))
+          .toHaveAttribute('aria-labelledby', 'related-content');
+      });
+
+      it('falls back to a Related content label without an intro heading', async () => {
+        const block = createBlock({ 'Related content:': 'true', 'Count:': '8' });
+        document.body.append(block.parentElement);
+
+        await decorate(block);
+
+        expect(within(block).getByRole('navigation', { name: 'Related content' })).toBeTruthy();
+      });
+
+      it('does not add a nav to a grid without Related content', async () => {
+        dataStore.getData.mockResolvedValue(INDEX);
+        const block = createBlock({
+          'Content Type:': 'All', 'Count:': '8', Intro: '<h2>Explore</h2>',
+        });
+
+        await decorate(block);
+
+        expect(block.querySelector('nav')).toBeNull();
+        expect(block.querySelector(':scope > .content-grid__list')).toBeTruthy();
+      });
+    });
+
     describe('Related Heading metadata', () => {
       beforeEach(() => {
         window.history.pushState({}, '', '/sneaks/current');
@@ -1640,6 +1702,7 @@ describe('content-grid block', () => {
           'Count:': spec.count || '8',
         };
         if (spec.intro) fields.Intro = spec.intro;
+        if (spec.related) fields['Related content:'] = 'true';
         const block = createBlock(fields);
         if (spec.notFirst) {
           const extra = document.createElement('div');
@@ -1762,6 +1825,24 @@ describe('content-grid block', () => {
       expect(within(blocks[0]).getByRole('link', { name: 'Next: Standards' }))
         .toHaveAttribute('href', '#standards');
       expect(document.getElementById('standards')).toHaveClass('section');
+    });
+
+    it('keeps the related nav label when the pager moves the heading id', async () => {
+      window.history.pushState({}, '', '/research/current');
+      dataStore.getData.mockResolvedValue({
+        data: [{ path: '/research/other', title: 'Other', publicationDate: '2026-08-20' }],
+      });
+      const { blocks } = createStackedPage([
+        { intro: '<h2 id="one">One</h2>', related: true },
+        { intro: '<h2 id="two">Two</h2>' },
+      ]);
+
+      await decorate(blocks[0]);
+      await decorate(blocks[1]);
+
+      const nav = blocks[0].querySelector('.content-grid__nav');
+      expect(nav).toHaveAttribute('aria-labelledby', 'one-title');
+      expect(within(blocks[0]).getByRole('navigation', { name: 'One' })).toBe(nav);
     });
 
     it('moves an AEM heading slug onto the section so the jump target is the section', async () => {
