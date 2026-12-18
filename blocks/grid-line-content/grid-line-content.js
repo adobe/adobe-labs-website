@@ -29,7 +29,10 @@ function splitWords(el, start) {
       const word = document.createElement('span');
       word.className = 'grid-line-content__word';
       word.style.setProperty('--word-index', String(index));
-      word.textContent = part;
+      const inner = document.createElement('span');
+      inner.className = 'grid-line-content__word-inner';
+      inner.textContent = part;
+      word.append(inner);
       fragment.append(word);
       index += 1;
     });

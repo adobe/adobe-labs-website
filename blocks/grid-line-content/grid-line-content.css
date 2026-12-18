@@ -128,22 +128,24 @@
 }
 
 /* Words stay visible without JS or with reduced motion; JS adds --reveal only when it animates. */
-.grid-line-content__word {
+.grid-line-content__word,
+.grid-line-content__word-inner {
   display: inline-block;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Each word rises from behind its own line; the bottom inset keeps descenders visible once in place. */
   .grid-line-content--reveal .grid-line-content__word {
-    opacity: 0;
-    transform: translate3d(0, 0.35em, 0);
-    transition:
-      opacity 1.8s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 1.8s cubic-bezier(0.22, 1, 0.36, 1);
+    clip-path: inset(-0.5em -0.25em -0.25em -0.25em);
+  }
+
+  .grid-line-content--reveal .grid-line-content__word-inner {
+    transform: translate3d(0, calc(100% + 0.25em), 0);
+    transition: transform 1.8s cubic-bezier(0.22, 1, 0.36, 1);
     transition-delay: min(calc(var(--word-index, 0) * 150ms), 6s);
   }
 
-  .grid-line-content--revealed .grid-line-content__word {
-    opacity: 1;
+  .grid-line-content--revealed .grid-line-content__word-inner {
     transform: none;
   }
 }

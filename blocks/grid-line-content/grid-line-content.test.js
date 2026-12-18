@@ -91,6 +91,7 @@ describe('grid-line-content reveal', () => {
     expect(words.map((w) => w.textContent)).toEqual(['Make', 'the', 'future', 'now']);
     expect(words.map((w) => w.style.getPropertyValue('--word-index'))).toEqual(['0', '1', '2', '3']);
     expect(visual.querySelector('em .grid-line-content__word')).toHaveTextContent('future');
+    expect(words.every((w) => w.firstElementChild?.matches('.grid-line-content__word-inner'))).toBe(true);
     expect(visual.textContent).toBe('Make  the future now');
   });
 
