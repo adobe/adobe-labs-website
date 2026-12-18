@@ -138,10 +138,10 @@
     filter: blur(0.5rem);
     transform: translate3d(0, 0.35em, 0);
     transition:
-      opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-      filter 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-    transition-delay: min(calc(var(--word-index, 0) * 40ms), 1.2s);
+      opacity 1.8s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 1.8s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 1.8s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: min(calc(var(--word-index, 0) * 150ms), 6s);
   }
 
   .grid-line-content--revealed .grid-line-content__word {
