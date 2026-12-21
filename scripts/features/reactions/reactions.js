@@ -184,6 +184,10 @@ export function createReactions(ctx, deps = {}) {
   }
 
   function onDocumentKeyDown(event) {
+    if (!root.isConnected) {
+      close();
+      return;
+    }
     if (event.key !== 'Escape' || !isOpen()) return;
     event.preventDefault();
     close({ focusLauncher: focusInside() });
@@ -245,6 +249,10 @@ export function createReactions(ctx, deps = {}) {
     // Ignore a response for a control that was removed or superseded.
     if (token !== request || !root.isConnected) return;
     setPending(false);
+    // A refusal of a retry (e.g. 429) says nothing about whether the earlier
+    // attempt with this key was applied, so the change stays unconfirmed and
+    // keeps its key until the service confirms it.
+    if (!ok && retry) uncertain = true;
     unconfirmed = !ok && uncertain ? { reaction, previous, requestId } : null;
     if (ok) {
       selected = reaction;
@@ -380,7 +388,13 @@ export default function initReactions() {
     label: 'React',
     order: BOTTOM_BAR_ORDER.react,
     separatorAfter: true,
-    isAvailable: () => Boolean(getReactionsEndpoint()),
+    isAvailable: () => {
+      const available = Boolean(getReactionsEndpoint());
+      // The bar removes an unavailable item without a teardown hook, so close
+      // any open fan here (releases its bar hold and document listeners).
+      if (!available) destroyInstances();
+      return available;
+    },
     render: (ctx) => {
       // A re-render replaces the previous control; don't leave it holding the bar.
       destroyInstances();

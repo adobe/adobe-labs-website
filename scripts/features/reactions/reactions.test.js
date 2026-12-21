@@ -231,6 +231,26 @@ describe('reactions fan', () => {
     expect(options[0]).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('keeps an unconfirmed change and its key when a retry is refused', async () => {
+    const submit = jest.fn()
+      .mockResolvedValueOnce({ ok: false, uncertain: true })
+      .mockResolvedValueOnce({ ok: false, uncertain: false })
+      .mockResolvedValueOnce({ ok: true });
+    const { launcher, options } = mount(submit);
+    const pick = async (index) => {
+      click(launcher);
+      click(options[index]);
+      await flush();
+    };
+    await pick(2);
+    await pick(2);
+    expect(ctx.announce).toHaveBeenLastCalledWith('We couldn’t confirm your reaction was saved. Try again.');
+    await pick(2);
+    const keys = submit.mock.calls.map(([args]) => args.requestId);
+    expect(new Set(keys).size).toBe(1);
+    expect(options[2]).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('hands a hover-opened fan to the keyboard instead of closing it', () => {
     const {
       root, launcher, fan, options,
@@ -315,6 +335,52 @@ describe('unregistering the React action', () => {
     expect(release).toHaveBeenCalledTimes(1);
     const removed = removeSpy.mock.calls.map(([type]) => type);
     expect(removed).toEqual(expect.arrayContaining(['pointerdown', 'keydown']));
+    removeSpy.mockRestore();
+    jest.dontMock(BAR);
+  });
+});
+
+describe('React becoming unavailable', () => {
+  it('closes an open fan and releases the hold when a refresh removes React', async () => {
+    jest.resetModules();
+    setMeta({ 'labs-bottom-bar': 'on', 'reactions-endpoint': 'https://example.com/r' });
+    document.body.innerHTML = '<header></header><main><p>Text</p></main><footer></footer>';
+    const release = jest.fn();
+    jest.doMock(BAR, () => {
+      const actual = jest.requireActual(BAR);
+      return {
+        ...actual,
+        __esModule: true,
+        default: actual.default,
+        // Spy on the hold the bar hands to React's render(ctx).
+        registerBottomBarAction: (def) => actual.registerBottomBarAction({
+          ...def,
+          render: (ctx) => def.render({
+            ...ctx,
+            hold: (reason) => {
+              const releaseHold = ctx.hold(reason);
+              return () => { release(); releaseHold(); };
+            },
+          }),
+        }),
+      };
+    });
+    const bar = await import(BAR);
+    (await import(MODULE)).default();
+    bar.default();
+    const fan = document.querySelector('.reactions__fan');
+    click(document.querySelector('.reactions__launcher'));
+    expect(fan.hidden).toBe(false);
+    expect(release).not.toHaveBeenCalled();
+
+    const removeSpy = jest.spyOn(document, 'removeEventListener');
+    document.querySelector('meta[name="reactions-endpoint"]').content = 'off';
+    bar.refreshBottomBar();
+    expect(document.querySelector('[data-bottom-bar-action="react"]')).toBeNull();
+    expect(fan.hidden).toBe(true);
+    expect(removeSpy.mock.calls.map(([type]) => type))
+      .toEqual(expect.arrayContaining(['pointerdown', 'keydown']));
+    expect(release).toHaveBeenCalledTimes(1);
     removeSpy.mockRestore();
     jest.dontMock(BAR);
   });
