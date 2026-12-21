@@ -122,7 +122,10 @@ export function findSourceTarget(source) {
   const main = document.querySelector('main');
   if (!main) return null;
 
-  const id = decodeURIComponent(url.hash.slice(1));
+  let id = '';
+  try {
+    id = decodeURIComponent(url.hash.slice(1).split(':~:')[0]);
+  } catch { /* undecodable fragment (e.g. `#100%`): fall back to the passage */ }
   if (id) {
     const byId = document.getElementById(id);
     if (byId && main.contains(byId)) return byId;
@@ -134,18 +137,35 @@ export function findSourceTarget(source) {
 }
 
 /**
- * Link to a source. Other pages get a text fragment so the browser highlights
- * the cited passage on arrival.
+ * Text fragment directive for a cited passage: the whole passage when short,
+ * else `start,end` from its first and last words. Empty without a passage.
+ *
+ * @param {string} passage Cited passage
+ * @returns {string} e.g. `:~:text=start,end`
+ */
+export function textFragment(passage) {
+  const words = String(passage || '').replace(/…$/, '').split(/\s+/).filter(Boolean);
+  if (!words.length) return '';
+  const encode = (text) => encodeURIComponent(text).replace(/[-,&]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const parts = words.length <= 8
+    ? [words.join(' ')]
+    : [words.slice(0, 4).join(' '), words.slice(-4).join(' ')];
+  return `:~:text=${parts.map(encode).join(',')}`;
+}
+
+/**
+ * Link to a source, with a text fragment so the browser highlights the cited
+ * passage on arrival. A section hash is kept: `#id:~:text=…`.
  *
  * @param {{ url: string, passage: string }} source Normalized source
  * @returns {string}
  */
-function sourceHref(source) {
+export function sourceHref(source) {
   const url = new URL(source.url);
-  if (!url.hash && source.passage) {
-    url.hash = `:~:text=${encodeURIComponent(clip(source.passage, 120).replace(/…$/, ''))}`;
-  }
-  return url.href;
+  const id = url.hash.slice(1).split(':~:')[0];
+  const fragment = textFragment(source.passage);
+  url.hash = '';
+  return id || fragment ? `${url.href}#${id}${fragment}` : url.href;
 }
 
 /**
@@ -241,6 +261,7 @@ function createPanel() {
     endpoint: '',
     scope: 'page',
     controller: null,
+    turn: null,
     turnCount: 0,
     escapeHandled: false,
   };
@@ -249,9 +270,19 @@ function createPanel() {
     status.textContent = message;
   };
 
-  const isBusy = () => Boolean(state.controller && !state.controller.signal.aborted);
+  const isBusy = () => Boolean(state.controller);
+
+  /** Controls that change the question or its scope; locked while pending. */
+  const payloadControls = () => [
+    input,
+    ...scopeButtons,
+    ...dialog.querySelectorAll('.ask-labs__suggestion, .ask-labs__retry'),
+  ];
 
   const setBusy = (busy) => {
+    const controls = payloadControls();
+    if (busy && controls.includes(document.activeElement)) send.focus();
+    controls.forEach((control) => { control.disabled = busy; });
     dialog.classList.toggle('ask-labs--busy', busy);
     send.textContent = busy ? 'Stop' : 'Ask';
     send.classList.toggle('ask-labs__send--stop', busy);
@@ -267,8 +298,23 @@ function createPanel() {
     input.placeholder = state.scope === 'all' ? 'Ask about anything on Labs' : `Ask about ${label}`;
   };
 
+  /**
+   * Stops the pending request and invalidates its token, so a late response
+   * is ignored. The turn shows "Stopped" and the question returns to the field.
+   */
   const stop = () => {
-    state.controller?.abort();
+    const { controller, turn } = state;
+    if (!controller) return;
+    state.controller = null;
+    state.turn = null;
+    controller.abort();
+    setBusy(false);
+    if (turn?.isConnected) {
+      // eslint-disable-next-line no-use-before-define
+      renderResponse(turn, 'stopped');
+      if (!input.value) input.value = turn.dataset.question || '';
+      announce('Stopped.');
+    }
   };
 
   /**
@@ -309,44 +355,59 @@ function createPanel() {
     heading.textContent = result.sources.length === 1 ? 'Source' : 'Sources';
     const list = document.createElement('ol');
     list.className = 'ask-labs__sources';
-    result.sources.forEach((source, index) => {
-      const item = document.createElement('li');
-      item.className = 'ask-labs__source';
-      const number = document.createElement('span');
-      number.className = 'ask-labs__source-number';
-      number.setAttribute('aria-hidden', 'true');
-      number.textContent = String(index + 1);
-      const link = document.createElement('a');
-      link.className = 'ask-labs__source-link';
-      link.href = sourceHref(source);
-      link.textContent = source.title;
-      const target = findSourceTarget(source);
-      const detail = [source.section, target ? 'this page' : ''].filter(Boolean).join(' · ');
-      item.append(number, link);
-      if (detail) {
-        const meta = document.createElement('span');
-        meta.className = 'ask-labs__source-meta';
-        meta.textContent = detail;
-        item.append(meta);
-      }
-      if (source.passage) {
-        const quote = document.createElement('q');
-        quote.className = 'ask-labs__source-passage';
-        quote.textContent = clip(source.passage, 160);
-        item.append(quote);
-      }
-      if (target) {
-        const show = document.createElement('button');
-        show.type = 'button';
-        show.className = 'ask-labs__show';
-        show.textContent = 'Show on page';
-        show.setAttribute('aria-label', `Show on page: ${source.title}`);
-        show.addEventListener('click', () => showOnPage(target));
-        item.append(show);
-      }
-      list.append(item);
+    result.sources.forEach((source) => {
+      try {
+        // eslint-disable-next-line no-use-before-define
+        list.append(renderSource(source, list.children.length + 1));
+      } catch { /* skip a source that can't be shown; keep the rest */ }
     });
+    if (!list.children.length) throw new Error('No source could be shown');
     body.append(answer, heading, list);
+  };
+
+  /**
+   * One numbered source.
+   *
+   * @param {{ title: string, url: string, section: string, passage: string }} source
+   * @param {number} position Position in the list
+   * @returns {HTMLLIElement}
+   */
+  const renderSource = (source, position) => {
+    const item = document.createElement('li');
+    item.className = 'ask-labs__source';
+    const number = document.createElement('span');
+    number.className = 'ask-labs__source-number';
+    number.setAttribute('aria-hidden', 'true');
+    number.textContent = String(position);
+    const link = document.createElement('a');
+    link.className = 'ask-labs__source-link';
+    link.href = sourceHref(source);
+    link.textContent = source.title;
+    const target = findSourceTarget(source);
+    const detail = [source.section, target ? 'this page' : ''].filter(Boolean).join(' · ');
+    item.append(number, link);
+    if (detail) {
+      const meta = document.createElement('span');
+      meta.className = 'ask-labs__source-meta';
+      meta.textContent = detail;
+      item.append(meta);
+    }
+    if (source.passage) {
+      const quote = document.createElement('q');
+      quote.className = 'ask-labs__source-passage';
+      quote.textContent = clip(source.passage, 160);
+      item.append(quote);
+    }
+    if (target) {
+      const show = document.createElement('button');
+      show.type = 'button';
+      show.className = 'ask-labs__show';
+      show.textContent = 'Show on page';
+      show.setAttribute('aria-label', `Show on page: ${source.title}`);
+      show.addEventListener('click', () => showOnPage(target));
+      item.append(show);
+    }
+    return item;
   };
 
   /**
@@ -393,7 +454,10 @@ function createPanel() {
       retry.className = 'ask-labs__retry';
       retry.textContent = 'Try again';
       // eslint-disable-next-line no-use-before-define
-      retry.addEventListener('click', () => ask(turn.dataset.question, turn));
+      retry.addEventListener('click', () => {
+        // eslint-disable-next-line no-use-before-define
+        if (!isBusy()) ask(turn.dataset.question, turn);
+      });
       body.append(retry);
     }
     response.replaceChildren(meta, body);
@@ -408,11 +472,11 @@ function createPanel() {
    */
   const ask = async (raw, existing) => {
     const question = clip(raw, MAX_QUESTION_LENGTH);
+    if (isBusy()) return;
     if (!question) {
       input.focus();
       return;
     }
-    stop();
     empty.hidden = true;
 
     let turn = existing;
@@ -436,6 +500,7 @@ function createPanel() {
 
     const controller = new AbortController();
     state.controller = controller;
+    state.turn = turn;
     setBusy(true);
     let kind;
     let detail;
@@ -449,14 +514,20 @@ function createPanel() {
       detail = error instanceof AssistantError ? error : new AssistantError('network', error?.message);
       kind = detail.kind === 'aborted' ? 'stopped' : 'error';
     }
-    // A newer question or a reset replaced this request.
-    if (state.controller !== controller) {
-      if (turn.isConnected && kind === 'stopped') renderResponse(turn, 'stopped');
-      return;
-    }
+    // Stopped, closed, or reset: this response is stale.
+    if (state.controller !== controller) return;
     state.controller = null;
+    state.turn = null;
     setBusy(false);
-    renderResponse(turn, kind, detail);
+    try {
+      renderResponse(turn, kind, detail);
+    } catch {
+      kind = 'error';
+      detail = new AssistantError('invalid', 'Answer could not be shown');
+      renderResponse(turn, kind, detail);
+    }
+    // Move focus only if it is still where `setBusy` put it, inside the panel.
+    if (document.activeElement === send) input.focus();
     if (kind === 'answered') {
       const count = detail.sources.length;
       announce(`Answer ready with ${count} ${count === 1 ? 'source' : 'sources'}.`);
@@ -474,8 +545,6 @@ function createPanel() {
   /** Clears the thread back to the suggested questions. */
   const reset = () => {
     stop();
-    setBusy(false);
-    state.controller = null;
     turns.replaceChildren();
     empty.hidden = false;
     input.value = '';
@@ -540,7 +609,7 @@ function createPanel() {
 
   dialog.addEventListener('click', (event) => {
     const suggestion = event.target.closest('.ask-labs__suggestion');
-    if (suggestion) ask(suggestion.dataset.question);
+    if (suggestion && !suggestion.disabled && !isBusy()) ask(suggestion.dataset.question);
   });
 
   dialog.querySelector('.ask-labs__close').addEventListener('click', () => close());

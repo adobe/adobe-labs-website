@@ -4,7 +4,9 @@
 import { getByRole, within } from '@testing-library/dom';
 import { getMetadata } from '../../aem.js';
 import { askAssistant, AssistantError } from '../../services/assistant.js';
-import { MARK_CLASS, openAskLabs } from './ask-labs.js';
+import {
+  MARK_CLASS, findSourceTarget, openAskLabs, sourceHref,
+} from './ask-labs.js';
 
 jest.mock('../../aem.js', () => ({
   getMetadata: jest.fn(() => ''),
@@ -234,5 +236,91 @@ describe('Ask Adobe Labs panel', () => {
     const { dialog } = open();
     submit(dialog, '   ');
     expect(askAssistant).not.toHaveBeenCalled();
+  });
+
+  test('locks question and scope controls while pending, keeping Stop, Close and New', async () => {
+    deferAnswer();
+    const { dialog } = open();
+    const input = dialog.querySelector('input');
+    input.focus();
+    submit(dialog, 'What is Turntable?');
+    const locked = [input, ...dialog.querySelectorAll('.ask-labs__scope-option, .ask-labs__suggestion')];
+    expect(locked.every((el) => el.disabled)).toBe(true);
+    const stop = getByRole(dialog, 'button', { name: 'Stop' });
+    expect(document.activeElement).toBe(stop);
+    expect(stop.disabled).toBe(false);
+    expect(getByRole(dialog, 'button', { name: 'Close Ask Adobe Labs' }).disabled).toBe(false);
+    expect(getByRole(dialog, 'button', { name: 'New conversation' }).disabled).toBe(false);
+
+    dialog.querySelector('.ask-labs__suggestion').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(askAssistant).toHaveBeenCalledTimes(1);
+
+    stop.click();
+    await flush();
+    expect(locked.every((el) => !el.disabled)).toBe(true);
+  });
+
+  test('closing invalidates the pending request so a late answer is ignored', async () => {
+    const handles = {};
+    askAssistant.mockImplementation(() => new Promise((resolve) => { handles.resolve = resolve; }));
+    const { dialog } = open();
+    submit(dialog, 'What is Turntable?');
+    getByRole(dialog, 'button', { name: 'Close Ask Adobe Labs' }).click();
+    expect(askAssistant.mock.calls[0][1].signal.aborted).toBe(true);
+    handles.resolve({
+      status: 'answered', answer: 'Late.', sources: [{ title: 'Late', url: `${ORIGIN}/sneaks`, passage: '' }],
+    });
+    await flush();
+    expect(dialog.querySelector('.ask-labs__answer')).toBeNull();
+    expect(dialog.querySelector('.ask-labs__meta').textContent).toBe('Stopped');
+    expect(dialog.querySelector('input').disabled).toBe(false);
+  });
+
+  test('an undecodable section hash does not throw and the answer still renders', async () => {
+    expect(() => findSourceTarget({ url: `${ORIGIN}${PAGE}#100%`, passage: '' })).not.toThrow();
+    askAssistant.mockResolvedValue({
+      status: 'answered',
+      answer: 'It rotates art.',
+      sources: [
+        { title: 'Broken', url: `${ORIGIN}${PAGE}#100%`, passage: 'rotates flat 2D art' },
+        { title: 'Sneaks', url: `${ORIGIN}/sneaks`, passage: '' },
+      ],
+    });
+    const { dialog } = open();
+    submit(dialog, 'What does it do?');
+    await flush();
+    expect(dialog.querySelector('.ask-labs__answer').textContent).toBe('It rotates art.');
+    expect(dialog.querySelectorAll('.ask-labs__source')).toHaveLength(2);
+    expect(getByRole(dialog, 'button', { name: 'Show on page: Broken' })).toBeTruthy();
+  });
+
+  test('a render failure shows a retryable error instead of throwing', async () => {
+    askAssistant.mockResolvedValueOnce({ status: 'answered', answer: 'A', sources: null });
+    const { dialog } = open();
+    submit(dialog, 'What is a Sneak?');
+    await flush();
+    expect(dialog.querySelector('.ask-labs__meta').textContent).toBe('Couldn’t get an answer');
+    expect(dialog.querySelector('input').value).toBe('What is a Sneak?');
+    askAssistant.mockResolvedValueOnce({ status: 'no-answer' });
+    getByRole(dialog, 'button', { name: 'Try again' }).click();
+    await flush();
+    expect(dialog.querySelector('.ask-labs__meta').textContent).toBe('No matching answer');
+  });
+});
+
+describe('sourceHref', () => {
+  test('adds start,end text fragments and keeps a section hash', () => {
+    const passage = 'Turntable lets you rotate flat 2D vector art, like a character, in 3D space.';
+    expect(sourceHref({ url: 'https://labs.adobe.com/sneaks/turntable#how-it-works', passage }))
+      .toBe('https://labs.adobe.com/sneaks/turntable#how-it-works:~:text=Turntable%20lets%20you%20rotate,character%2C%20in%203D%20space.');
+  });
+
+  test('encodes dashes, commas and ampersands in short passages', () => {
+    expect(sourceHref({ url: 'https://labs.adobe.com/a', passage: 'Text-to-image, R&D' }))
+      .toBe('https://labs.adobe.com/a#:~:text=Text%2Dto%2Dimage%2C%20R%26D');
+  });
+
+  test('leaves the URL alone without a passage', () => {
+    expect(sourceHref({ url: 'https://labs.adobe.com/a', passage: '' })).toBe('https://labs.adobe.com/a');
   });
 });

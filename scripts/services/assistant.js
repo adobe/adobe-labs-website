@@ -1,26 +1,33 @@
 /**
  * @file Ask Adobe Labs service adapter. The only place the assistant talks to
  * the network. The endpoint comes from `labs-assistant-endpoint` page metadata
- * (set per page or site-wide in bulk metadata). Without it the assistant is off.
+ * (set per page or site-wide in bulk metadata). Without a valid absolute
+ * endpoint the assistant is off.
  *
- * Request: `POST <endpoint>` with JSON `{ question, scope, page }`.
- * Response: JSON `{ status: 'answered', answer, sources: [{ title, url,
- * section?, passage? }] }` or `{ status: 'no-answer' }`.
+ * Proposed contract (to be confirmed with the service owner):
+ * - Request: `POST <endpoint>` with JSON `{ question, scope, page }`.
+ * - Success: 2xx, not redirected, `Content-Type: application/json`, body
+ *   `{ status: 'answered', answer, sources: [{ title, url, section?, passage? }] }`
+ *   or `{ status: 'no-answer' }`. A body with `ok: false` or `error` is a failure.
  *
- * An answer is only returned when it cites at least one approved public Labs
- * source. Anything else is reported as "no answer", never shown uncited.
+ * An answer is only returned when it cites at least one canonical
+ * `https://` Labs page that is listed in the published `/query-index.json`
+ * (not a draft, not `noindex`). Anything else is reported as "no answer".
  */
 import { getMetadata } from '../aem.js';
-import { isExternalLink, toSafeHttpUrl } from '../utils/utils.js';
+import { PRODUCTION_HOSTS } from '../utils/utils.js';
 
 /** Page metadata key that turns the assistant on. */
 export const ENDPOINT_META = 'labs-assistant-endpoint';
 
-/** Default request timeout in milliseconds. */
-export const DEFAULT_TIMEOUT = 20000;
+/** Request timeout in milliseconds. */
+export const DEFAULT_TIMEOUT = 8000;
 
 /** Longest question sent to the service, matching the field's `maxlength`. */
 export const MAX_QUESTION_LENGTH = 200;
+
+/** Published page index used to verify citations. */
+export const INDEX_PATH = '/query-index.json';
 
 /** Most sources shown with one answer. */
 const MAX_SOURCES = 5;
@@ -28,13 +35,20 @@ const MAX_SOURCES = 5;
 /** Longest answer text accepted from the service. */
 const MAX_ANSWER_LENGTH = 4000;
 
+/** Rows requested per query-index page, and the most pages read. */
+const INDEX_PAGE_SIZE = 500;
+const INDEX_MAX_PAGES = 20;
+
+/** This project's preview and live hosts. */
+const AEM_HOST = /--adobe-labs-website--adobe\.aem\.(?:page|live)$/;
+
 /**
  * Failure from the assistant service.
- * `kind` is `timeout`, `aborted`, `network`, `http`, or `invalid`.
+ * `kind` is `unavailable`, `timeout`, `aborted`, `network`, `http`, or `invalid`.
  */
 export class AssistantError extends Error {
   /**
-   * @param {'timeout'|'aborted'|'network'|'http'|'invalid'} kind Failure kind
+   * @param {'unavailable'|'timeout'|'aborted'|'network'|'http'|'invalid'} kind Failure kind
    * @param {string} [message] Developer-facing detail
    */
   constructor(kind, message = kind) {
@@ -45,34 +59,23 @@ export class AssistantError extends Error {
 }
 
 /**
- * Configured endpoint as an absolute URL, or empty when the assistant is off.
- * Accepts `https:` URLs and same-origin root-relative paths (`/api/...`).
- * Plain `http:` is allowed only for localhost development.
+ * Configured endpoint, or empty when the assistant is off. Only explicit
+ * absolute `https:` URLs count (`http:` only for localhost). Relative strings
+ * and placeholders such as "TBD" or "off" are never resolved against the page.
  *
  * @param {string} [value] Raw endpoint, defaults to page metadata
  * @returns {string}
  */
 export function getAssistantEndpoint(value = getMetadata(ENDPOINT_META)) {
   const raw = String(value || '').trim();
-  if (!raw) return '';
-  if (raw.startsWith('/') && !raw.startsWith('//')) return toSafeHttpUrl(raw);
+  if (!raw || raw.toLowerCase() === 'off') return '';
   try {
     const url = new URL(raw);
+    if (url.username || url.password) return '';
     if (url.protocol === 'https:') return url.href;
     if (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)) return url.href;
-  } catch { /* not a URL */ }
+  } catch { /* not an absolute URL */ }
   return '';
-}
-
-/**
- * Whether a URL is an approved public Labs page: this site, labs.adobe.com,
- * or this project's preview/live hosts.
- *
- * @param {string} url Absolute URL
- * @returns {boolean}
- */
-function isApprovedSourceUrl(url) {
-  return Boolean(url) && !isExternalLink({ getAttribute: () => url });
 }
 
 /**
@@ -88,7 +91,54 @@ function cleanText(value, max = 300) {
 }
 
 /**
- * Validated sources: named, approved Labs URLs only, deduplicated.
+ * Whether `hostname` is a Labs host: production, this project's AEM hosts,
+ * or the site the page is served from.
+ *
+ * @param {string} hostname Lowercase hostname
+ * @returns {boolean}
+ */
+function isLabsHost(hostname) {
+  return PRODUCTION_HOSTS.has(hostname)
+    || AEM_HOST.test(hostname)
+    || hostname === window.location.hostname.toLowerCase();
+}
+
+/**
+ * Canonical citation URL, or empty. The raw value must already be an absolute
+ * `https:` Labs URL with no credentials, port, or query; nothing is resolved
+ * against the page.
+ *
+ * @param {*} value Raw `url` from the service
+ * @returns {string}
+ */
+export function toCitationUrl(value) {
+  if (typeof value !== 'string') return '';
+  const raw = value.trim();
+  if (!raw || /\s/.test(raw) || !/^https:\/\//i.test(raw)) return '';
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search) return '';
+  if (!isLabsHost(url.hostname)) return '';
+  return url.href;
+}
+
+/**
+ * Index key for a page path: no trailing slash, except the root.
+ *
+ * @param {string} path URL pathname
+ * @returns {string}
+ */
+function pathKey(path) {
+  return path.replace(/\/+$/, '') || '/';
+}
+
+/**
+ * Structurally valid sources: named, canonical Labs URLs, deduplicated by page
+ * and section. Not yet checked against the published index.
  *
  * @param {*} sources Raw `sources` from the service
  * @returns {{ title: string, url: string, section: string, passage: string }[]}
@@ -98,8 +148,8 @@ export function normalizeSources(sources) {
   const seen = new Set();
   return sources.flatMap((source) => {
     const title = cleanText(source?.title, 160);
-    const url = toSafeHttpUrl(typeof source?.url === 'string' ? source.url : '');
-    if (!title || !url || !isApprovedSourceUrl(url) || seen.has(url)) return [];
+    const url = toCitationUrl(source?.url);
+    if (!title || !url || seen.has(url)) return [];
     seen.add(url);
     return [{
       title,
@@ -111,16 +161,19 @@ export function normalizeSources(sources) {
 }
 
 /**
- * Turns a service payload into a cited answer or an honest "no answer".
+ * Turns a service payload into a candidate answer or an honest "no answer".
  *
  * @param {*} payload Parsed JSON
  * @returns {{ status: 'answered', answer: string, sources: object[] }
  *   | { status: 'no-answer' }}
- * @throws {AssistantError} When the payload is not a recognized response
+ * @throws {AssistantError} When the payload is a failure or unrecognized
  */
 export function normalizeResponse(payload) {
-  if (!payload || typeof payload !== 'object') {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new AssistantError('invalid', 'Response is not an object');
+  }
+  if (payload.ok === false || payload.error) {
+    throw new AssistantError('http', 'Service reported an error');
   }
   if (payload.status === 'no-answer') return { status: 'no-answer' };
   if (payload.status !== 'answered') {
@@ -136,6 +189,101 @@ export function normalizeResponse(payload) {
 }
 
 /**
+ * Fetches JSON strictly: no redirects, no cookies, JSON content type only.
+ *
+ * @param {string} url Request URL
+ * @param {RequestInit} init Fetch options
+ * @returns {Promise<*>} Parsed body
+ * @throws {Error} On any non-JSON or non-2xx response
+ */
+async function fetchJson(url, init) {
+  const response = await fetch(url, {
+    ...init,
+    redirect: 'error',
+    credentials: 'omit',
+    headers: { Accept: 'application/json', ...init.headers },
+  });
+  if (response.redirected || response.type === 'opaqueredirect') {
+    throw new AssistantError('http', 'Redirected');
+  }
+  if (!response.ok) throw new AssistantError('http', `HTTP ${response.status}`);
+  const type = response.headers?.get?.('content-type') || '';
+  if (!type.toLowerCase().includes('application/json')) {
+    throw new AssistantError('invalid', 'Response is not JSON');
+  }
+  try {
+    return await response.json();
+  } catch (error) {
+    throw new AssistantError('invalid', error?.message);
+  }
+}
+
+/** Published page paths, loaded once per page view. */
+let indexPromise;
+
+/**
+ * Paths of published, indexable pages from `/query-index.json`. Drafts and
+ * `noindex` pages are left out. A failed load isn't cached, so the next
+ * answer tries again.
+ *
+ * @param {AbortSignal} [signal] Abort signal
+ * @returns {Promise<Set<string>>}
+ */
+export function loadPublishedPaths(signal) {
+  indexPromise ??= (async () => {
+    const paths = new Set();
+    let offset = 0;
+    for (let page = 0; page < INDEX_MAX_PAGES; page += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const json = await fetchJson(
+        `${INDEX_PATH}?offset=${offset}&limit=${INDEX_PAGE_SIZE}`,
+        { method: 'GET', signal },
+      );
+      const rows = Array.isArray(json?.data) ? json.data : null;
+      if (!rows) throw new AssistantError('invalid', 'Index has no data');
+      rows.forEach((row) => {
+        const path = typeof row?.path === 'string' ? row.path : '';
+        if (!path.startsWith('/') || /^\/drafts(\/|$)/.test(path)) return;
+        if (/noindex/i.test(String(row.robots || ''))) return;
+        paths.add(pathKey(path));
+      });
+      offset += rows.length;
+      const total = Number(json.total) || 0;
+      if (!rows.length || offset >= total) break;
+    }
+    return paths;
+  })();
+  indexPromise.catch(() => { indexPromise = undefined; });
+  return indexPromise;
+}
+
+/** Forgets the cached index (tests). */
+export function resetPublishedPaths() {
+  indexPromise = undefined;
+}
+
+/**
+ * Keeps only sources whose page is in the published index.
+ *
+ * @param {object[]} sources Normalized sources
+ * @param {AbortSignal} [signal] Abort signal
+ * @returns {Promise<object[]>} Verified sources; empty if the index can't load
+ */
+export async function verifySources(sources, signal) {
+  let paths;
+  try {
+    paths = await loadPublishedPaths(signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return [];
+  }
+  return sources.filter((source) => {
+    const { pathname } = new URL(source.url);
+    return !/^\/drafts(\/|$)/.test(pathname) && paths.has(pathKey(pathname));
+  });
+}
+
+/**
  * Asks the assistant a question.
  *
  * @param {{ question: string, scope?: 'page'|'all', page?: string }} query
@@ -145,8 +293,10 @@ export function normalizeResponse(payload) {
  * @throws {AssistantError}
  */
 export async function askAssistant(query, options = {}) {
-  const endpoint = options.endpoint || getAssistantEndpoint();
-  if (!endpoint) throw new AssistantError('invalid', 'No assistant endpoint is configured');
+  const endpoint = getAssistantEndpoint(
+    options.endpoint === undefined ? getMetadata(ENDPOINT_META) : options.endpoint,
+  );
+  if (!endpoint) throw new AssistantError('unavailable', 'No valid assistant endpoint');
   const question = cleanText(query?.question, MAX_QUESTION_LENGTH);
   if (!question) throw new AssistantError('invalid', 'Question is empty');
 
@@ -160,35 +310,37 @@ export async function askAssistant(query, options = {}) {
   if (options.signal?.aborted) controller.abort();
   options.signal?.addEventListener('abort', onAbort, { once: true });
 
-  const failure = (kind, message) => new AssistantError(timedOut ? 'timeout' : kind, message);
+  const fail = (error) => {
+    if (timedOut) return new AssistantError('timeout', 'Timed out');
+    if (controller.signal.aborted) return new AssistantError('aborted', 'Aborted');
+    if (error instanceof AssistantError) return error;
+    return new AssistantError('network', error?.message);
+  };
 
   try {
-    let response;
+    let result;
     try {
-      response = await fetch(endpoint, {
+      const payload = await fetchJson(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question,
           scope: query.scope === 'all' ? 'all' : 'page',
           page: query.page || window.location.pathname,
         }),
-        credentials: 'omit',
         signal: controller.signal,
       });
+      if (controller.signal.aborted) throw new Error('aborted');
+      result = normalizeResponse(payload);
+      if (result.status === 'answered') {
+        const sources = await verifySources(result.sources, controller.signal);
+        if (controller.signal.aborted) throw new Error('aborted');
+        result = sources.length ? { ...result, sources } : { status: 'no-answer' };
+      }
     } catch (error) {
-      throw failure(controller.signal.aborted ? 'aborted' : 'network', error?.message);
+      throw fail(error);
     }
-    if (controller.signal.aborted) throw failure('aborted');
-    if (!response.ok) throw failure('http', `HTTP ${response.status}`);
-    let payload;
-    try {
-      payload = await response.json();
-    } catch (error) {
-      throw failure(controller.signal.aborted ? 'aborted' : 'invalid', error?.message);
-    }
-    if (controller.signal.aborted) throw failure('aborted');
-    return normalizeResponse(payload);
+    return result;
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', onAbort);

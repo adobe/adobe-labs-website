@@ -691,11 +691,14 @@ describe('header block', () => {
     expect(openAskLabs).toHaveBeenCalledWith({ launcher, endpoint: 'https://assistant.example.com/ask' });
   });
 
-  it('ignores an assistant endpoint that is not https', async () => {
-    getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? 'http://example.com/ask' : ''));
+  it.each(['http://example.com/ask', '/api/ask', 'TBD', 'off'])(
+    'has no Ask Adobe Labs button for endpoint %p',
+    async (endpoint) => {
+      getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? endpoint : ''));
 
-    const block = await decorateHeader();
+      const block = await decorateHeader();
 
-    expect(within(block).queryByRole('button', { name: 'Ask Adobe Labs' })).toBeNull();
-  });
+      expect(within(block).queryByRole('button', { name: 'Ask Adobe Labs' })).toBeNull();
+    },
+  );
 });

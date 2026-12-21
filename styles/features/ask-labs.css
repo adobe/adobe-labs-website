@@ -404,3 +404,9 @@
     opacity: 0.4;
   }
 }
+
+/* Question and scope controls are locked while an answer is pending. */
+.ask-labs :is(.ask-labs__scope-option, .ask-labs__suggestion, .ask-labs__retry, .ask-labs__input):disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
