@@ -47,23 +47,38 @@ export const INDEX_TIMEOUT = 5000;
 /** The only origin citations may point at. */
 export const CANONICAL_ORIGIN = 'https://labs.adobe.com';
 
-/** Literal prefixes an endpoint must start with before it is parsed. */
-const ENDPOINT_PREFIX = /^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
+/**
+ * Literal prefixes an endpoint must start with before it is parsed: `https://`
+ * followed by a host character (so not `https:///…`), or http on localhost.
+ * Mirrored inline in blocks/header/header.js, which can't import this module.
+ */
+const ENDPOINT_PREFIX = /^(?:https:\/\/[^\s/?#\\@:]|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
 
-/** Hostnames that are placeholders, not services. */
-const PLACEHOLDER_HOST = /^(?:tbd|todo|tbc|none|off|placeholder|endpoint|host|example)$/i;
+/** Reserved top-level labels (RFC 2606/6761) that never name a real service. */
+const RESERVED_TLDS = ['example', 'test', 'invalid', 'localhost'];
+
+/** Reserved example domains; they and their subdomains are placeholders. */
+const EXAMPLE_DOMAINS = ['example.com', 'example.net', 'example.org'];
+
+/** Labels that mark an endpoint as not yet configured. */
+const PLACEHOLDER_LABELS = ['tbd', 'todo', 'placeholder'];
 
 /**
- * Whether a parsed endpoint names a real host: a dotted hostname that isn't
- * a placeholder word, or localhost / 127.0.0.1.
+ * Whether a parsed endpoint names a real host. localhost and 127.0.0.1 are
+ * allowed for development; single-label hosts, reserved names and hosts with
+ * a placeholder label are not.
  *
  * @param {URL} url Parsed endpoint
  * @returns {boolean}
  */
 function hasRealHost({ hostname }) {
-  if (['localhost', '127.0.0.1'].includes(hostname)) return true;
-  const labels = hostname.split('.');
-  return labels.length > 1 && labels.every(Boolean) && !PLACEHOLDER_HOST.test(labels[0]);
+  const host = hostname.toLowerCase();
+  if (['localhost', '127.0.0.1'].includes(host)) return true;
+  const labels = host.split('.');
+  if (labels.length < 2 || !labels.every(Boolean)) return false;
+  if (RESERVED_TLDS.includes(labels.at(-1))) return false;
+  if (EXAMPLE_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))) return false;
+  return !labels.some((label) => PLACEHOLDER_LABELS.includes(label));
 }
 
 /**
@@ -375,6 +390,9 @@ export async function askAssistant(query, options = {}) {
         signal: controller.signal,
       });
       if (controller.signal.aborted) throw new Error('aborted');
+      // The 8s deadline covers the request and body; citation checks use the
+      // index's own deadline, so a slow index reads as no-answer, not timeout.
+      clearTimeout(timer);
       result = normalizeResponse(payload);
       if (result.status === 'answered') {
         const sources = await verifySources(result.sources, controller.signal);

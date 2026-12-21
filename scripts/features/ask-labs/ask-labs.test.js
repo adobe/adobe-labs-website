@@ -18,7 +18,7 @@ jest.mock('../../services/assistant.js', () => ({
   askAssistant: jest.fn(),
 }));
 
-const ENDPOINT = 'https://assistant.example.com/ask';
+const ENDPOINT = 'https://assistant.adobe.io/ask';
 const ORIGIN = window.location.origin;
 const PAGE = window.location.pathname;
 

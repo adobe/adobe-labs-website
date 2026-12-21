@@ -17,7 +17,7 @@ jest.mock('../aem.js', () => ({
   getMetadata: jest.fn(() => ''),
 }));
 
-const ENDPOINT = 'https://assistant.example.com/ask';
+const ENDPOINT = 'https://assistant.adobe.io/ask';
 const LABS = 'https://labs.adobe.com';
 const SCRIPT_URL = ['javascript', 'alert(1)'].join(':');
 
@@ -96,10 +96,10 @@ describe('getAssistantEndpoint', () => {
   test.each([
     ['http://localhost:3000/ask', 'http://localhost:3000/ask'],
     ['http://127.0.0.1/ask', 'http://127.0.0.1/ask'],
-    [' https://assistant.example.com/ask ', 'https://assistant.example.com/ask'],
-    ['HTTPS://assistant.example.com/ask', ''],
-    ['https:assistant.example.com/ask', ''],
-    ['https:/assistant.example.com/ask', ''],
+    [' https://assistant.adobe.io/ask ', 'https://assistant.adobe.io/ask'],
+    ['HTTPS://assistant.adobe.io/ask', ''],
+    ['https:assistant.adobe.io/ask', ''],
+    ['https:/assistant.adobe.io/ask', ''],
     ['http://localhost.evil.example/ask', ''],
     ['http://127.0.0.1.evil.example/ask', ''],
     ['https://', ''],
@@ -107,6 +107,23 @@ describe('getAssistantEndpoint', () => {
     ['https://TBD', ''],
     ['https://example/ask', ''],
     ['https://placeholder.', ''],
+    ['https:///assistant.adobe.io/ask', ''],
+    ['https://?x', ''],
+    ['https://#x', ''],
+    ['https://@assistant.adobe.io/ask', ''],
+    ['https://api.example', ''],
+    ['https://api.test/ask', ''],
+    ['https://api.invalid/ask', ''],
+    ['https://api.localhost/ask', ''],
+    ['https://example.com/ask', ''],
+    ['https://assistant.example.net/ask', ''],
+    ['https://a.b.example.org/ask', ''],
+    ['https://tbd.adobe.io/ask', ''],
+    ['https://ask.todo.adobe.io', ''],
+    ['https://host.adobe.com/ask', 'https://host.adobe.com/ask'],
+    ['https://example-labs.adobe.io/ask', 'https://example-labs.adobe.io/ask'],
+    ['https://examples.com/ask', 'https://examples.com/ask'],
+    ['https://localhost/ask', 'https://localhost/ask'],
     ['/api/ask', ''],
     ['api/ask', ''],
     ['TBD', ''],
@@ -255,6 +272,31 @@ describe('askAssistant', () => {
     const pending = ask();
     await jest.advanceTimersByTimeAsync(INDEX_TIMEOUT);
     await expect(pending).resolves.toEqual({ status: 'no-answer' });
+  });
+
+  test('a slow index past the request deadline is no-answer, not a timeout', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn((url, init) => (String(url).startsWith(`${LABS}/query-index.json`)
+      ? hangingFetch()(url, init)
+      : Promise.resolve(jsonResponse(answered('/sneaks')))));
+    const pending = askAssistant({ question: 'Q' }, { endpoint: ENDPOINT, timeout: 1000 });
+    const settled = jest.fn();
+    pending.then(settled, settled);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(settled).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(INDEX_TIMEOUT);
+    await expect(pending).resolves.toEqual({ status: 'no-answer' });
+  });
+
+  test('a caller abort during the index load still reports aborted', async () => {
+    global.fetch = jest.fn((url, init) => (String(url).startsWith(`${LABS}/query-index.json`)
+      ? hangingFetch()(url, init)
+      : Promise.resolve(jsonResponse(answered('/sneaks')))));
+    const controller = new AbortController();
+    const pending = askAssistant({ question: 'Q' }, { endpoint: ENDPOINT, signal: controller.signal });
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ kind: 'aborted' });
   });
 
   test('loads the index once and reuses it', async () => {

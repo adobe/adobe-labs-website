@@ -55,18 +55,20 @@ const ASSISTANT_ICON = '<svg class="header__assistant-icon" viewBox="0 0 20 20" 
 let assistantModule;
 
 /**
- * Explicit absolute endpoint prefixes that show the Ask Adobe Labs launcher.
- * The panel's service adapter does the full validation when it is used.
+ * Explicit absolute endpoint prefixes that show the Ask Adobe Labs launcher:
+ * `https://` followed by a host character, or http on localhost. Same rule as
+ * the assistant service adapter, kept inline so the header never loads it.
  */
-const ASSISTANT_ENDPOINT_PREFIX = /^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
+const ASSISTANT_ENDPOINT_PREFIX = /^(?:https:\/\/[^\s/?#\\@:]|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
 
-/** Endpoint hostnames that are placeholders, not services. */
-const ASSISTANT_PLACEHOLDER_HOST = /^(?:tbd|todo|tbc|none|off|placeholder|endpoint|host|example)$/i;
+/** Reserved top-level labels, example domains and placeholder labels. */
+const ASSISTANT_RESERVED_TLDS = ['example', 'test', 'invalid', 'localhost'];
+const ASSISTANT_EXAMPLE_DOMAINS = ['example.com', 'example.net', 'example.org'];
+const ASSISTANT_PLACEHOLDER_LABELS = ['tbd', 'todo', 'placeholder'];
 
 /**
  * `labs-assistant-endpoint` metadata when it has an allowed literal prefix and
- * parses to a URL with a real hostname, else empty. Kept inline so the header
- * never loads the assistant service.
+ * parses to a URL with a real hostname, else empty.
  *
  * @returns {string}
  */
@@ -76,10 +78,14 @@ function getAssistantEndpointMeta() {
   try {
     const { hostname, username, password } = new URL(value);
     if (username || password) return '';
-    if (['localhost', '127.0.0.1'].includes(hostname)) return value;
-    const labels = hostname.split('.');
+    const host = hostname.toLowerCase();
+    if (['localhost', '127.0.0.1'].includes(host)) return value;
+    const labels = host.split('.');
     if (labels.length < 2 || !labels.every(Boolean)) return '';
-    return ASSISTANT_PLACEHOLDER_HOST.test(labels[0]) ? '' : value;
+    if (ASSISTANT_RESERVED_TLDS.includes(labels.at(-1))) return '';
+    const isExample = (domain) => host === domain || host.endsWith(`.${domain}`);
+    if (ASSISTANT_EXAMPLE_DOMAINS.some(isExample)) return '';
+    return labels.some((label) => ASSISTANT_PLACEHOLDER_LABELS.includes(label)) ? '' : value;
   } catch {
     return '';
   }
@@ -933,6 +939,13 @@ function bindHeader(block) {
     closePanels(block);
     openRequest += 1;
     const request = openRequest;
+    // Keyboard or focusing clicks: leaving the launcher (even to body) cancels.
+    // Pointer clicks that never focused it (Safari) skip this and stay open-able.
+    if (document.activeElement === assistant) {
+      assistant.addEventListener('focusout', (event) => {
+        if (request === openRequest && event.relatedTarget !== assistant) openRequest += 1;
+      }, { once: true, signal });
+    }
     try {
       assistantModule ??= import('../../scripts/features/ask-labs/ask-labs.js');
       const { openAskLabs } = await assistantModule;
