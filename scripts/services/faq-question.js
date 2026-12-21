@@ -13,6 +13,9 @@ import { getMetadata } from '../aem.js';
 
 export const FAQ_QUESTION_TIMEOUT = 8000;
 
+// Literal forms only: `new URL()` would rewrite e.g. `https:collector.example`.
+const HTTPS_FORM = /^https:\/\/[^/]/i;
+const LOCAL_HTTP_FORM = /^http:\/\/(localhost|127\.0\.0\.1)(?=[:/?#]|$)/i;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 /**
@@ -25,6 +28,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 export function normalizeEndpoint(value) {
   const raw = String(value || '').trim();
   if (!raw || raw.toLowerCase() === 'off') return '';
+  if (!HTTPS_FORM.test(raw) && !LOCAL_HTTP_FORM.test(raw)) return '';
   try {
     const url = new URL(raw);
     if (url.protocol === 'https:') return url.href;

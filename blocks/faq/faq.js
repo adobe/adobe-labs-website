@@ -194,6 +194,10 @@ function setupAsk({
   // older session are ignored so they cannot clobber the current draft.
   let session = 0;
   let pendingSession = -1;
+  // In-flight sends for this block, keyed by trimmed question. They outlive
+  // dialog sessions, so close/reopen cannot POST the same question twice;
+  // a later session waits on the existing request instead.
+  const inFlight = new Map();
   let failedDraft = '';
 
   const focusInside = () => {
@@ -259,7 +263,13 @@ function setupAsk({
     clearError();
     setPending(true);
     formStatus.textContent = COPY.sending;
-    const ok = await sendFaqQuestion(endpoint, question);
+    let request = inFlight.get(question);
+    if (!request) {
+      request = sendFaqQuestion(endpoint, question)
+        .finally(() => inFlight.delete(question));
+      inFlight.set(question, request);
+    }
+    const ok = await request;
     if (token !== session) return;
     pendingSession = -1;
     setPending(false);

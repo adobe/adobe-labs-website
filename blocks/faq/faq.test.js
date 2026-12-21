@@ -199,6 +199,33 @@ describe('faq ask the Labs team', () => {
     expect(block.querySelector('.faq__confirmation')).toBeEmptyDOMElement();
   });
 
+  it('does not POST the same question again after close/reopen while it is pending', async () => {
+    const { block, ask, dialog } = setup();
+    let finish;
+    global.fetch.mockReturnValueOnce(new Promise((r) => { finish = r; }));
+    ask.click();
+    const field = within(dialog).getByLabelText('Your question');
+    field.value = 'Same question';
+    within(dialog).getByRole('button', { name: 'Send question' }).click();
+    dialog.close();
+    ask.click();
+    field.value = '  Same question ';
+    dialog.querySelector('.faq__send').click();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(dialog.querySelector('.faq__form-status')).toHaveTextContent('Sending your question.');
+    expect(field.readOnly).toBe(true);
+    finish(jsonResponse());
+    await flush();
+    expect(dialog.open).toBe(false);
+    expect(block.querySelector('.faq__confirmation')).toHaveTextContent('Thanks for your question.');
+    ask.click();
+    field.value = 'Same question';
+    global.fetch.mockResolvedValueOnce(jsonResponse());
+    dialog.querySelector('.faq__send').click();
+    await flush();
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('disables the question while the request is pending', async () => {
     const { ask, dialog } = setup();
     let finish;

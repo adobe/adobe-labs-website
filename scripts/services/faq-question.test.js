@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 
 describe('faq question endpoint', () => {
-  it.each(['', 'TBD', 'off', 'OFF', '/faq', 'http://example.com/q'])('treats %p as unavailable', (value) => {
+  it.each(['', 'TBD', 'off', 'OFF', '/faq', 'http://example.com/q', 'https:collector.example', 'https:/collector.example', 'HTTPS:///x', 'http:localhost/q', 'http://localhost.evil.example/q', ' //collector.example/q'])('treats %p as unavailable', (value) => {
     expect(normalizeEndpoint(value)).toBe('');
   });
 
