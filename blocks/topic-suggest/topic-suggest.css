@@ -1,0 +1,96 @@
+.topic-suggest {
+  color: var(--s2a-color-content-default);
+}
+
+.topic-suggest__intro > :first-child {
+  margin-block-start: 0;
+}
+
+.topic-suggest__form {
+  display: grid;
+  gap: var(--s2a-spacing-xs);
+  max-inline-size: 36rem;
+  margin: 0;
+}
+
+.topic-suggest__label {
+  font-size: var(--s2a-typography-font-size-body-md);
+  font-weight: var(--s2a-font-weight-adobe-clean-bold);
+  line-height: var(--s2a-typography-line-height-body-md);
+}
+
+.topic-suggest__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2a-spacing-xs);
+}
+
+.topic-suggest__input {
+  box-sizing: border-box;
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  margin: 0;
+  padding-inline: var(--s2a-spacing-md);
+  border: var(--s2a-border-width-sm) solid var(--s2a-color-border-default);
+  border-radius: var(--s2a-border-radius-round);
+  background-color: var(--s2a-color-background-default);
+  color: var(--s2a-color-content-default);
+  font: inherit;
+}
+
+.topic-suggest__input::placeholder {
+  color: var(--s2a-color-content-subtle);
+  opacity: 1;
+}
+
+.topic-suggest__input:focus-visible {
+  outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+  outline-offset: var(--s2a-border-width-md);
+}
+
+.topic-suggest__input[aria-invalid="true"] {
+  border-color: var(--s2a-color-border-utility-error);
+  border-width: var(--s2a-border-width-md);
+}
+
+.topic-suggest__input:disabled {
+  border-style: dashed;
+  border-color: var(--s2a-color-content-subtle);
+  cursor: not-allowed;
+}
+
+.topic-suggest .topic-suggest__submit {
+  --block-size-button: 2.75rem;
+
+  flex: none;
+}
+
+.topic-suggest .topic-suggest__submit[aria-busy="true"] {
+  cursor: progress;
+}
+
+.topic-suggest__message,
+.topic-suggest__note {
+  margin: 0;
+  font-size: var(--s2a-typography-font-size-body-sm);
+  line-height: var(--s2a-typography-line-height-body-sm);
+}
+
+.topic-suggest__message:empty {
+  display: none;
+}
+
+.topic-suggest__message--error {
+  color: var(--s2a-color-content-utility-error);
+}
+
+.topic-suggest__message--info,
+.topic-suggest__note {
+  color: var(--s2a-color-content-subtle);
+}
+
+:root[data-theme="dark"] .topic-suggest__message--error {
+  color: var(--s2a-color-red-700);
+}
