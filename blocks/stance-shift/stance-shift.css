@@ -41,8 +41,9 @@
 .stance-shift {
   --stance-shift-accent: var(--s2a-color-blue-900);
 
-  display: grid;
-  gap: var(--s2a-spacing-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   box-sizing: border-box;
   max-inline-size: 34rem;
   padding: var(--s2a-spacing-md);
@@ -63,8 +64,19 @@
   }
 
   :is(p, h3) {
-    margin: 0;
+    margin-inline: 0;
+    margin-block-end: 0;
     min-inline-size: 0;
+  }
+
+  /* Margins, not gap, so empty live regions stay mounted without adding space. */
+  > * + * {
+    margin-block-start: var(--s2a-spacing-sm);
+  }
+
+  > :first-child,
+  > :empty {
+    margin-block-start: 0;
   }
 }
 
@@ -78,6 +90,13 @@
   font-weight: var(--s2a-font-weight-label);
   line-height: var(--s2a-typography-line-height-body-md);
   letter-spacing: normal;
+}
+
+.stance-shift__statement {
+  font-family: var(--heading-font-family);
+  font-size: var(--s2a-typography-font-size-heading-5);
+  font-weight: var(--s2a-font-weight-heading);
+  line-height: var(--s2a-typography-line-height-heading-5);
 }
 
 .stance-shift__choices {
@@ -104,6 +123,10 @@
     text-underline-offset: 0.2em;
   }
 
+  &[aria-disabled="true"] {
+    cursor: progress;
+  }
+
   &[aria-pressed="true"] {
     background: var(--s2a-color-content-default);
     color: var(--s2a-color-background-default);
@@ -113,10 +136,6 @@
     outline: 2px solid var(--s2a-color-focus-ring-default);
     outline-offset: 2px;
   }
-}
-
-.stance-shift__result:empty {
-  display: none;
 }
 
 .stance-shift__comparison {
@@ -159,15 +178,9 @@
   }
 }
 
-.stance-shift__send {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2a-spacing-xs);
-
-  &:not(:has(.stance-shift__send-status:not(:empty))) {
-    display: none;
-  }
+/* Pills and the retry button keep their own width in the column. */
+.stance-shift__retry {
+  align-self: flex-start;
 }
 
 .stance-shift__send-status:focus {

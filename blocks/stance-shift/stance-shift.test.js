@@ -88,7 +88,9 @@ describe('stance-shift block', () => {
 
     const store = window.sessionStorage;
     const values = Object.keys(store).map((key) => store.getItem(key));
-    expect(values).toEqual(['{"before":"Disagree"}']);
+    expect(values).toHaveLength(1);
+    expect(Object.keys(JSON.parse(values[0])).sort()).toEqual(['before', 'responseId']);
+    expect(JSON.parse(values[0]).before).toBe('Disagree');
   });
 
   it('compares a moved view and states that nothing is sent without an endpoint', () => {
@@ -200,7 +202,7 @@ describe('stance-shift block', () => {
 
   it('keeps answers and offers a retry when sending fails', async () => {
     submitStance.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    getMetadata.mockReturnValue('/stance-endpoint');
+    getMetadata.mockReturnValue('https://example.com/meta-endpoint');
     const after = createBlock('after');
     decorate(after);
 
@@ -216,5 +218,80 @@ describe('stance-shift block', () => {
     await flush();
     expect(submitStance).toHaveBeenCalledTimes(2);
     expect(after).toHaveTextContent('Response sent. Thank you.');
+  });
+
+  it('shows the statement above the after choices and labels the group with it', () => {
+    const after = createBlock('after');
+    decorate(after);
+
+    const statement = within(after).getByText(STATEMENT);
+    expect(statement).not.toHaveClass('visually-hidden');
+    const group = within(after).getByRole('group');
+    expect(group.getAttribute('aria-labelledby').split(' ')).toContain(statement.id);
+    expect(group).toHaveAccessibleName(`Has your view changed? ${STATEMENT}`);
+  });
+
+  it('keeps empty live regions mounted', () => {
+    const after = createBlock('after', [[STATEMENT], ['Endpoint', 'https://example.com/stance']]);
+    decorate(after);
+
+    const regions = within(after).getAllByRole('status');
+    expect(regions).toHaveLength(2);
+    regions.forEach((region) => {
+      expect(region).toBeEmptyDOMElement();
+      expect(region.hidden).toBe(false);
+    });
+  });
+
+  it('marks the choices unavailable while a response is sending', async () => {
+    let resolve;
+    submitStance.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const before = createBlock('before');
+    const after = createBlock('after', [[STATEMENT], ['Endpoint', 'https://example.com/stance']]);
+    decorate(before);
+    decorate(after);
+    choose(after, 'Agree');
+
+    within(before).getAllByRole('button').forEach((b) => expect(b).toHaveAttribute('aria-disabled', 'true'));
+    choose(after, 'Disagree');
+    choose(before, 'Disagree');
+    expect(submitStance).toHaveBeenCalledTimes(1);
+    expect(within(after).getByRole('button', { name: 'Agree' })).toHaveAttribute('aria-pressed', 'true');
+
+    resolve(true);
+    await flush();
+    within(after).getAllByRole('button').forEach((b) => expect(b).not.toHaveAttribute('aria-disabled'));
+  });
+
+  it('resends the completed pair under the same response id when the before answer comes later', async () => {
+    submitStance.mockResolvedValue(true);
+    const before = createBlock('before');
+    const after = createBlock('after', [[STATEMENT], ['Endpoint', 'https://example.com/stance']]);
+    decorate(before);
+    decorate(after);
+
+    choose(after, 'Agree');
+    await flush();
+    choose(before, 'Disagree');
+    await flush();
+
+    expect(submitStance).toHaveBeenCalledTimes(2);
+    const [first, second] = submitStance.mock.calls.map(([options]) => options.payload);
+    expect(first).toEqual(expect.objectContaining({ before: null, after: 'Agree' }));
+    expect(second).toEqual(expect.objectContaining({ before: 'Disagree', after: 'Agree' }));
+    expect(first.responseId).toMatch(/^[a-z0-9-]{8,64}$/);
+    expect(second.responseId).toBe(first.responseId);
+    expect(after).toHaveTextContent('Response sent. Thank you.');
+  });
+
+  it('does not send a before-only answer', async () => {
+    const before = createBlock('before');
+    const after = createBlock('after', [[STATEMENT], ['Endpoint', 'https://example.com/stance']]);
+    decorate(before);
+    decorate(after);
+    choose(before, 'Agree');
+    await flush();
+
+    expect(submitStance).not.toHaveBeenCalled();
   });
 });

@@ -4,8 +4,9 @@
  * Readers choose Agree, Not sure or Disagree each time; the after instance
  * compares the two answers. Answers live in sessionStorage only. When an
  * endpoint is configured (block `Endpoint` row or `stance-endpoint` page
- * metadata), the after answer is sent with the before answer through
- * `scripts/services/stance.js`.
+ * metadata), the after answer is sent with the before answer and a random
+ * response id through `scripts/services/stance.js`. If the before answer
+ * arrives later, the pair is sent again under the same id.
  */
 import { getMetadata } from '../../scripts/aem.js';
 import { resolveStanceEndpoint, submitStance } from '../../scripts/services/stance.js';
@@ -14,7 +15,9 @@ const CHOICES = ['Agree', 'Not sure', 'Disagree'];
 const STORAGE_PREFIX = 'labs-stance-shift';
 const CHANGE_EVENT = 'stance-shift:change';
 const CONFIG_KEYS = ['statement', 'id', 'endpoint'];
+const RESPONSE_ID = /^[a-z0-9-]{8,64}$/;
 const memoryStore = new Map();
+const pending = new Set();
 
 let instanceCount = 0;
 
@@ -58,7 +61,7 @@ const storageKey = (id) => `${STORAGE_PREFIX}:${window.location.pathname}:${id}`
 
 /**
  * @param {string} id
- * @returns {{ before?: string, after?: string }}
+ * @returns {{ before?: string, after?: string, responseId?: string }}
  */
 function readAnswers(id) {
   const key = storageKey(id);
@@ -74,6 +77,7 @@ function readAnswers(id) {
     return {
       ...(CHOICES.includes(parsed.before) && { before: parsed.before }),
       ...(CHOICES.includes(parsed.after) && { after: parsed.after }),
+      ...(RESPONSE_ID.test(parsed.responseId) && { responseId: parsed.responseId }),
     };
   } catch {
     return {};
@@ -81,14 +85,31 @@ function readAnswers(id) {
 }
 
 /**
- * Stores only the chosen labels, never anything that identifies the reader.
+ * A random id for this pair of answers so the service can upsert it. It is
+ * generated in the tab and identifies no one.
+ * @returns {string}
+ */
+function createResponseId() {
+  if (typeof window.crypto?.randomUUID === 'function') return window.crypto.randomUUID();
+  const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Stores only the chosen labels and a random response id, nothing that
+ * identifies the reader.
  * @param {string} id
  * @param {'before'|'after'} phase
  * @param {string} value
  */
 function writeAnswer(id, phase, value) {
   const key = storageKey(id);
-  const raw = JSON.stringify({ ...readAnswers(id), [phase]: value });
+  const answers = readAnswers(id);
+  const raw = JSON.stringify({
+    ...answers,
+    responseId: answers.responseId || createResponseId(),
+    [phase]: value,
+  });
   try {
     window.sessionStorage.setItem(key, raw);
   } catch {
@@ -137,6 +158,22 @@ function syncPressed(choices, value) {
   });
 }
 
+/**
+ * Marks every choice that feeds a pending send for this pair as unavailable.
+ * @param {string} id
+ * @param {boolean} busy
+ */
+function setPending(id, busy) {
+  if (busy) pending.add(id); else pending.delete(id);
+  document.querySelectorAll('.stance-shift').forEach((block) => {
+    if (block.dataset.stanceId !== id) return;
+    block.querySelectorAll('.stance-shift__choice').forEach((button) => {
+      if (busy) button.setAttribute('aria-disabled', 'true');
+      else button.removeAttribute('aria-disabled');
+    });
+  });
+}
+
 const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const findBefore = (id) => [...document.querySelectorAll('.stance-shift[data-stance-variant="before"]')]
@@ -170,12 +207,12 @@ function decorateBefore(block, { id, statement, promptId }) {
 
   choices.addEventListener('click', (event) => {
     const button = event.target.closest('.stance-shift__choice');
-    if (!button) return;
+    if (!button || pending.has(id)) return;
     writeAnswer(id, 'before', button.dataset.value);
     status.textContent = `Before reading: ${button.dataset.value}. We’ll ask again at the end.`;
   });
   document.addEventListener(CHANGE_EVENT, (event) => {
-    if (event.detail?.id === id) refresh();
+    if (block.isConnected && event.detail?.id === id) refresh();
   });
 }
 
@@ -184,10 +221,9 @@ function decorateAfter(block, {
 }) {
   const heading = el('h3', 'stance-shift__heading', 'Has your view changed?');
   heading.id = promptId;
-  const statementText = el('p', 'stance-shift__statement visually-hidden', `Now that you’ve read it: ${statement}`);
+  const statementText = el('p', 'stance-shift__statement', statement);
   statementText.id = `${promptId}-statement`;
-  const choices = buildChoices(promptId);
-  choices.setAttribute('aria-describedby', statementText.id);
+  const choices = buildChoices(`${promptId} ${statementText.id}`);
 
   const result = el('div', 'stance-shift__result');
   result.setAttribute('role', 'status');
@@ -196,17 +232,15 @@ function decorateAfter(block, {
     ? 'Your response helps us understand what matters to you.'
     : 'Nothing is sent. Your answers stay in this browser tab so you can compare.');
 
-  const send = el('div', 'stance-shift__send');
   const sendStatus = el('p', 'stance-shift__send-status');
   sendStatus.setAttribute('role', 'status');
   sendStatus.tabIndex = -1;
   const retry = el('button', 'stance-shift__retry', 'Try again');
   retry.type = 'button';
   retry.hidden = true;
-  send.append(sendStatus, retry);
 
   block.replaceChildren(heading, statementText, choices, result, note);
-  if (endpoint) block.append(send);
+  if (endpoint) block.append(sendStatus, retry);
 
   const renderResult = (animate) => {
     const answers = readAnswers(id);
@@ -246,10 +280,12 @@ function decorateAfter(block, {
     const current = attempt;
     const answers = readAnswers(id);
     retry.setAttribute('aria-disabled', 'true');
+    setPending(id, true);
     sendStatus.textContent = 'Sending your response…';
     const ok = await submitStance({
       endpoint,
       payload: {
+        responseId: answers.responseId,
         statementId: id,
         statement,
         page: window.location.pathname,
@@ -258,12 +294,13 @@ function decorateAfter(block, {
       },
     });
     if (current !== attempt) return;
+    setPending(id, false);
     sendStatus.textContent = ok
       ? 'Response sent. Thank you.'
       : 'We couldn’t send your response. Your answers are still saved in this tab.';
     retry.removeAttribute('aria-disabled');
-    // Keep focus on the page when the retry button it sat on disappears.
-    if (ok && document.activeElement === retry) sendStatus.focus();
+    // Keep focus in the block only if the retry button it sat on disappears.
+    if (ok && document.activeElement === retry && block.contains(retry)) sendStatus.focus();
     retry.hidden = ok;
   };
 
@@ -271,7 +308,7 @@ function decorateAfter(block, {
 
   choices.addEventListener('click', (event) => {
     const button = event.target.closest('.stance-shift__choice');
-    if (!button) return;
+    if (!button || pending.has(id)) return;
     writeAnswer(id, 'after', button.dataset.value);
     if (endpoint) sendAnswers();
   });
@@ -279,7 +316,11 @@ function decorateAfter(block, {
     if (retry.getAttribute('aria-disabled') !== 'true') sendAnswers();
   });
   document.addEventListener(CHANGE_EVENT, (event) => {
-    if (event.detail?.id === id) renderResult(!prefersReducedMotion());
+    if (!block.isConnected || event.detail?.id !== id) return;
+    renderResult(!prefersReducedMotion());
+    // A before answer added or changed after the after answer completes the
+    // pair, so send it again under the same response id (the service upserts).
+    if (endpoint && event.detail.phase === 'before' && readAnswers(id).after) sendAnswers();
   });
 }
 
