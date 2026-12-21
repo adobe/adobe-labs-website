@@ -1,0 +1,532 @@
+.field-notes {
+  --field-notes-rule: var(--s2a-color-border-subtle);
+  --field-notes-text: var(--s2a-color-content-default);
+  --field-notes-muted: var(--s2a-color-content-subtle);
+  --field-notes-rail: clamp(8rem, 17%, 12rem);
+  --field-notes-note-inset: var(--s2a-spacing-xl);
+  --field-notes-dot: var(--s2a-spacing-xs);
+  --field-notes-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color: var(--field-notes-text);
+
+  & :where(h2, h3, h4, h5, p, figure) {
+    margin: 0;
+  }
+
+  & a {
+    color: inherit;
+    text-decoration-thickness: 1px;
+    text-underline-offset: var(--s2a-spacing-2xs);
+
+    &:hover {
+      text-decoration-thickness: 2px;
+    }
+  }
+}
+
+:root[data-theme="dark"] .field-notes {
+  --field-notes-rule: var(--s2a-color-gray-700);
+}
+
+/* Filters. Rendered inside the page-header row when one precedes the block,
+   so they share the masthead's right gutter. */
+.field-notes__filters {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-self: end;
+  gap: var(--s2a-spacing-2xs);
+  text-align: end;
+}
+
+.field-notes__masthead {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: var(--s2a-spacing-xl);
+}
+
+.field-notes__filter-label {
+  margin: 0;
+  color: var(--s2a-color-content-subtle);
+}
+
+.field-notes__filter-list {
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: flex-end;
+  column-gap: var(--s2a-spacing-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.field-notes__filter-item {
+  display: flex;
+  align-items: center;
+}
+
+.field-notes__filter {
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--s2a-border-radius-3xs);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  scroll-margin-block: var(--s2a-spacing-4xl);
+
+  &[aria-pressed="true"] {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: var(--s2a-spacing-2xs);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--s2a-color-focus-ring-default);
+    outline-offset: 2px;
+  }
+}
+
+@media (hover: hover) {
+  .field-notes__filter:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: var(--s2a-spacing-2xs);
+  }
+}
+
+@media (any-pointer: coarse) {
+  .field-notes__filter {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+}
+
+@media (width >= 64rem) {
+  .field-notes__filter-list {
+    column-gap: 0;
+  }
+
+  .field-notes__filter-item:not(:last-child)::after {
+    content: "\2022" / "";
+    margin-inline: var(--s2a-spacing-3xs);
+    color: var(--s2a-color-content-subtle);
+  }
+}
+
+@media (width >= 64rem) and (any-pointer: fine) and (not (any-pointer: coarse)) {
+  .field-notes__filter {
+    margin-block: calc(-1 * var(--s2a-spacing-3xs));
+  }
+}
+
+/* Feed */
+.field-notes__heading {
+  margin-block-end: var(--s2a-spacing-lg);
+}
+
+.field-notes__latest {
+  font-size: var(--s2a-typography-font-size-heading-5);
+  line-height: var(--s2a-typography-line-height-heading-5);
+}
+
+.field-notes__empty {
+  padding-block: var(--s2a-spacing-xl);
+  border-block-start: 1px solid var(--field-notes-rule);
+  color: var(--field-notes-muted);
+}
+
+/* Each month: solid rule across the top, a short dark tick where the
+   timeline line starts, then the month label rail and the notes column. */
+.field-notes__month {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--field-notes-rail) minmax(0, 1fr);
+
+  &[hidden] {
+    display: none;
+  }
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    block-size: 1px;
+    background: var(--field-notes-rule);
+    pointer-events: none;
+  }
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: var(--field-notes-rail);
+    inline-size: 1px;
+    block-size: 1px;
+    background: var(--field-notes-text);
+    pointer-events: none;
+  }
+}
+
+.field-notes__month-title {
+  padding-block: var(--s2a-spacing-xl) var(--s2a-spacing-sm);
+  padding-inline: 0 var(--s2a-spacing-lg);
+  font-size: var(--s2a-typography-font-size-heading-5);
+  line-height: 1.1;
+}
+
+.field-notes__month-year {
+  display: block;
+  margin-block-start: var(--s2a-spacing-2xs);
+  color: var(--field-notes-muted);
+  font-family: var(--body-font-family);
+  font-size: var(--s2a-typography-font-size-body-sm);
+  font-weight: var(--s2a-font-weight-adobe-clean-bold);
+  line-height: 1.5;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The vertical timeline line. */
+.field-notes__notes {
+  margin: 0;
+  padding: 0;
+  border-inline-start: 1px solid var(--field-notes-rule);
+  list-style: none;
+}
+
+.field-notes__item {
+  padding-inline-start: var(--field-notes-note-inset);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.field-notes__note {
+  position: relative;
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--s2a-spacing-sm) var(--s2a-spacing-lg);
+  padding-block: var(--s2a-spacing-xl);
+  scroll-margin-block-start: var(--s2a-spacing-4xl);
+
+  /* Timeline dot, centred on the line. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset-block-start: calc(var(--s2a-spacing-xl) + var(--s2a-spacing-xs));
+    inset-inline-start: calc(-1 * (var(--field-notes-note-inset) + var(--field-notes-dot) / 2));
+    inline-size: var(--field-notes-dot);
+    block-size: var(--field-notes-dot);
+    border-radius: 50%;
+    background: var(--field-notes-text);
+    pointer-events: none;
+  }
+
+  /* Draws across the top of a note while it's open. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block-start: -1px;
+    inset-inline-start: 0;
+    inline-size: 0;
+    block-size: 2px;
+    background: var(--field-notes-text);
+    pointer-events: none;
+  }
+
+  &:has(.field-notes__more[open])::after {
+    inline-size: 100%;
+  }
+}
+
+/* Dashed rules between notes in the same month. */
+.field-notes__item + .field-notes__item .field-notes__note {
+  background:
+    repeating-linear-gradient(to right, var(--field-notes-rule) 0 4px, transparent 4px 6px)
+    0 0 / 100% 1px no-repeat;
+}
+
+.field-notes__item + .field-notes__item--first .field-notes__note {
+  background: none;
+}
+
+.field-notes__when,
+.field-notes__kind {
+  font-size: var(--s2a-typography-font-size-body-sm);
+  line-height: 1.5;
+}
+
+.field-notes__when {
+  color: var(--field-notes-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.field-notes__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2a-spacing-xs);
+  font-weight: var(--s2a-font-weight-adobe-clean-bold);
+
+  &::before {
+    content: "";
+    flex: none;
+    inline-size: var(--s2a-spacing-xs);
+    block-size: var(--s2a-spacing-xs);
+    background: var(--field-notes-text);
+  }
+}
+
+.field-notes__kind--research::before {
+  background: var(--color-content-type-research);
+}
+
+.field-notes__kind--playground::before {
+  background: var(--color-content-type-playground);
+}
+
+.field-notes__title {
+  margin-block-start: var(--s2a-spacing-2xs);
+  max-inline-size: 40ch;
+  font-size: clamp(1.5rem, 3.25vw, 2.25rem);
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+
+  &:focus-visible {
+    outline-offset: 4px;
+  }
+}
+
+.field-notes__summary {
+  max-inline-size: 68ch;
+  margin-block-start: var(--s2a-spacing-xs);
+  color: var(--field-notes-muted);
+}
+
+.field-notes__media {
+  max-inline-size: 40rem;
+  margin-block-start: var(--s2a-spacing-md);
+
+  & img,
+  & video {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+  }
+}
+
+.field-notes__link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  font-weight: var(--s2a-font-weight-adobe-clean-bold);
+  scroll-margin-block: var(--s2a-spacing-4xl);
+}
+
+/* Disclosure: same plus icon as the FAQ, rotated into an × when open. */
+.field-notes__more {
+  margin-block-start: var(--s2a-spacing-sm);
+}
+
+.field-notes__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2a-spacing-xs);
+  min-block-size: 2.75rem;
+  font-weight: var(--s2a-font-weight-adobe-clean-bold);
+  list-style: none;
+  cursor: pointer;
+  scroll-margin-block: var(--s2a-spacing-4xl);
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@media (hover: hover) {
+  .field-notes__toggle:hover :is(.field-notes__toggle-closed, .field-notes__toggle-open) {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: var(--s2a-spacing-2xs);
+  }
+}
+
+.field-notes__icon {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.field-notes__more[open] .field-notes__icon {
+  transform: rotate(45deg);
+}
+
+.field-notes__more[open] .field-notes__toggle-closed,
+.field-notes__more:not([open]) .field-notes__toggle-open {
+  display: none;
+}
+
+.field-notes__body {
+  max-inline-size: 68ch;
+  padding-block: var(--s2a-spacing-xs) var(--s2a-spacing-md);
+  font-family: var(--serif-font-family);
+  font-size: var(--serif-body-font-size);
+  line-height: var(--serif-body-line-height);
+
+  & p {
+    margin-block-start: var(--s2a-spacing-md);
+  }
+
+  & h5 {
+    margin-block-start: var(--s2a-spacing-lg);
+    font-family: var(--body-font-family);
+    font-size: var(--s2a-typography-font-size-body-md);
+    font-weight: var(--s2a-font-weight-adobe-clean-bold);
+    line-height: 1.4;
+    letter-spacing: normal;
+  }
+
+  & :is(ul, ol) {
+    margin: var(--s2a-spacing-sm) 0 0;
+    padding-inline-start: 1.25em;
+  }
+
+  & li + li {
+    margin-block-start: var(--s2a-spacing-xs);
+  }
+
+  & blockquote {
+    margin: var(--s2a-spacing-lg) 0 0;
+    padding-inline-start: var(--s2a-spacing-md);
+    border-inline-start: 2px solid var(--field-notes-text);
+
+    & p {
+      margin-block-start: 0;
+    }
+  }
+
+  /* An all-italic paragraph is the note's byline or disclosure. */
+  & > p:has(> em:only-child) {
+    margin-block-start: var(--s2a-spacing-lg);
+    color: var(--field-notes-muted);
+    font-family: var(--body-font-family);
+    font-size: var(--s2a-typography-font-size-body-sm);
+    line-height: 1.5;
+
+    & em {
+      font-style: normal;
+    }
+  }
+
+  & :is(img, video) {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+  }
+
+  & table {
+    inline-size: 100%;
+    margin-block-start: var(--s2a-spacing-md);
+    border-collapse: collapse;
+    font-family: var(--body-font-family);
+    font-size: var(--s2a-typography-font-size-body-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  & :is(th, td) {
+    padding: var(--s2a-spacing-xs) var(--s2a-spacing-2xs);
+    border-block-end: 1px solid var(--field-notes-rule);
+    text-align: start;
+    vertical-align: top;
+  }
+}
+
+@media (width < 52rem) {
+  .field-notes__month {
+    grid-template-columns: minmax(0, 1fr);
+
+    &::after {
+      content: none;
+    }
+  }
+
+  .field-notes__notes {
+    margin-inline-start: var(--s2a-spacing-2xs);
+  }
+
+  .field-notes__month-title {
+    padding: var(--s2a-spacing-lg) 0 var(--s2a-spacing-md);
+  }
+
+  .field-notes__month-year {
+    display: inline;
+    margin-inline-start: var(--s2a-spacing-xs);
+  }
+
+  .field-notes__item--first .field-notes__note {
+    padding-block-start: 0;
+
+    &::before {
+      inset-block-start: var(--s2a-spacing-xs);
+    }
+  }
+}
+
+@media (width < 32rem) {
+  .field-notes {
+    --field-notes-note-inset: var(--s2a-spacing-md);
+  }
+
+  .field-notes__note {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2a-spacing-2xs);
+    padding-block: var(--s2a-spacing-lg);
+
+    &::before {
+      inset-block-start: calc(var(--s2a-spacing-lg) + var(--s2a-spacing-xs));
+    }
+  }
+}
+
+/* Motion. Without it, everything above is the complete static state. */
+@media (prefers-reduced-motion: no-preference) {
+  .field-notes {
+    interpolate-size: allow-keywords;
+  }
+
+  .field-notes__more::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size 360ms var(--field-notes-ease),
+      content-visibility 360ms allow-discrete;
+  }
+
+  .field-notes__more[open]::details-content {
+    block-size: auto;
+  }
+
+  .field-notes__icon {
+    transition: transform 280ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+
+  .field-notes__note::after {
+    transition: inline-size 480ms var(--field-notes-ease);
+  }
+
+  .field-notes__item--entering {
+    animation: field-notes-in 240ms var(--field-notes-ease) both;
+    animation-delay: calc(var(--field-notes-index, 0) * 40ms);
+  }
+}
+
+@keyframes field-notes-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
