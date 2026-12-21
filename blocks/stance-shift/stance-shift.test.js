@@ -343,4 +343,30 @@ describe('stance-shift block', () => {
 
     expect(submitStance.mock.calls[0][0].endpoint).toBe('https://example.com/linked');
   });
+
+  it.each([
+    ['blank', ''],
+    ['invalid', 'TBD'],
+    ['value-less', null],
+  ])('keeps a %s Endpoint row local-only even when page metadata has one', async (_, value) => {
+    getMetadata.mockReturnValue('https://example.com/meta-endpoint');
+    const after = createBlock('after', [[STATEMENT], value === null ? ['Endpoint'] : ['Endpoint', value]]);
+    decorate(after);
+    choose(after, 'Agree');
+    await flush();
+
+    expect(after).toHaveTextContent('Nothing is sent.');
+    expect(submitStance).not.toHaveBeenCalled();
+  });
+
+  it('uses page metadata when no Endpoint row is authored', async () => {
+    submitStance.mockResolvedValue(true);
+    getMetadata.mockReturnValue('https://example.com/meta-endpoint');
+    const after = createBlock('after', [[STATEMENT], ['Id', 'meta-only']]);
+    decorate(after);
+    choose(after, 'Agree');
+    await flush();
+
+    expect(submitStance.mock.calls[0][0].endpoint).toBe('https://example.com/meta-endpoint');
+  });
 });

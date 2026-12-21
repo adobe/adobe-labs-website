@@ -26,13 +26,19 @@ const slugify = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace
 /**
  * Reads the statement and optional key/value rows. Authors may omit cells.
  * @param {Element} block
- * @returns {{ statement: string, id: string, endpoint: string }}
+ * @returns {{ statement: string, id: string, endpoint: string|null }}
  */
 function readConfig(block) {
-  const config = { statement: '', id: '', endpoint: '' };
+  // `endpoint` stays null when no Endpoint row is authored, so page metadata can apply.
+  const config = { statement: '', id: '', endpoint: null };
   [...block.children].forEach((row) => {
     const cells = [...row.children];
     const key = cells[0]?.textContent.trim().toLowerCase() || '';
+    // An Endpoint row whose value cell was dropped still counts as authored and blank.
+    if (key === 'endpoint' && cells.length === 1) {
+      config.endpoint = '';
+      return;
+    }
     if (cells.length > 1 && CONFIG_KEYS.includes(key)) {
       const valueCell = cells[1];
       const link = valueCell.querySelector('a[href]');
@@ -360,7 +366,8 @@ export default function decorate(block) {
     return;
   }
 
-  const endpoint = resolveStanceEndpoint(config.endpoint || getMetadata('stance-endpoint'));
+  // A blank or invalid Endpoint row means local-only; it never falls back to metadata.
+  const endpoint = resolveStanceEndpoint(config.endpoint ?? getMetadata('stance-endpoint'));
   decorateAfter(block, {
     id, statement, promptId, endpoint,
   });
