@@ -1600,12 +1600,16 @@ function handleHashClick(event) {
   // Native `scroll-behavior: smooth` is off while Lenis runs; this is that
   // animation, owned by Lenis so it is not undone on the next raf. Layout Y
   // (not the node): Lenis and `offsetTop` both read the pinned visual box.
-  // Subtract scroll-padding so the section top sits below the sticky header,
-  // matching native hash jumps.
+  // Subtract scroll-padding and the destination's own scroll-margin so the
+  // target sits below the sticky header (and any docked UI), matching native
+  // hash jumps.
   const padding = parseFloat(
     getComputedStyle(document.documentElement).scrollPaddingTop,
   );
-  const padded = layoutTop(dest.el) - (Number.isFinite(padding) ? padding : 0);
+  const margin = parseFloat(getComputedStyle(dest.el).scrollMarginBlockStart);
+  const padded = layoutTop(dest.el)
+    - (Number.isFinite(padding) ? padding : 0)
+    - (Number.isFinite(margin) ? margin : 0);
   const top = undimmedScrollTop(dest.el, padded);
   lenis.scrollTo(top > 0 ? top : 0);
   if (window.location.hash !== dest.hash) window.history.pushState(null, '', dest.hash);

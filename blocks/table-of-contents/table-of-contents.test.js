@@ -280,3 +280,225 @@ describe('table of contents block', () => {
     expect(() => decorate(block)).not.toThrow();
   });
 });
+
+describe('table of contents block, sticky variant', () => {
+  const nextFrame = () => new Promise((resolve) => {
+    if (window.requestAnimationFrame) window.requestAnimationFrame(() => resolve());
+    else resolve();
+  });
+
+  function setup(count = 3) {
+    document.body.innerHTML = '';
+    const main = document.createElement('main');
+    const sections = Array.from({ length: count }, (_, i) => createHeadedSection(`Part ${i + 1}`, `part-${i + 1}`));
+    const { section: blockSection, block } = createBlockSection();
+    block.classList.add('sticky');
+    main.append(blockSection, ...sections);
+    document.body.append(main);
+    return { main, block, sections };
+  }
+
+  /** Places each heading `tops[i]` px from the top of the viewport. */
+  function placeHeadings(sections, tops) {
+    sections.forEach((section, i) => {
+      section.querySelector('h2').getBoundingClientRect = () => ({
+        top: tops[i], bottom: tops[i] + 40, left: 0, right: 0, width: 0, height: 40,
+      });
+    });
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('leaves the default block unchanged: numbered list, "Table of Contents" heading, no toggle', () => {
+    const main = document.createElement('main');
+    const first = createHeadedSection('Section 1', 'section-1');
+    const { section: blockSection, block } = createBlockSection();
+    main.append(blockSection, first);
+
+    decorate(block);
+
+    expect(block.querySelector('.table-of-contents__toggle')).toBeNull();
+    expect(block.querySelector('.table-of-contents__heading')).toHaveTextContent('Table of Contents');
+    expect(block.querySelector('[aria-current]')).toBeNull();
+    expect(block.dataset.mode).toBeUndefined();
+  });
+
+  it('names the nav "Contents" and marks the first section as current to start', () => {
+    const { block } = setup();
+
+    decorate(block);
+
+    const nav = within(block).getByRole('navigation', { name: 'Contents' });
+    const links = within(nav).getAllByRole('link');
+    expect(links[0]).toHaveAttribute('aria-current', 'location');
+    expect(links.filter((link) => link.hasAttribute('aria-current'))).toHaveLength(1);
+    expect(block.querySelector('.table-of-contents__current')).toHaveTextContent('Part 1');
+  });
+
+  it('lets the overflowing list and rail scroll by wheel under Lenis', () => {
+    const { block } = setup();
+
+    decorate(block);
+
+    expect(block.querySelector('.table-of-contents__list')).toHaveAttribute('data-lenis-prevent-wheel');
+    expect(block.querySelector('.table-of-contents__nav')).toHaveAttribute('data-lenis-prevent-wheel');
+  });
+
+  it('keeps anchor destinations clear of the sticky header with a scroll margin', () => {
+    const { block, sections } = setup();
+
+    decorate(block);
+
+    sections.forEach((section) => {
+      expect(section.querySelector('h2').style.scrollMarginBlockStart).not.toBe('');
+    });
+  });
+
+  it('moves aria-current to the last section that has scrolled past the reading line', async () => {
+    const { block, sections } = setup();
+    decorate(block);
+
+    placeHeadings(sections, [-900, -100, 700]);
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    const current = block.querySelectorAll('[aria-current="location"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveAttribute('href', '#part-2');
+    expect(block.querySelector('.table-of-contents__current')).toHaveTextContent('Part 2');
+  });
+
+  it('marks a section current as soon as its link is chosen', () => {
+    const { block } = setup();
+    decorate(block);
+
+    const links = within(block).getAllByRole('link');
+    links[2].click();
+
+    expect(links[2]).toHaveAttribute('aria-current', 'location');
+    expect(links[0]).not.toHaveAttribute('aria-current');
+  });
+
+  it('opens the compact disclosure from its toggle and closes it with Escape, returning focus', () => {
+    const { block } = setup();
+    decorate(block);
+
+    const toggle = within(block).getByRole('button', { name: /Contents/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', block.querySelector('.table-of-contents__list').id);
+
+    toggle.click();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    const link = within(block).getAllByRole('link')[1];
+    link.focus();
+    link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('closes the compact disclosure after a section is chosen', () => {
+    const { block } = setup();
+    decorate(block);
+
+    const toggle = block.querySelector('.table-of-contents__toggle');
+    toggle.click();
+    within(block).getAllByRole('link')[1].click();
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('moves focus between links with the arrow keys', () => {
+    const { block } = setup();
+    decorate(block);
+
+    const links = within(block).getAllByRole('link');
+    links[0].focus();
+    links[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(links[1]);
+    links[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(document.activeElement).toBe(links[0]);
+  });
+
+  /** Scrolls the block above the dock line while the article continues below. */
+  function scrollIntoDock(block, sections) {
+    block.getBoundingClientRect = () => ({
+      top: -400, bottom: -360, left: 16, right: 300, width: 284, height: 40,
+    });
+    sections[sections.length - 1].getBoundingClientRect = () => ({
+      top: 2000, bottom: 5000, left: 0, right: 0, width: 0, height: 3000,
+    });
+  }
+
+  it('docks the nav in a page-level layer after the header, outside any transformed section', async () => {
+    const { block, sections } = setup();
+    const header = document.createElement('header');
+    document.body.prepend(header);
+    decorate(block);
+    const nav = block.querySelector('nav');
+    const toggle = nav.querySelector('.table-of-contents__toggle');
+
+    scrollIntoDock(block, sections);
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    const layer = document.querySelector('body > .table-of-contents-layer');
+    expect(header.nextElementSibling).toBe(layer);
+    expect(layer.contains(nav)).toBe(true);
+    expect(layer.dataset.dock).toBe('docked');
+    expect(block.dataset.dock).toBe('docked');
+    expect(document.getElementById(toggle.getAttribute('aria-controls'))).toBe(nav.querySelector('ul, ol'));
+
+    block.getBoundingClientRect = () => ({
+      top: 400, bottom: 440, left: 16, right: 300, width: 284, height: 40,
+    });
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    expect(block.contains(nav)).toBe(true);
+  });
+
+  it('keeps focus on the control when the nav moves into the docked layer', async () => {
+    const { block, sections } = setup();
+    decorate(block);
+    const toggle = block.querySelector('.table-of-contents__toggle');
+    toggle.focus();
+
+    scrollIntoDock(block, sections);
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    expect(document.querySelector('.table-of-contents-layer').contains(toggle)).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('removes the docked layer when the block is removed', async () => {
+    const { block, sections } = setup();
+    decorate(block);
+    scrollIntoDock(block, sections);
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+    expect(document.querySelector('.table-of-contents-layer')).not.toBeNull();
+
+    block.closest('.section').remove();
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    expect(document.querySelector('.table-of-contents-layer')).toBeNull();
+    expect(document.querySelector('.table-of-contents__toggle')).toBeNull();
+  });
+
+  it('uses the compact disclosure when the viewport is narrower than the rail breakpoint', () => {
+    const original = window.matchMedia;
+    window.matchMedia = () => ({ matches: false });
+    try {
+      const { block } = setup();
+      decorate(block);
+      expect(block.dataset.mode).toBe('compact');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+});
