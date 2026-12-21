@@ -16,24 +16,44 @@ const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
 const DEFAULT_LABEL = 'Tip';
 const TITLE_ID_BASE = 'tip-title';
 
+/** Generated title ids so far; keeps ids unique across separately decorated fragments. */
+let titleIdCount = 0;
+
 /**
- * Whether an element other than `self` already uses `id`.
- * @param {string} id
- * @param {Element} self
- * @returns {boolean}
+ * Where an id must be unique: the document and, for a block decorated inside
+ * a detached fragment, that fragment's own root.
+ * @param {Element} block
+ * @returns {Array<Document|DocumentFragment|Element>}
  */
-function isIdTaken(id, self) {
-  const selector = `[id="${id.replace(/["\\]/g, '\\$&')}"]`;
-  return [...document.querySelectorAll(selector)].some((el) => el !== self);
+function idScopes(block) {
+  const root = block.getRootNode();
+  return root === document ? [document] : [document, root];
 }
 
 /**
- * `tip-title`, or `tip-title-2`, `tip-title-3`, … if that id is taken.
+ * Whether an element other than `self` already uses `id` in any scope.
+ * @param {string} id
+ * @param {Array<Document|DocumentFragment|Element>} scopes
+ * @param {Element} [self]
+ * @returns {boolean}
+ */
+function isIdTaken(id, scopes, self) {
+  const selector = `[id="${id.replace(/["\\]/g, '\\$&')}"]`;
+  return scopes.some((scope) => [...scope.querySelectorAll(selector)]
+    .some((el) => el !== self));
+}
+
+/**
+ * The next free id: `tip-title`, then `tip-title-2`, `tip-title-3`, …
+ * @param {Array<Document|DocumentFragment|Element>} scopes
  * @returns {string}
  */
-function uniqueTitleId() {
-  let id = TITLE_ID_BASE;
-  for (let n = 2; document.getElementById(id); n += 1) id = `${TITLE_ID_BASE}-${n}`;
+function uniqueTitleId(scopes) {
+  let id;
+  do {
+    titleIdCount += 1;
+    id = titleIdCount === 1 ? TITLE_ID_BASE : `${TITLE_ID_BASE}-${titleIdCount}`;
+  } while (isIdTaken(id, scopes));
   return id;
 }
 
@@ -105,7 +125,8 @@ export default function decorate(block) {
 
   if (title) {
     title.classList.add('tip__title');
-    if (!title.id || isIdTaken(title.id, title)) title.id = uniqueTitleId();
+    const scopes = idScopes(block);
+    if (!title.id || isIdTaken(title.id, scopes, title)) title.id = uniqueTitleId(scopes);
     aside.setAttribute('aria-labelledby', title.id);
     aside.append(title);
   } else {

@@ -107,7 +107,7 @@ describe('tip block', () => {
     decorate(block);
 
     const { id } = block.querySelector('.tip__title');
-    expect(id).toBe('tip-title-3');
+    expect(['tip-title', 'tip-title-2']).not.toContain(id);
     expect(document.querySelectorAll(`#${id}`)).toHaveLength(1);
     expect(block.querySelector('aside')).toHaveAttribute('aria-labelledby', id);
   });
@@ -119,6 +119,27 @@ describe('tip block', () => {
     decorate(second);
 
     expect(first.querySelector('.tip__title').id).not.toBe(second.querySelector('.tip__title').id);
+  });
+
+  it('gives two tips in one detached fragment different ids', () => {
+    const fragment = document.createElement('main');
+    fragment.innerHTML = `<div class="tip">${TWO_ROWS}</div><div class="tip">${TWO_ROWS}</div>`;
+    const [first, second] = fragment.querySelectorAll('.tip');
+    decorate(first);
+    decorate(second);
+
+    const ids = [...fragment.querySelectorAll('.tip__title')].map((title) => title.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('keeps ids unique across separately loaded fragments', () => {
+    const load = () => {
+      const fragment = document.createElement('main');
+      fragment.innerHTML = `<div class="tip">${TWO_ROWS}</div>`;
+      decorate(fragment.querySelector('.tip'));
+      return fragment.querySelector('.tip__title').id;
+    };
+    expect(load()).not.toBe(load());
   });
 
   it('replaces an authored title id that is already used elsewhere', () => {

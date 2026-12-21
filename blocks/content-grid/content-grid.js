@@ -479,13 +479,44 @@ function selectItems(data, {
     .slice(0, count);
 }
 
+const SITE_REPO = 'adobe-labs-website';
+const SITE_OWNER = 'adobe';
+const PRODUCTION_HOST = 'labs.adobe.com';
+const AEM_HOST_PATTERN = new RegExp(`^[a-z0-9-]+--${SITE_REPO}--${SITE_OWNER}\\.aem\\.(page|live)$`);
+
+/**
+ * @param {string} hostname
+ * @returns {boolean}
+ */
+function isDaHost(hostname) {
+  return hostname === 'da.live' || hostname.endsWith('.da.live');
+}
+
+/**
+ * Whether a related-reading link points at this site: same origin,
+ * labs.adobe.com, this repo's aem.page/aem.live hosts, or this repo in DA.
+ * @param {URL} url
+ * @returns {boolean}
+ */
+function isApprovedOrigin(url) {
+  if (url.origin === window.location.origin) return true;
+  if (!['https:', 'http:'].includes(url.protocol)) return false;
+  const host = url.hostname.toLowerCase();
+  if (host === PRODUCTION_HOST || AEM_HOST_PATTERN.test(host)) return true;
+  if (isDaHost(host)) {
+    const [owner, repo] = url.hash.replace(/^#/, '').split('/').filter(Boolean);
+    return owner === SITE_OWNER && repo === SITE_REPO;
+  }
+  return false;
+}
+
 /**
  * Site path from an authored link: a site URL, a bare or relative path,
  * or a DA editor URL (`https://da.live/edit#/{owner}/{repo}/path`).
  * @param {string} [value]
  * @returns {string} Normalized path, or '' when unparseable
  */
-function toPagePath(value) {
+function toPagePath(value, { strict = false } = {}) {
   const raw = String(value || '').trim();
   if (!raw) return '';
   let url;
@@ -494,8 +525,9 @@ function toPagePath(value) {
   } catch {
     return '';
   }
+  if (strict && !isApprovedOrigin(url)) return '';
   let path = url.pathname;
-  if (url.hostname === 'da.live' || url.hostname.endsWith('.da.live')) {
+  if (isDaHost(url.hostname)) {
     // The DA path lives in the hash, prefixed with owner and repo.
     const segments = url.hash.replace(/^#/, '').split('/').filter(Boolean);
     path = `/${segments.slice(2).join('/')}`;
@@ -506,31 +538,34 @@ function toPagePath(value) {
 /**
  * Paths from comma- or whitespace-separated links, in authored order.
  * @param {string} text
+ * @param {{ strict?: boolean }} [options] See {@link toPagePath}
  * @returns {string[]}
  */
-function toPagePaths(text) {
+function toPagePaths(text, options) {
   return text
     .split(/[\s,]+/)
-    .map(toPagePath)
+    .map((token) => toPagePath(token, options))
     .filter((path) => path && path !== '/');
 }
 
 /**
  * Paths from the page's `Related Articles` metadata, in authored order.
+ * @param {{ strict?: boolean }} [options] See {@link toPagePath}
  * @returns {string[]}
  */
-function getRelatedArticlePaths() {
-  return toPagePaths(getMetadata('related-articles'));
+function getRelatedArticlePaths(options) {
+  return toPagePaths(getMetadata('related-articles'), options);
 }
 
 /**
  * Paths from the block's `Articles` row, in authored order.
  * A link counts by its href, not its text; plain-text paths work too.
  * @param {Element} block
+ * @param {{ strict?: boolean }} [options] See {@link toPagePath}
  * @returns {string[]|null} null when the row is missing or blank; empty when
  *   it has content but nothing parses as an article path
  */
-function takeArticlePaths(block) {
+function takeArticlePaths(block, options) {
   const cell = takeConfigCell(block, 'articles');
   if (!cell) return null;
   const tokens = [];
@@ -542,7 +577,7 @@ function takeArticlePaths(block) {
   walk(cell);
   // Joining with a space keeps list items and paragraphs apart.
   const text = tokens.join(' ');
-  return text.trim() ? toPagePaths(text) : null;
+  return text.trim() ? toPagePaths(text, options) : null;
 }
 
 /**
@@ -597,7 +632,7 @@ function getGridSource(config, articlePaths, relatedReading = false) {
       category: '',
       excludePath: currentPath,
       // Only editor-listed picks; never a category or content-type fallback.
-      pinnedPaths: articlePaths || getRelatedArticlePaths(),
+      pinnedPaths: articlePaths || getRelatedArticlePaths({ strict: true }),
       readingOnly: true,
     };
   }
@@ -1045,6 +1080,48 @@ async function renderGrid(block, gridItems, header) {
 }
 
 /**
+ * Fetch the grid's index, select its cards and render them (or hide the block).
+ * @param {Element} block
+ * @param {object} options
+ * @param {GridSource} options.source
+ * @param {number} options.count
+ * @param {Element|null} options.intro
+ * @param {boolean} options.subheadDescription
+ * @returns {Promise<void>}
+ */
+async function fillGrid(block, {
+  source, count, intro: authoredIntro, subheadDescription,
+}) {
+  let intro = authoredIntro;
+  const { endpoint } = source;
+  const payload = await dataStore.getData(endpoint);
+  if (!payload) {
+    // eslint-disable-next-line no-console
+    console.error(`content-grid: failed to load ${endpoint}`);
+    hideEmptyBlock(block);
+    wireStackedGridPagers(block);
+    return;
+  }
+
+  const data = Array.isArray(payload.data) ? payload.data : [];
+  const items = selectGridItems(data, source, count);
+  const showContentType = block.classList.contains('show-content-type')
+    || picksNeedContentType(items, source);
+  const typeNames = source.readingOnly ? items.map(readingTypeName) : null;
+  if (typeNames?.length) intro = setIntroHeading(intro, readingHeadingText(typeNames));
+  await renderGrid(
+    block,
+    items.map((entry, i) => createGridItem(entry, {
+      subheadDescription,
+      showContentType,
+      contentTypeLabel: typeNames ? typeNames[i] : undefined,
+    })),
+    intro,
+  );
+  wireStackedGridPagers(block);
+}
+
+/**
  * Replace the authored config table with a list of grid-item cards
  * from the content-type's dataStore endpoint.
  *
@@ -1074,20 +1151,21 @@ async function renderGrid(block, gridItems, header) {
  * Articles` metadata), never a category or content-type fallback, and hides
  * itself when none resolve. Every card is labelled by its content type
  * (Articles, Experiments, Sneaks, Workflows) and the heading reads
- * "Related {Type}", or "Related reading" when types are mixed.
+ * "Related {Type}", or "Related reading" when types are mixed. Picks must
+ * link to this site (same origin, labs.adobe.com, this repo's aem.page /
+ * aem.live hosts or DA); other links are dropped. The section stays hidden
+ * while the index loads, and decorate returns without waiting for it.
  * @param {Element} block The content-grid block element
  * @returns {Promise<void>}
  */
 export default async function decorate(block) {
-  let intro = takeIntro(block);
-  const articlePaths = takeArticlePaths(block);
+  const intro = takeIntro(block);
   const relatedReading = block.classList.contains(RELATED_READING_CLASS);
+  const articlePaths = takeArticlePaths(block, { strict: relatedReading });
 
   const config = readBlockConfig(block);
   const source = getGridSource(config, articlePaths, relatedReading);
-  const {
-    isRelated, section, endpoint, category,
-  } = source;
+  const { isRelated, section, category } = source;
   const parsedCount = Number.parseInt(String(config.count || '').trim(), 10);
   const count = Number.isFinite(parsedCount) && parsedCount > 0 ? parsedCount : DEFAULT_COUNT;
   const subheadDescription = block.classList.contains('subhead-description');
@@ -1110,29 +1188,21 @@ export default async function decorate(block) {
     return;
   }
 
-  const payload = await dataStore.getData(endpoint);
-  if (!payload) {
-    // eslint-disable-next-line no-console
-    console.error(`content-grid: failed to load ${endpoint}`);
-    hideEmptyBlock(block);
-    wireStackedGridPagers(block);
+  if (source.readingOnly) {
+    // Strict related reading stays hidden until its picks resolve, and does
+    // not hold up the page's block loading while the index is fetched.
+    setWrapperHidden(block, true);
+    fillGrid(block, {
+      source, count, intro, subheadDescription,
+    }).catch((error) => {
+      // eslint-disable-next-line no-console
+      console.error('content-grid: related reading failed', error);
+      hideEmptyBlock(block);
+    });
     return;
   }
 
-  const data = Array.isArray(payload.data) ? payload.data : [];
-  const items = selectGridItems(data, source, count);
-  const showContentType = block.classList.contains('show-content-type')
-    || picksNeedContentType(items, source);
-  const typeNames = source.readingOnly ? items.map(readingTypeName) : null;
-  if (typeNames?.length) intro = setIntroHeading(intro, readingHeadingText(typeNames));
-  await renderGrid(
-    block,
-    items.map((entry, i) => createGridItem(entry, {
-      subheadDescription,
-      showContentType,
-      contentTypeLabel: typeNames ? typeNames[i] : undefined,
-    })),
-    intro,
-  );
-  wireStackedGridPagers(block);
+  await fillGrid(block, {
+    source, count, intro, subheadDescription,
+  });
 }
