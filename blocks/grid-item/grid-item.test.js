@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { within } from '@testing-library/dom';
 import { createOptimizedPicture } from '../../scripts/aem.js';
 import decorate, { buildGridItem, GRID_ITEM_IMAGE_BREAKPOINTS } from './grid-item.js';
@@ -246,6 +248,7 @@ describe('card actions (Peek)', () => {
       Title: TITLE_LINK,
       Subhead: 'Try a new way to explore creative possibilities.',
       Image: PICTURE,
+      Status: 'Live',
       'Try now': TRY_LINK,
     });
 
@@ -285,12 +288,35 @@ describe('card actions (Peek)', () => {
     expect(view.queryByRole('link', { name: /Try now/ })).toBeNull();
   });
 
-  it.each(['Planned', 'Coming soon', 'Unavailable', 'Unpublished'])('never shows Try now for status %s', (status) => {
-    const block = createBlock({ Title: TITLE_LINK, Status: status, 'Try now': TRY_LINK });
+  it.each([
+    ['missing', undefined],
+    ['blank', ' '],
+    ['Draft', 'Draft'],
+    ['unknown', 'Beta'],
+    ['Available soon', 'Available soon'],
+    ['Planned', 'Planned'],
+    ['Coming soon', 'Coming soon'],
+    ['Unavailable', 'Unavailable'],
+    ['Unpublished', 'Unpublished'],
+  ])('shows only Learn more when the status is %s', (_, status) => {
+    const block = createBlock({
+      Title: TITLE_LINK,
+      ...(status === undefined ? {} : { Status: status }),
+      'Try now': TRY_LINK,
+    });
 
     decorate(block);
 
     expect(within(block).queryByRole('link', { name: /Try now/ })).toBeNull();
+    expect(within(block).getByRole('link', { name: /Learn more/ })).toBeTruthy();
+  });
+
+  it.each(['Live', 'available', 'LAUNCHED', 'Released', ' Published '])('shows Try now for launchable status %s', (status) => {
+    const block = createBlock({ Title: TITLE_LINK, Status: status, 'Try now': TRY_LINK });
+
+    decorate(block);
+
+    expect(within(block).getByRole('link', { name: /Try now/ })).toBeTruthy();
   });
 
   it('opts in with the peek variant and skips actions when there is nothing to link', () => {
@@ -306,6 +332,7 @@ describe('card actions (Peek)', () => {
   it('drops an unsafe Try now URL', () => {
     const block = createBlock({
       Title: TITLE_LINK,
+      Status: 'Live',
       'Try now': '<a href="javascript:alert(1)">Launch</a>',
     });
 
@@ -322,6 +349,17 @@ describe('card actions (Peek)', () => {
 
     expect(block.querySelector('.grid-item__actions')).toBeNull();
     expect(within(block).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('limits hover Peek to fine-pointer devices with no coarse pointer and hides the video badge', () => {
+    const css = readFileSync(path.join(__dirname, 'grid-item.css'), 'utf8');
+    const overlayAt = css.indexOf('position: absolute;\n      inset-block-start: var(--grid-item-art-top');
+    const query = css.slice(0, overlayAt).match(/@media ([^{]+)\{[^@]*$/)?.[1].trim();
+    const peekBlock = css.slice(overlayAt);
+
+    // Hybrid touch laptops match (any-pointer: coarse) and keep in-flow actions.
+    expect(query).toBe('(hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) and (prefers-reduced-motion: no-preference)');
+    expect(peekBlock).toMatch(/&:is\(:hover, :focus-within\) \{[\s\S]*\.play-icon \{\s*opacity: 0;/);
   });
 
   it('aligns the Peek overlay with the measured artwork', () => {

@@ -227,8 +227,10 @@
 }
 
 /* Peek: on a fine pointer the actions rise over the artwork on hover or focus.
-   Reduced motion keeps the in-flow, always-visible actions instead. */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+   Reduced motion, and any device that also has a coarse pointer (hybrid touch
+   laptops, where a tap can't hover first), keep the in-flow visible actions.
+   Browsers that can't parse the query also fall back to in-flow actions. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) and (prefers-reduced-motion: no-preference) {
   .grid-item.grid-item--has-actions {
     --grid-item-peek-duration: 250ms;
     --grid-item-peek-easing: cubic-bezier(0, 0, 0.4, 1);
@@ -243,8 +245,13 @@
       padding: var(--s2a-spacing-md);
       border-radius: var(--s2a-border-radius-xs);
       background: linear-gradient(to top, var(--s2a-color-transparent-black-72), var(--s2a-color-transparent-black-00) 55%);
+      z-index: 2;
       opacity: 0;
       pointer-events: none;
+      transition: opacity var(--grid-item-peek-duration) var(--grid-item-image-transform-easing);
+    }
+
+    .play-icon {
       transition: opacity var(--grid-item-peek-duration) var(--grid-item-image-transform-easing);
     }
 
@@ -282,6 +289,11 @@
 
       .grid-item__action {
         transform: none;
+      }
+
+      /* The video badge sits where the actions land; hide it while they show. */
+      .play-icon {
+        opacity: 0;
       }
     }
   }

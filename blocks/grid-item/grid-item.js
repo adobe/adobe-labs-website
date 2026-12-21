@@ -36,23 +36,27 @@ export const GRID_ITEM_IMAGE_BREAKPOINTS = [{ width: '960' }];
  * @property {boolean} [isVideo] True when authors set Is Video (Show Video Icon is an alias)
  * @property {string} [tryNowHref] Launch URL for a live experiment; adds Learn more
  *   and Try now actions to the card
- * @property {string} [status] Experiment status; an upcoming or unavailable status
- *   suppresses Try now
+ * @property {string} [status] Experiment status; Try now needs Live, Available,
+ *   Launched, Released or Published
  * @property {boolean} [peek] Show card actions (Learn more, plus Try now when
  *   eligible) even without a Try now URL
  */
 
-/** Statuses that must never show Try now (PRD: no launch for unreleased projects). */
-const NO_LAUNCH_STATUS = /^(upcoming|planned|coming[\s-]soon|unavailable|unpublished)\b/i;
+/**
+ * Statuses that allow Try now. Anything else (blank, Draft, Upcoming, unknown)
+ * shows Learn more only, so an unreleased project never gets a launch link.
+ */
+const LAUNCH_STATUS = /^(live|available|launched|released|published)$/i;
 
 /**
- * Whether a card with this status may offer Try now.
+ * Whether a card with this status may offer Try now. Requires an explicit,
+ * recognized launchable status.
  *
  * @param {string} [status]
  * @returns {boolean}
  */
 export function canLaunch(status) {
-  return !NO_LAUNCH_STATUS.test(String(status || '').trim());
+  return LAUNCH_STATUS.test(String(status || '').trim());
 }
 
 /**
@@ -246,7 +250,7 @@ export function buildGridItem(data = {}, root = document.createElement('div')) {
  * A `Try now` link row (or the `peek` variant) adds separate Learn more and
  * Try now actions; on fine-pointer devices they peek over the artwork on
  * hover or focus, elsewhere they are always shown below the card copy.
- * `Status: Upcoming` (or Planned, Unavailable, Unpublished) suppresses Try now.
+ * Try now also needs `Status: Live` (or Available, Launched, Released, Published).
  * Already-built cards (`.grid-item__main` present) are left as-is so nested
  * `loadBlock` from content-grid does not wipe `buildGridItem` output.
  *
