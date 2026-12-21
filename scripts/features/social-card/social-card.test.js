@@ -135,11 +135,30 @@ describe('contract with highlight (06)', () => {
 
   test('announces labs:social-card-ready with a reusable open/close API for 04 Share', () => {
     const ready = jest.fn();
+    const onWindow = jest.fn();
+    const shareCardReady = jest.fn();
     document.addEventListener(SOCIAL_CARD_READY_EVENT, ready);
+    window.addEventListener(SOCIAL_CARD_READY_EVENT, onWindow);
+    document.addEventListener(SHARE_CARD_READY_EVENT, shareCardReady);
     destroy = init();
     expect(ready).toHaveBeenCalledTimes(1);
-    const api = ready.mock.calls[0][0].detail;
+    const event = ready.mock.calls[0][0];
+    // Dispatched on document and not bubbling, so 04 must listen on document.
+    expect(event.target).toBe(document);
+    expect(event.bubbles).toBe(false);
+    expect(onWindow).not.toHaveBeenCalled();
+    // The raw API is the detail, not a wrapper.
+    const api = event.detail;
     expect(api).toBe(window.labs.socialCard);
+    expect(Object.keys(api).sort()).toEqual(['close', 'open']);
+    // 06's ready event and labs:share-card path still work on their own.
+    expect(shareCardReady).toHaveBeenCalledTimes(1);
+    expect(document.dispatchEvent(new CustomEvent(SHARE_CARD_EVENT, {
+      cancelable: true, detail: { text: QUOTE },
+    }))).toBe(false);
+    expect(document.querySelector('dialog.social-card h2').textContent).toBe(COPY.quoteTitle);
+    window.removeEventListener(SOCIAL_CARD_READY_EVENT, onWindow);
+    document.removeEventListener(SHARE_CARD_READY_EVENT, shareCardReady);
     api.close();
     api.open({ returnTo: document.getElementById('share') });
     api.open({});
