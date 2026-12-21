@@ -263,6 +263,29 @@ describe('passage context', () => {
     expect($('.comments__input').value).toBe('About B');
   });
 
+  it('keeps selections that share their first 1,000 characters separate', async () => {
+    const { comments } = await load();
+    const pending = deferred();
+    window.fetch = jest.fn(() => pending.promise);
+    const prefix = 'a'.repeat(1000);
+    comments.openCommentPanel({ passage: `${prefix} one` });
+    type($('.comments__input'), 'About one');
+    $('.comments__form').requestSubmit();
+
+    comments.openCommentPanel({ passage: `${prefix} two` });
+    expect($('.comments__passage-text').textContent).toBe(prefix);
+    expect($('.comments__input').value).toBe('');
+    expect($('.comments__input').readOnly).toBe(false);
+    type($('.comments__input'), 'About two');
+
+    pending.resolve(jsonResponse());
+    await flush();
+    expect(JSON.parse(window.fetch.mock.calls[0][1].body).passage).toBe(prefix);
+    expect($('.comments__input').value).toBe('About two');
+    comments.openCommentPanel({ passage: `${prefix} two` });
+    expect($('.comments__input').value).toBe('About two');
+  });
+
   it('restores a failed passage draft when that passage is reopened', async () => {
     const { comments } = await load();
     window.fetch = jest.fn(() => Promise.resolve({ ...jsonResponse(), ok: false, status: 500 }));

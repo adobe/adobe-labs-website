@@ -29,6 +29,9 @@ export const COMMENT_ACTION_ID = 'comment';
 export const DEFAULT_MAX_LENGTH = 2000;
 const MAX_LENGTH_CEILING = 10000;
 const PASSAGE_MAX_LENGTH = 1000;
+
+// Contexts are keyed by the full passage; only the shown/sent excerpt is cut.
+const excerpt = (key) => key.slice(0, PASSAGE_MAX_LENGTH);
 const NEAR_LIMIT = 100;
 
 export const COPY = Object.freeze({
@@ -57,7 +60,8 @@ const ICON = '<svg viewBox="0 0 20 20" width="20" height="20" focusable="false">
 const session = { passage: '', ui: null, handle: null };
 
 /**
- * Draft and in-flight send per context, keyed by passage text (`''` for a
+ * Draft and in-flight send per context, keyed by the full, untruncated
+ * passage text (`''` for a
  * general comment), so switching passages never reuses or drops another
  * passage's draft or pending send. Memory only; nothing is stored.
  * @type {Map<string, { draft: string, pending: object|null }>}
@@ -146,7 +150,7 @@ function renderPassage(ui) {
   label.textContent = COPY.passage;
   const quote = document.createElement('blockquote');
   quote.className = 'comments__passage-text';
-  quote.textContent = ui.key;
+  quote.textContent = excerpt(ui.key);
   ui.passage.append(label, quote);
 }
 
@@ -185,7 +189,7 @@ async function send(ui) {
   const result = await submitComment({
     endpoint: getCommentsEndpoint(),
     comment: text,
-    passage: key,
+    passage: excerpt(key),
   });
   if (context.pending !== token) return;
   context.pending = null;
@@ -334,7 +338,7 @@ export function openCommentPanel({
     || document.querySelector(`[data-bottom-bar-action="${COMMENT_ACTION_ID}"] .bottom-bar__action`);
   if (!launcher) return null;
   if (typeof passage === 'string') {
-    session.passage = passage.trim().slice(0, PASSAGE_MAX_LENGTH);
+    session.passage = passage.trim();
   }
 
   let ui = null;
