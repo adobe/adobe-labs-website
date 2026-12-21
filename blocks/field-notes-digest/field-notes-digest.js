@@ -40,11 +40,9 @@ export function parseNoteDate(value) {
 }
 
 function formatNoteDate(date) {
-  const sameYear = date.getUTCFullYear() === new Date().getUTCFullYear();
   return date.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
     timeZone: 'UTC',
   });
 }

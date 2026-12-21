@@ -214,7 +214,7 @@ describe('field-notes-digest', () => {
     expect(titles(block)[0]).toBe('What creatives are saying about custom filters');
   });
 
-  it('shows UTC editorial dates, month and day only in the current year', async () => {
+  it('shows UTC editorial dates with month and day only, regardless of year', async () => {
     const year = new Date().getUTCFullYear();
     window.fetch.mockResolvedValue({
       ok: true,
@@ -235,7 +235,8 @@ describe('field-notes-digest', () => {
     const times = block.querySelectorAll('time');
     expect(times[1]).toHaveAttribute('datetime', `${year}-02-15`);
     expect(times[1]).toHaveTextContent(/^Feb 15$/);
-    expect(times[2]).toHaveTextContent('Feb 15, 2020');
+    expect(times[2]).toHaveAttribute('datetime', '2020-02-15');
+    expect(times[2]).toHaveTextContent(/^Feb 15$/);
   });
 
   it('reads offset-less ISO timestamps as UTC for sort and display', async () => {
