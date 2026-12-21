@@ -9,7 +9,7 @@
  * Moving the slider only chooses an answer. Readers must press the button to
  * submit, and success shows only after the service confirms it.
  */
-import { getAuthoredCells, getCellLinkHref, getCellText } from '../../scripts/utils/utils.js';
+import { getAuthoredCells, getCellText } from '../../scripts/utils/utils.js';
 import { getStanceEndpoint, sendStance } from '../../scripts/services/stance.js';
 
 const COPY = {
@@ -119,7 +119,9 @@ export default async function decorate(block) {
   const cells = getAuthoredCells(block);
   const heading = getCellText(cells.heading) || COPY.heading;
   const statement = getCellText(cells.statement);
-  const authoredEndpoint = getCellLinkHref(cells.endpoint) || getCellText(cells.endpoint);
+  // Raw href, not `.href`, so relative or placeholder links don't resolve against the page.
+  const linkHref = cells.endpoint?.querySelector('a[href]')?.getAttribute('href') || '';
+  const authoredEndpoint = linkHref.trim() || getCellText(cells.endpoint);
   const endpoint = getStanceEndpoint(authoredEndpoint);
 
   instance += 1;

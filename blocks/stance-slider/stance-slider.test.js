@@ -65,7 +65,7 @@ describe('stance-slider block', () => {
   });
 
   it('builds a labeled slider that reads its value as words', async () => {
-    const block = createBlock({ Statement: STATEMENT, Endpoint: `<a href="${ENDPOINT}">${ENDPOINT}</a>` });
+    const block = createBlock({ Statement: STATEMENT, Endpoint: `<a href="${ENDPOINT}">Research service</a>` });
     await decorate(block);
 
     const range = within(block).getByRole('slider', { name: 'How strongly do you agree?' });
@@ -177,6 +177,9 @@ describe('stance-slider block', () => {
     ['no endpoint', {}],
     ['a placeholder endpoint', { Endpoint: 'TBD' }],
     ['an "off" endpoint', { Endpoint: 'off' }],
+    ['a relative link', { Endpoint: '<a href="/stance">Stance endpoint</a>' }],
+    ['a linked placeholder', { Endpoint: '<a href="TBD">TBD</a>' }],
+    ['an https: placeholder', { Endpoint: 'https:placeholder' }],
   ])('is disabled with an honest note for %s', async (_, fields) => {
     const block = createBlock({ Statement: STATEMENT, ...fields });
     await decorate(block);

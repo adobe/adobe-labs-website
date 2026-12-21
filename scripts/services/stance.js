@@ -23,6 +23,8 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 export function resolveStanceEndpoint(endpoint) {
   const value = (endpoint || '').trim();
   if (!value || value.toLowerCase() === 'off') return '';
+  // Require a literal scheme prefix so `https:placeholder` or `/path` never parse as URLs.
+  if (!/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)([:/?#]|$))/i.test(value)) return '';
   try {
     const url = new URL(value);
     if (url.protocol === 'https:') return url.href;
@@ -83,7 +85,7 @@ export async function sendStance({ endpoint, payload, timeout = STANCE_TIMEOUT }
       credentials: 'omit',
       signal: controller.signal,
     });
-    if (!resp.ok || resp.redirected) return failed;
+    if (!resp.ok || resp.redirected || resp.type === 'opaqueredirect') return failed;
     if (!(resp.headers?.get('content-type') || '').includes('application/json')) return failed;
     const data = await resp.json();
     if (!data || typeof data !== 'object' || data.ok === false || data.error) return failed;

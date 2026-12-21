@@ -28,7 +28,8 @@ describe('stance service', () => {
   it('accepts only explicit https endpoints, or http on localhost', () => {
     expect(resolveStanceEndpoint(ENDPOINT)).toBe(ENDPOINT);
     expect(resolveStanceEndpoint('http://localhost:3000/stance')).toBe('http://localhost:3000/stance');
-    ['', 'off', 'OFF', 'TBD', '/api/stance', 'http://research.example.com/stance', 'ftp://example.com/a']
+    ['', 'off', 'OFF', 'TBD', '/api/stance', 'https:placeholder', 'https:/research.example.com',
+      'http://localhost.evil.com/stance', '//research.example.com/stance', 'http://research.example.com/stance', 'ftp://example.com/a']
       .forEach((value) => expect(resolveStanceEndpoint(value)).toBe(''));
     // eslint-disable-next-line no-script-url
     expect(resolveStanceEndpoint('javascript:alert(1)')).toBe('');
@@ -57,6 +58,7 @@ describe('stance service', () => {
 
   it.each([
     ['a redirect', () => Promise.resolve(response({ redirected: true }))],
+    ['an opaque redirect', () => Promise.resolve({ ...response(), type: 'opaqueredirect' })],
     ['a blocked redirect', () => Promise.reject(new TypeError('redirect'))],
     ['an HTML 200 page', () => Promise.resolve(response({ type: 'text/html', body: '<html>' }))],
     ['unparseable JSON', () => Promise.resolve(response({ body: 'oops' }))],
