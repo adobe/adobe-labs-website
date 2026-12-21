@@ -150,6 +150,19 @@ describe('grid-item research-next variant', () => {
     expect(block.querySelector('.grid-item__research-action').hidden).toBe(true);
   });
 
+  it('renders the copy but hides the CTA when the fragment cannot be decoded', async () => {
+    const block = mount('research-next', [['<h2>What should we research next?</h2><p>Share which topics you would like to explore.</p><p><a href="#vote%">Vote on topics</a></p>']]);
+    await decorate(block);
+    const view = within(block);
+    expect(view.getByRole('heading', { level: 2, name: 'What should we research next?' })).toBeTruthy();
+    expect(view.getByText('Share which topics you would like to explore.')).toBeTruthy();
+    expect(block.querySelector('.grid-item__research-action').hidden).toBe(true);
+
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    block.querySelector('a').dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it('hides the card when no safe link is authored', async () => {
     const block = mount('research-next', [['<h2>What should we research next?</h2><p><a href="javascript:alert(1)">Vote</a></p>']]);
     await decorate(block);

@@ -195,14 +195,20 @@ function buildComingSoon(block) {
 }
 
 /**
- * Id of the same-page fragment `link` points to, or '' for any other URL.
+ * Id of the same-page fragment `link` points to, '' for any other URL,
+ * or null when the fragment cannot be decoded (an unavailable target).
  * @param {HTMLAnchorElement} link
- * @returns {string}
+ * @returns {string|null}
  */
 function getSamePageFragment(link) {
   const url = new URL(link.href, window.location.href);
   if (url.origin !== window.location.origin || url.pathname !== window.location.pathname) return '';
-  return url.hash ? decodeURIComponent(url.hash.slice(1)) : '';
+  if (!url.hash) return '';
+  try {
+    return decodeURIComponent(url.hash.slice(1));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -214,6 +220,10 @@ function getSamePageFragment(link) {
  */
 function guardAnchorTarget(link, action) {
   const id = getSamePageFragment(link);
+  if (id === null) {
+    action.hidden = true;
+    return;
+  }
   if (!id) return;
   const sync = () => {
     const found = Boolean(document.getElementById(id));
@@ -236,8 +246,8 @@ function guardAnchorTarget(link, action) {
 function focusAnchorTarget(link, action) {
   link.addEventListener('click', (event) => {
     const id = getSamePageFragment(link);
-    if (!id) return;
-    const target = document.getElementById(id);
+    if (id === '') return;
+    const target = id && document.getElementById(id);
     if (!target) {
       event.preventDefault();
       action.hidden = true;
