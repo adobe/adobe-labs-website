@@ -1,0 +1,204 @@
+/*
+ * Private reactions for the Labs bottom bar (PRD spec-reactions). Loaded
+ * only when page metadata `labs-bottom-bar` and `labs-reactions` are `on`.
+ * See scripts/features/reactions/reactions.js.
+ */
+
+.reactions {
+  --reactions-option-size: 4.5rem;
+  --reactions-gap: var(--s2a-spacing-sm);
+  --reactions-ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.2);
+
+  position: relative;
+  display: flex;
+  align-items: center;
+
+  @media (width < 48rem) {
+    --reactions-option-size: 3.5rem;
+
+    /* Position the fan from the bar, which is centred in the viewport. */
+    position: static;
+  }
+}
+
+@media (width < 48rem) {
+  .bottom-bar__item:has(> .reactions) {
+    position: static;
+  }
+}
+
+.reactions__launcher-icon {
+  align-items: center;
+  justify-content: center;
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+.reactions--pending .reactions__launcher {
+  cursor: progress;
+}
+
+.reactions__fan {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(100% + var(--reactions-gap));
+  inset-inline-start: calc(-1 * var(--s2a-spacing-xs));
+  display: flex;
+  align-items: stretch;
+  gap: var(--s2a-spacing-3xs, 0.125rem);
+  box-sizing: border-box;
+  padding: var(--s2a-spacing-2xs, 0.25rem);
+  border-radius: var(--s2a-border-radius-xl, 1.5rem);
+  background-color: var(--s2a-color-background-default);
+  color: var(--s2a-color-content-default);
+  box-shadow: var(--bottom-bar-shadow);
+
+  &[hidden] {
+    display: none;
+  }
+
+  /* Hover bridge across the gap above the launcher. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 100%;
+    block-size: var(--reactions-gap);
+  }
+
+  @media (width < 48rem) {
+    inset-inline-start: 50%;
+    max-inline-size: calc(100vw - (2 * var(--s2a-spacing-xs)));
+    translate: -50% 0;
+
+    &:dir(rtl) {
+      translate: 50% 0;
+    }
+  }
+
+  @media (forced-colors: active) {
+    border: 1px solid CanvasText;
+  }
+}
+
+.reactions__emoji {
+  display: inline-block;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.reactions__option-label {
+  font-size: var(--s2a-typography-font-size-body-xs, 0.75rem);
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.reactions__option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s2a-spacing-2xs, 0.25rem);
+  box-sizing: border-box;
+  inline-size: var(--reactions-option-size);
+  min-block-size: var(--bottom-bar-item-size, 2.75rem);
+  padding: var(--s2a-spacing-xs) var(--s2a-spacing-3xs, 0.125rem);
+  border: 0;
+  border-radius: var(--s2a-border-radius-lg, 1rem);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--bottom-bar-hover-background);
+  }
+
+  &:focus-visible {
+    outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+    outline-offset: calc(-1 * var(--s2a-border-width-md));
+  }
+
+  &[aria-pressed="true"] {
+    background-color: var(--bottom-bar-hover-background);
+    box-shadow: inset 0 0 0 var(--s2a-border-width-md) currentcolor;
+
+    .reactions__option-label {
+      font-weight: 700;
+    }
+
+    @media (forced-colors: active) {
+      outline: var(--s2a-border-width-md) solid Highlight;
+      outline-offset: calc(-1 * var(--s2a-border-width-md));
+    }
+  }
+
+  &[aria-disabled="true"] {
+    cursor: progress;
+  }
+}
+
+@media (width < 48rem) {
+  .reactions__emoji {
+    font-size: 1.3rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reactions__option {
+    transition: background-color 0.13s ease;
+
+    .reactions__emoji {
+      transition: transform 0.2s var(--reactions-ease-spring);
+    }
+
+    &:hover .reactions__emoji {
+      transform: scale(1.25) translateY(-0.1875rem);
+    }
+
+    &:active .reactions__emoji {
+      transform: scale(0.9);
+    }
+  }
+
+  .reactions__fan:not([hidden]) {
+    animation: reactions-fan-in 0.18s ease both;
+
+    .reactions__option {
+      animation: reactions-option-in 0.32s var(--reactions-ease-spring) both;
+      animation-delay: calc(var(--reactions-index, 0) * 35ms);
+    }
+  }
+
+  .reactions__launcher--popped .reactions__launcher-icon {
+    animation: reactions-pop 0.45s var(--reactions-ease-spring);
+  }
+}
+
+@keyframes reactions-fan-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes reactions-option-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.875rem) scale(0.5);
+  }
+}
+
+@keyframes reactions-pop {
+  0% {
+    transform: scale(0.4);
+  }
+
+  60% {
+    transform: scale(1.35);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
