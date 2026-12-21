@@ -29,6 +29,7 @@ describe('comments endpoint', () => {
     expect(normalizeEndpoint(ENDPOINT)).toBe(ENDPOINT);
     expect(normalizeEndpoint('http://127.0.0.1:3000/c')).toBe('http://127.0.0.1:3000/c');
     ['', 'off', 'Off', 'TBD', '/api/comments', 'comments', 'http://example.com/c', 'https:example.com',
+      'https://user:pass@feedback.example.com/c', 'https://user@feedback.example.com/c',
       // eslint-disable-next-line no-script-url
       'javascript:alert(1)'].forEach((value) => {
       expect(normalizeEndpoint(value)).toBe('');
@@ -54,7 +55,7 @@ describe('submitComment', () => {
     const [url, init] = window.fetch.mock.calls[0];
     expect(url).toBe(ENDPOINT);
     expect(init).toEqual(expect.objectContaining({
-      method: 'POST', redirect: 'error', credentials: 'omit', signal: expect.any(Object),
+      method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal: expect.any(Object),
     }));
     expect(JSON.parse(init.body)).toEqual({
       comment: 'Nice work', page: '/research/sample', title: 'Sample article', passage: 'Quoted',
@@ -74,6 +75,7 @@ describe('submitComment', () => {
     ['an HTML 200', () => Promise.resolve(response({ type: 'text/html', body: new Error('not json') }))],
     ['a 500', () => Promise.resolve(response({ ok: false, status: 500 }))],
     ['ok: false', () => Promise.resolve(response({ body: { ok: false } }))],
+    ['a JSON array', () => Promise.resolve(response({ body: [] }))],
     ['an error body', () => Promise.resolve(response({ body: { error: 'rejected' } }))],
     ['unparseable JSON', () => Promise.resolve(response({ body: new Error('bad json') }))],
     ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],

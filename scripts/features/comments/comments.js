@@ -50,13 +50,33 @@ export const COPY = Object.freeze({
 const ICON = '<svg viewBox="0 0 20 20" width="20" height="20" focusable="false"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 
 /**
- * In-memory session for this page view. `ui` is the mounted form, if any.
- * @type {{ draft: string, passage: string, pending: object|null,
- *   ui: object|null, handle: object|null }}
+ * In-memory session for this page view. `passage` is the current context
+ * (`''` for a general comment); `ui` is the mounted form, if any.
+ * @type {{ passage: string, ui: object|null, handle: object|null }}
  */
-const session = {
-  draft: '', passage: '', pending: null, ui: null, handle: null,
-};
+const session = { passage: '', ui: null, handle: null };
+
+/**
+ * Draft and in-flight send per context, keyed by passage text (`''` for a
+ * general comment), so switching passages never reuses or drops another
+ * passage's draft or pending send. Memory only; nothing is stored.
+ * @type {Map<string, { draft: string, pending: object|null }>}
+ */
+const contexts = new Map();
+
+function contextFor(key) {
+  if (!contexts.has(key)) contexts.set(key, { draft: '', pending: null });
+  return contexts.get(key);
+}
+
+/**
+ * @returns {boolean} True only when the page opts in (`labs-comments: on`)
+ *   and `comments-endpoint` is valid.
+ */
+export function isCommentsEnabled() {
+  if (getMetadata('labs-comments').trim().toLowerCase() !== 'on') return false;
+  return Boolean(getCommentsEndpoint());
+}
 
 let unregister = null;
 let uid = 0;
@@ -119,19 +139,30 @@ function setBusy(ui, busy) {
 
 function renderPassage(ui) {
   ui.passage.replaceChildren();
-  ui.passage.hidden = !session.passage;
-  if (!session.passage) return;
+  ui.passage.hidden = !ui.key;
+  if (!ui.key) return;
   const label = document.createElement('p');
   label.className = 'comments__passage-label';
   label.textContent = COPY.passage;
   const quote = document.createElement('blockquote');
   quote.className = 'comments__passage-text';
-  quote.textContent = session.passage;
+  quote.textContent = ui.key;
   ui.passage.append(label, quote);
 }
 
+function showContext(ui, key) {
+  const context = contextFor(key);
+  ui.key = key;
+  ui.textarea.value = context.draft;
+  renderPassage(ui);
+  updateCount(ui);
+  setBusy(ui, Boolean(context.pending));
+}
+
 async function send(ui) {
-  if (session.pending) return;
+  const { key } = ui;
+  const context = contextFor(key);
+  if (context.pending) return;
   const text = ui.textarea.value;
   if (!text.trim()) {
     setError(ui, COPY.empty);
@@ -145,9 +176,8 @@ async function send(ui) {
   }
 
   const token = {};
-  const hadPassage = Boolean(session.passage);
-  session.pending = token;
-  session.draft = text;
+  context.pending = token;
+  context.draft = text;
   setError(ui, '');
   ui.status.textContent = '';
   setBusy(ui, true);
@@ -155,30 +185,30 @@ async function send(ui) {
   const result = await submitComment({
     endpoint: getCommentsEndpoint(),
     comment: text,
-    passage: session.passage,
+    passage: key,
   });
-  if (session.pending !== token) return;
-  session.pending = null;
+  if (context.pending !== token) return;
+  context.pending = null;
 
-  const current = session.ui;
   if (result.ok) {
-    session.draft = '';
-    session.passage = '';
+    if (key) contexts.delete(key);
+    else context.draft = '';
+    if (session.passage === key) session.passage = '';
   }
   const message = (() => {
     if (!result.ok) return COPY.failure;
-    return hadPassage ? COPY.passageSuccess : COPY.success;
+    return key ? COPY.passageSuccess : COPY.success;
   })();
 
+  // The form may now show another passage; then announce through the bar.
+  const current = session.ui && session.ui.key === key ? session.ui : null;
   if (!current) {
     announceBottomBar(message);
     return;
   }
   setBusy(current, false);
   if (result.ok) {
-    current.textarea.value = '';
-    renderPassage(current);
-    updateCount(current);
+    showContext(current, session.passage);
     current.status.textContent = message;
   } else {
     // role="alert" announces it; focus stays where the reader left it.
@@ -234,7 +264,6 @@ function buildForm(body) {
   textarea.required = true;
   textarea.autocomplete = 'off';
   textarea.setAttribute('aria-describedby', `${id}-error ${id}-count`);
-  textarea.value = session.draft;
 
   const counter = document.createElement('p');
   counter.className = 'comments__count';
@@ -269,15 +298,14 @@ function buildForm(body) {
   body.append(root);
 
   const ui = {
-    root, form, textarea, counter, countStatus, error, status, submit, submitLabel, passage, max, band: 'ok',
+    root, form, textarea, counter, countStatus, error, status, submit, submitLabel, passage, max, band: 'ok', key: '',
   };
-  renderPassage(ui);
-  updateCount(ui);
-  if (session.pending) setBusy(ui, true);
+  showContext(ui, session.passage);
 
   textarea.addEventListener('input', () => {
-    if (session.pending) return;
-    session.draft = textarea.value;
+    const context = contextFor(ui.key);
+    if (context.pending) return;
+    context.draft = textarea.value;
     updateCount(ui, { announce: true });
     if (ui.error.textContent && textarea.value.trim() && textarea.value.length <= ui.max) setError(ui, '');
     if (ui.status.textContent) ui.status.textContent = '';
@@ -294,16 +322,18 @@ function buildForm(body) {
  * @param {{ trigger?: HTMLElement, passage?: string, focus?: string,
  *   open?: function }} [options] `open` defaults to `openBottomBarPanel`
  *   (the bar action passes `ctx.openPanel`).
- * @returns {object|null} Panel handle, or null when comments are unavailable.
+ * @returns {object|null} Panel handle, or null when comments are unavailable
+ *   (`labs-comments` not `on` or no valid endpoint), so external callers
+ *   such as the highlight toolbar can't bypass the page opt-in.
  */
 export function openCommentPanel({
   trigger, passage, focus, open = openBottomBarPanel,
 } = {}) {
-  if (!getCommentsEndpoint()) return null;
+  if (!isCommentsEnabled()) return null;
   const launcher = trigger
     || document.querySelector(`[data-bottom-bar-action="${COMMENT_ACTION_ID}"] .bottom-bar__action`);
   if (!launcher) return null;
-  if (typeof passage === 'string' && !session.pending) {
+  if (typeof passage === 'string') {
     session.passage = passage.trim().slice(0, PASSAGE_MAX_LENGTH);
   }
 
@@ -341,7 +371,7 @@ export default function initComments() {
     label: COPY.action,
     icon: ICON,
     order: BOTTOM_BAR_ORDER.comment,
-    isAvailable: () => Boolean(getCommentsEndpoint()),
+    isAvailable: isCommentsEnabled,
     onActivate: (event, ctx) => {
       const trigger = event.currentTarget;
       if (trigger.getAttribute('aria-expanded') === 'true' && session.handle) {

@@ -6,10 +6,10 @@
  * Proposed contract (to be confirmed with the service owner):
  * Request: `POST <endpoint>` with JSON
  * `{ comment, page, title, passage? }`. `page` is the path only (no query
- * or hash). No name, email, account, cookie or other personal data is sent,
+ * or hash) and no Referer is sent. No name, email, account, cookie or other personal data is sent,
  * and nothing is stored on the device.
  * Response: delivered only for a 2xx, non-redirected `application/json`
- * response whose body parses and has neither `ok: false` nor `error`.
+ * response whose body parses to an object (not an array) and has neither `ok: false` nor `error`.
  * Comments are private feedback to the Labs team; there is no read endpoint
  * and other readers' comments are never shown.
  */
@@ -28,6 +28,8 @@ export function normalizeEndpoint(value) {
   if (!raw || !/^https?:\/\//i.test(raw)) return '';
   try {
     const url = new URL(raw);
+    // Fetch rejects URLs with embedded credentials.
+    if (url.username || url.password) return '';
     if (url.protocol === 'https:') return url.href;
     if (url.protocol === 'http:' && LOCAL_HOSTS.includes(url.hostname)) return url.href;
     return '';
@@ -71,13 +73,14 @@ export async function submitComment({
       body: JSON.stringify(payload),
       redirect: 'error',
       credentials: 'omit',
+      referrerPolicy: 'no-referrer',
       signal: controller.signal,
     });
     if (!resp || !resp.ok || resp.redirected || resp.type === 'opaqueredirect') return failure;
     const type = resp.headers?.get?.('content-type') || '';
     if (!type.toLowerCase().includes('application/json')) return failure;
     const body = await resp.json();
-    if (!body || typeof body !== 'object') return failure;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return failure;
     if (body.ok === false || body.error) return failure;
     return { ok: true };
   } catch {

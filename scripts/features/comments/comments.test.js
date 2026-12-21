@@ -25,7 +25,9 @@ const deferred = () => {
 const flush = () => new Promise((r) => { setTimeout(r, 0); });
 const $ = (sel) => document.querySelector(sel);
 
-async function load(meta = { 'comments-endpoint': ENDPOINT }) {
+const ON = { 'labs-comments': 'on' };
+
+async function load(meta = { ...ON, 'comments-endpoint': ENDPOINT }) {
   setMeta(meta);
   document.body.innerHTML = '<header></header><main><p>Article</p></main><footer></footer>';
   jest.resetModules();
@@ -60,12 +62,30 @@ afterEach(() => {
 });
 
 describe('availability', () => {
-  it.each([[{}], [{ 'comments-endpoint': 'TBD' }], [{ 'comments-endpoint': 'off' }], [{ 'comments-endpoint': '/api/comments' }]])(
+  it.each([
+    [ON],
+    [{ ...ON, 'comments-endpoint': 'TBD' }],
+    [{ ...ON, 'comments-endpoint': 'off' }],
+    [{ ...ON, 'comments-endpoint': '/api/comments' }],
+    [{ ...ON, 'comments-endpoint': 'https://user:pass@feedback.example.com/c' }],
+  ])(
     'does not render Comment without a valid endpoint (%o)',
     async (meta) => {
       const { comments } = await load(meta);
       expect(launcher()).toBeNull();
       expect(comments.openCommentPanel()).toBeNull();
+    },
+  );
+
+  it.each([[{}], [{ 'labs-comments': 'off' }]])(
+    'stays off without the labs-comments opt-in, even for external callers (%o)',
+    async (meta) => {
+      const { comments } = await load({ ...meta, 'comments-endpoint': ENDPOINT });
+      window.fetch = jest.fn();
+      expect(launcher()).toBeNull();
+      expect(comments.openCommentPanel({ trigger: document.querySelector('main p'), passage: 'Quoted' })).toBeNull();
+      expect($('.comments-panel')).toBeNull();
+      expect(window.fetch).not.toHaveBeenCalled();
     },
   );
 
@@ -112,7 +132,7 @@ describe('comment form', () => {
   });
 
   it('counts characters live and blocks comments over the limit', async () => {
-    await load({ 'comments-endpoint': ENDPOINT, 'comments-max-length': '10' });
+    await load({ ...ON, 'comments-endpoint': ENDPOINT, 'comments-max-length': '10' });
     window.fetch = jest.fn();
     const { textarea, form, error } = openForm();
     type(textarea, 'abc');
@@ -161,6 +181,17 @@ describe('comment form', () => {
     expect(textarea.value).toBe('');
   });
 
+  it('keeps the draft when the service answers with a JSON array', async () => {
+    await load();
+    window.fetch = jest.fn(() => Promise.resolve(jsonResponse([])));
+    const { textarea, form, error } = openForm();
+    type(textarea, 'Keep me');
+    form.requestSubmit();
+    await flush();
+    expect(error).toHaveTextContent('We couldn’t send your feedback. Please try again.');
+    expect(textarea.value).toBe('Keep me');
+  });
+
   it('keeps the draft in memory (not storage) across close and reopen', async () => {
     await load();
     const setItem = jest.spyOn(Storage.prototype, 'setItem');
@@ -205,6 +236,46 @@ describe('comment form', () => {
 });
 
 describe('passage context', () => {
+  it('keeps each passage draft and pending send separate', async () => {
+    const { comments } = await load();
+    const pending = deferred();
+    window.fetch = jest.fn(() => pending.promise);
+    comments.openCommentPanel({ passage: 'Passage A' });
+    type($('.comments__input'), 'About A');
+    $('.comments__form').requestSubmit();
+
+    comments.openCommentPanel({ passage: 'Passage B' });
+    expect($('.comments__passage-text')).toHaveTextContent('Passage B');
+    expect($('.comments__input').value).toBe('');
+    expect($('.comments__input').readOnly).toBe(false);
+    type($('.comments__input'), 'About B');
+
+    pending.resolve(jsonResponse());
+    await flush();
+    expect(JSON.parse(window.fetch.mock.calls[0][1].body)).toEqual(expect.objectContaining({ comment: 'About A', passage: 'Passage A' }));
+    expect($('.bottom-bar__toast')).toHaveTextContent('Thanks for sharing your feedback on this passage.');
+    expect($('.comments__passage-text')).toHaveTextContent('Passage B');
+    expect($('.comments__input').value).toBe('About B');
+
+    comments.openCommentPanel({ passage: 'Passage A' });
+    expect($('.comments__input').value).toBe('');
+    comments.openCommentPanel({ passage: 'Passage B' });
+    expect($('.comments__input').value).toBe('About B');
+  });
+
+  it('restores a failed passage draft when that passage is reopened', async () => {
+    const { comments } = await load();
+    window.fetch = jest.fn(() => Promise.resolve({ ...jsonResponse(), ok: false, status: 500 }));
+    comments.openCommentPanel({ passage: 'Passage A' });
+    type($('.comments__input'), 'About A');
+    $('.comments__form').requestSubmit();
+    await flush();
+    comments.openCommentPanel({ passage: 'Passage B' });
+    expect($('.comments__input').value).toBe('');
+    comments.openCommentPanel({ passage: 'Passage A' });
+    expect($('.comments__input').value).toBe('About A');
+  });
+
   it('shows the passage as text and sends it with the comment', async () => {
     const { comments } = await load();
     window.fetch = jest.fn(() => Promise.resolve(jsonResponse()));
