@@ -33,11 +33,11 @@ const NOTES = [
   ),
 ].join('');
 
-function setup(html = NOTES, { withHeader = true } = {}) {
+function setup(html = NOTES, { withHeader = true, aside = '' } = {}) {
   document.body.innerHTML = `<main><div class="section">
     ${withHeader ? `<div class="page-header">
       <div><div><h1>Field Notes</h1></div></div>
-      <div><div><p>What’s changed on Adobe Labs.</p></div><div></div></div>
+      <div><div><p>What’s changed on Adobe Labs.</p></div><div>${aside}</div></div>
     </div>` : ''}
     <div class="field-notes">${html}</div>
   </div></main>`;
@@ -101,7 +101,30 @@ describe('field-notes block', () => {
 
   it('falls back to rendering filters in the block without a page-header', () => {
     const { block } = setup(NOTES, { withHeader: false });
-    expect(within(block).getByRole('group', { name: 'Filter by:' })).toBeInTheDocument();
+    const group = within(block).getByRole('group', { name: 'Filter by:' });
+    expect(group.parentElement).toHaveClass('field-notes__heading');
+  });
+
+  it.each([
+    ['jump links', '<p>On this page</p><ul><li><a href="#a">A</a></li><li><a href="#b">B</a></li></ul>', '.page-header__jump'],
+    ['a caption', '<p>Updated monthly</p>', '.page-header__aside'],
+  ])('leaves a page-header with %s untouched and filters at the top of the feed', (_, aside, kept) => {
+    const { block, header } = setup(NOTES, { aside });
+    expect(header.querySelector(kept)).toBeInTheDocument();
+    expect(header).not.toHaveClass('page-header--field-notes');
+    expect(within(header).queryByRole('group', { name: 'Filter by:' })).toBeNull();
+    const group = within(block).getByRole('group', { name: 'Filter by:' });
+    expect(group.parentElement).toHaveClass('field-notes__heading');
+  });
+
+  it('reserves authored note ids before generating fallback slugs', () => {
+    // The newer note slugifies to the older note's authored id, and sorts first.
+    const { block } = setup([
+      row('2027-01-01', 'Research · Notes', '<h3 id="pricing">Older pricing note</h3>'),
+      row('2027-03-01', 'Research · Notes', '<p>Pricing</p>'),
+    ].join(''));
+    expect(block.querySelector('#pricing h4')).toHaveTextContent('Older pricing note');
+    expect(block.querySelector('#pricing-2 h4')).toHaveTextContent('Pricing');
   });
 
   it('filters notes, updates pressed state, heading and polite status without moving focus', () => {

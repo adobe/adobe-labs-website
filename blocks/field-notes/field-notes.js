@@ -75,6 +75,7 @@ function readNote(row, index) {
 
   return {
     index,
+    authoredId: heading?.id?.trim() || '',
     id: heading?.id?.trim() || slugify(title) || `note-${index + 1}`,
     title,
     titleSource,
@@ -156,7 +157,7 @@ function buildToggle(note) {
 }
 
 function buildNote(note, usedIds) {
-  const id = uniqueId(note.id, usedIds);
+  const { id } = note;
 
   const item = el('li', 'field-notes__item');
   item.dataset.kind = note.kind;
@@ -238,29 +239,31 @@ function buildFilters(categories, blockId) {
 }
 
 /**
- * Places the filters in the nearest preceding page-header (the Research
- * masthead) so they share its right gutter. Falls back to the top of the block.
+ * Places the filters in the right gutter of the nearest preceding page-header,
+ * but only when that slot is empty (no jump links or caption authored).
+ * Otherwise the header is left untouched and the filters sit at the top of
+ * the feed, beside "Latest notes".
  */
-function mountFilters(block, nav) {
+function mountFilters(block, nav, headingRow) {
   const root = block.closest('main') ?? block.ownerDocument;
   const header = [...root.querySelectorAll('.page-header')]
     // eslint-disable-next-line no-bitwise
     .filter((h) => h.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)
     .at(-1);
-  if (!header) {
-    const wrap = el('div', 'field-notes__masthead');
-    wrap.append(nav);
-    block.prepend(wrap);
+  const row = header?.querySelector(':scope > .page-header__row');
+  const occupied = row?.querySelector(':scope > .page-header__aside, :scope > .page-header__jump');
+  if (!header || occupied) {
+    headingRow.append(nav);
     return;
   }
   header.classList.add('page-header--field-notes');
-  let row = header.querySelector(':scope > .page-header__row');
-  if (!row) {
-    row = el('div', 'page-header__row');
-    header.append(row);
+  if (row) {
+    row.append(nav);
+  } else {
+    const newRow = el('div', 'page-header__row');
+    newRow.append(nav);
+    header.append(newRow);
   }
-  row.querySelector(':scope > .page-header__aside, :scope > .page-header__jump')?.remove();
-  row.append(nav);
 }
 
 function openFromHash(block, showNotes) {
@@ -316,6 +319,11 @@ export default function decorate(block) {
   empty.hidden = true;
   feed.append(headingRow, status, empty);
 
+  // Authored ids are deep links that may already be shared, so reserve them all
+  // before any generated slug can claim one.
+  notes.filter((n) => n.authoredId).forEach((n) => { n.id = uniqueId(n.authoredId, usedIds); });
+  notes.filter((n) => !n.authoredId).forEach((n) => { n.id = uniqueId(n.id, usedIds); });
+
   const months = [];
   notes.forEach((note) => {
     const key = monthKey(note);
@@ -368,7 +376,7 @@ export default function decorate(block) {
   });
 
   block.replaceChildren(feed);
-  mountFilters(block, nav);
+  mountFilters(block, nav, headingRow);
   showNotes('all', false);
   // Only announce counts after a visitor filters, not on page load.
   status.textContent = '';
