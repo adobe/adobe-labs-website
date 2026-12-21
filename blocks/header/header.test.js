@@ -4,10 +4,15 @@
 import { within } from '@testing-library/dom';
 import { getMetadata } from '../../scripts/aem.js';
 import { loadFragment } from '../fragment/fragment.js';
+import { openAskLabs } from '../../scripts/features/ask-labs/ask-labs.js';
 import decorate from './header.js';
 
 jest.mock('../../scripts/aem.js', () => ({
   getMetadata: jest.fn(() => ''),
+}));
+
+jest.mock('../../scripts/features/ask-labs/ask-labs.js', () => ({
+  openAskLabs: jest.fn(),
 }));
 
 jest.mock('../fragment/fragment.js', () => ({
@@ -662,5 +667,112 @@ describe('header block', () => {
     expect(within(block).getByRole('link', { name: 'Subscribe' })).toHaveAttribute('href', '/subscribe');
     expect(within(block).getByRole('link', { name: 'Subscribe' })).not.toHaveClass('header__cta');
     expect(within(block).getByRole('link', { name: 'Join' })).toHaveClass('header__cta');
+  });
+  it('has no Ask Adobe Labs button without an assistant endpoint', async () => {
+    const block = await decorateHeader();
+
+    expect(within(block).queryByRole('button', { name: 'Ask Adobe Labs' })).toBeNull();
+    // No whitespace-only line where the launcher would go.
+    expect(block.innerHTML).toMatch(/<\/nav>\n[ \t]*\S/);
+  });
+
+  it('cancels a pending Ask Adobe Labs open when focus moves on', async () => {
+    getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? 'https://assistant.adobe.io/ask' : ''));
+    const block = await decorateHeader();
+    const launcher = within(block).getByRole('button', { name: 'Ask Adobe Labs' });
+    const other = document.createElement('button');
+    document.body.append(other);
+
+    launcher.focus();
+    launcher.click();
+    other.focus();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    expect(openAskLabs).not.toHaveBeenCalled();
+    other.remove();
+  });
+
+  it('cancels a pending Ask Adobe Labs open when focus leaves the launcher to the page', async () => {
+    getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? 'https://assistant.adobe.io/ask' : ''));
+    const block = await decorateHeader();
+    const launcher = within(block).getByRole('button', { name: 'Ask Adobe Labs' });
+
+    launcher.focus();
+    launcher.click();
+    launcher.blur();
+    expect(document.activeElement).toBe(document.body);
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    expect(openAskLabs).not.toHaveBeenCalled();
+  });
+
+  it('opens from a focused launcher that keeps focus', async () => {
+    getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? 'https://assistant.adobe.io/ask' : ''));
+    const block = await decorateHeader();
+    const launcher = within(block).getByRole('button', { name: 'Ask Adobe Labs' });
+
+    launcher.focus();
+    launcher.click();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    expect(openAskLabs).toHaveBeenCalledWith({ launcher, endpoint: 'https://assistant.adobe.io/ask' });
+  });
+
+  it('cancels a pending Ask Adobe Labs open when the header is disconnected', async () => {
+    getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? 'https://assistant.adobe.io/ask' : ''));
+    const block = await decorateHeader();
+    const launcher = within(block).getByRole('button', { name: 'Ask Adobe Labs' });
+
+    launcher.click();
+    block.remove();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    expect(openAskLabs).not.toHaveBeenCalled();
+  });
+
+  it('opens Ask Adobe Labs from the header when an endpoint is set', async () => {
+    getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? 'https://assistant.adobe.io/ask' : ''));
+
+    const block = await decorateHeader();
+    const launcher = within(block).getByRole('button', { name: 'Ask Adobe Labs' });
+
+    expect(launcher).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(launcher).toHaveAttribute('aria-expanded', 'false');
+    expect(launcher.nextElementSibling).toHaveClass('header__cta');
+    expect(openAskLabs).not.toHaveBeenCalled();
+
+    launcher.click();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    expect(openAskLabs).toHaveBeenCalledWith({ launcher, endpoint: 'https://assistant.adobe.io/ask' });
+  });
+
+  it.each(['http://example.com/ask', '/api/ask', 'TBD', 'off', 'https:example.com/ask', 'HTTPS://example.com/ask', 'http://localhost.evil.example/ask', 'https://', 'https:///ask', 'https://tbd', 'https://TBD/ask', 'https://example/ask', 'https://placeholder.', 'https:///assistant.adobe.io/ask', 'https://example.com/ask', 'https://assistant.example.org/ask', 'https://api.test/ask', 'https://api.invalid/ask', 'https://api.localhost/ask', 'https://tbd.adobe.io/ask'])(
+    'has no Ask Adobe Labs button for endpoint %p',
+    async (endpoint) => {
+      getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? endpoint : ''));
+
+      const block = await decorateHeader();
+
+      expect(within(block).queryByRole('button', { name: 'Ask Adobe Labs' })).toBeNull();
+    },
+  );
+
+  it.each(['https://host.adobe.com/ask', 'https://example-labs.adobe.io/ask', 'http://localhost:3000/ask'])(
+    'shows the Ask Adobe Labs button for endpoint %p',
+    async (endpoint) => {
+      getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? endpoint : ''));
+
+      const block = await decorateHeader();
+
+      expect(within(block).getByRole('button', { name: 'Ask Adobe Labs' })).toBeTruthy();
+    },
+  );
+
+  it('does not statically import the assistant service', () => {
+    // eslint-disable-next-line global-require
+    const source = require('fs').readFileSync(require('path').join(__dirname, 'header.js'), 'utf8');
+    expect(source).not.toMatch(/^\s*import\s[^;]*services\/assistant/m);
+    expect(source).not.toMatch(/services\/assistant/);
   });
 });

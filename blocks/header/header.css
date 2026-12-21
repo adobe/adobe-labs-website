@@ -474,6 +474,64 @@
     flex-shrink: 0;
   }
 
+  .header__assistant {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2a-spacing-xs, 0.5rem);
+    box-sizing: border-box;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--s2a-border-radius-999, 999px);
+    background: transparent;
+    color: var(--header-link);
+    font-family: var(--body-font-family);
+    font-size: var(--s2a-typography-font-size-label, 0.875rem);
+    font-weight: 700;
+    cursor: pointer;
+
+    &:hover {
+      background: color-mix(in srgb, var(--header-link) 8%, transparent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--s2a-color-focus-ring-default, #1473e6);
+      outline-offset: 2px;
+    }
+
+    @media (width >= 64rem) {
+      padding-inline: var(--s2a-spacing-sm, 0.75rem);
+    }
+  }
+
+  .header__assistant + .header__cta {
+    margin-inline-start: 0;
+  }
+
+  .header__assistant-icon {
+    flex-shrink: 0;
+  }
+
+  /* Icon only below 64rem; the label stays available to screen readers. */
+  .header__assistant-label {
+    @media (width < 64rem) {
+      position: absolute;
+      overflow: hidden;
+      clip-path: inset(50%);
+      inline-size: 1px;
+      block-size: 1px;
+      white-space: nowrap;
+    }
+  }
+
+  &.header--inverse .header__assistant:focus-visible {
+    outline-color: var(--s2a-color-focus-ring-knockout, #fff);
+  }
+
   /* Once the frosted bar has a dark surface behind it, the solid-white CTA
      becomes an outline button, like adobe.com. Same mechanism as the shared
      `.button--outline` variant, recolored for the knockout surface. */

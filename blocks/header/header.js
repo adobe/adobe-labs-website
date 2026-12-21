@@ -6,6 +6,9 @@
  * Authored fragment shape: a list whose first item is the brand (nav nested
  * under it, optional mega under an item) and a sibling Subscribe link; or a
  * brand paragraph, sibling list, and `.button` CTA.
+ *
+ * When `labs-assistant-endpoint` metadata is set, the bar also gets an
+ * "Ask Adobe Labs" button; the panel code loads on its first click.
  */
 import { getMetadata } from '../../scripts/aem.js';
 import {
@@ -38,6 +41,55 @@ function isDesktop() {
  * @type {string}
  */
 const CTA_LABEL = 'Subscribe';
+
+/**
+ * Ask Adobe Labs launcher icon (speech bubble, 20px).
+ * @type {string}
+ */
+const ASSISTANT_ICON = '<svg class="header__assistant-icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10 2.5c-4.416 0-8 2.95-8 6.75 0 1.98.98 3.75 2.55 4.98l-.52 2.37a.75.75 0 0 0 1.07.83l2.98-1.5c.62.12 1.27.18 1.92.18 4.416 0 8-2.95 8-6.75S14.416 2.5 10 2.5m0 12.12c-.6 0-1.2-.06-1.77-.18a.75.75 0 0 0-.49.07l-1.95.98.32-1.47a.75.75 0 0 0-.3-.77C4.37 12.25 3.5 10.8 3.5 9.25 3.5 6.43 6.36 4 10 4s6.5 2.43 6.5 5.25-2.86 5.37-6.5 5.37"/></svg>';
+
+/**
+ * Ask Adobe Labs panel module, loaded on the first click of the launcher.
+ * @type {Promise<object>|undefined}
+ */
+let assistantModule;
+
+/**
+ * Explicit absolute endpoint prefixes that show the Ask Adobe Labs launcher:
+ * `https://` followed by a host character, or http on localhost. Same rule as
+ * the assistant service adapter, kept inline so the header never loads it.
+ */
+const ASSISTANT_ENDPOINT_PREFIX = /^(?:https:\/\/[^\s/?#\\@:]|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
+
+/** Reserved top-level labels, example domains and placeholder labels. */
+const ASSISTANT_RESERVED_TLDS = ['example', 'test', 'invalid', 'localhost'];
+const ASSISTANT_EXAMPLE_DOMAINS = ['example.com', 'example.net', 'example.org'];
+const ASSISTANT_PLACEHOLDER_LABELS = ['tbd', 'todo', 'placeholder'];
+
+/**
+ * `labs-assistant-endpoint` metadata when it has an allowed literal prefix and
+ * parses to a URL with a real hostname, else empty.
+ *
+ * @returns {string}
+ */
+function getAssistantEndpointMeta() {
+  const value = (getMetadata('labs-assistant-endpoint') || '').trim();
+  if (!ASSISTANT_ENDPOINT_PREFIX.test(value)) return '';
+  try {
+    const { hostname, username, password } = new URL(value);
+    if (username || password) return '';
+    const host = hostname.toLowerCase();
+    if (['localhost', '127.0.0.1'].includes(host)) return value;
+    const labels = host.split('.');
+    if (labels.length < 2 || !labels.every(Boolean)) return '';
+    if (ASSISTANT_RESERVED_TLDS.includes(labels.at(-1))) return '';
+    const isExample = (domain) => host === domain || host.endsWith(`.${domain}`);
+    if (ASSISTANT_EXAMPLE_DOMAINS.some(isExample)) return '';
+    return labels.some((label) => ASSISTANT_PLACEHOLDER_LABELS.includes(label)) ? '' : value;
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Listener abort controller for the live header (one on the page).
@@ -85,6 +137,7 @@ let headerAbort;
  * @property {HeaderBrand} brand Brand / home logo
  * @property {HeaderNavItem[]} items Primary nav items
  * @property {HeaderCta|null} cta Subscribe CTA, if authored
+ * @property {string} [assistantEndpoint] Ask Adobe Labs endpoint; shows the launcher when set
  */
 
 /**
@@ -552,7 +605,7 @@ function buildHeaderBar(data, icons) {
       <nav class="header__nav" id="header-nav" aria-label="Main">
         <ul class="header__list">${items}</ul>
       </nav>
-      ${cta}
+      ${data.assistantEndpoint ? `<button type="button" class="header__assistant" aria-haspopup="dialog" aria-expanded="false" aria-controls="ask-labs">${ASSISTANT_ICON}<span class="header__assistant-label">Ask Adobe Labs</span></button>\n      ` : ''}${cta}
     </div>
   `);
 }
@@ -873,6 +926,40 @@ function bindHeader(block) {
     if (trigger) setPanelOpen(block, trigger, false);
   }, { signal });
 
+  const assistant = block.querySelector('.header__assistant');
+  let openRequest = 0;
+  // A later click, or focus moving elsewhere, cancels a pending open.
+  if (assistant) {
+    document.addEventListener('focusin', (event) => {
+      if (event.target !== assistant) openRequest += 1;
+    }, { signal });
+  }
+  assistant?.addEventListener('click', async () => {
+    closeDrawer(block);
+    closePanels(block);
+    openRequest += 1;
+    const request = openRequest;
+    // Keyboard or focusing clicks: leaving the launcher (even to body) cancels.
+    // Pointer clicks that never focused it (Safari) skip this and stay open-able.
+    if (document.activeElement === assistant) {
+      assistant.addEventListener('focusout', (event) => {
+        if (request === openRequest && event.relatedTarget !== assistant) openRequest += 1;
+      }, { once: true, signal });
+    }
+    try {
+      assistantModule ??= import('../../scripts/features/ask-labs/ask-labs.js');
+      const { openAskLabs } = await assistantModule;
+      // Don't open or steal focus if the header was replaced or the user moved on.
+      if (request !== openRequest || signal.aborted || !assistant.isConnected) return;
+      const active = document.activeElement;
+      if (active && active !== assistant && active !== document.body) return;
+      openAskLabs({ launcher: assistant, endpoint: getAssistantEndpointMeta() });
+    } catch {
+      // Panel code failed to load; let the next click try again.
+      assistantModule = undefined;
+    }
+  }, { signal });
+
   // Track newsletter signup button click in analytics.
   const subscribe = block.querySelector('a.header__cta[href$="/modals/subscribe"]');
   subscribe?.addEventListener('click', () => {
@@ -924,7 +1011,9 @@ export default async function decorate(block) {
   }
 
   const [logoSvg, menuSvg, chevronSvg] = await iconsPromise;
-  block.replaceChildren(buildHeaderBar(parseNavFragment(fragment), {
+  const navData = parseNavFragment(fragment);
+  navData.assistantEndpoint = getAssistantEndpointMeta();
+  block.replaceChildren(buildHeaderBar(navData, {
     logoSvg,
     menuSvg,
     chevronSvg,
