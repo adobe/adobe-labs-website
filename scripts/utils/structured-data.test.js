@@ -194,6 +194,21 @@ describe('addStructuredData', () => {
     ]);
   });
 
+  it('credits words-by over author and keeps distinct names apart', () => {
+    articlePage();
+    addMeta('name', 'words-by', 'Anne-Marie Lee, Anne Marie Lee, 李明');
+    addStructuredData();
+
+    const { '@graph': graph } = readGraph();
+    const people = graph.filter((node) => node['@type'] === 'Person');
+
+    expect(people.map((person) => [person.name, person['@id']])).toEqual([
+      ['Anne-Marie Lee', 'https://labs.adobe.com/#person-anne-marie-lee'],
+      ['Anne Marie Lee', 'https://labs.adobe.com/#person-anne-marie-lee-2'],
+      ['李明', 'https://labs.adobe.com/#person-李明'],
+    ]);
+  });
+
   it('points Article author at the Organization when author metadata is empty', () => {
     articlePage();
     document.head.querySelector('meta[name="author"]').remove();

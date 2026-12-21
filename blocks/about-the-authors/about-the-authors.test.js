@@ -42,7 +42,7 @@ function createBlock(rows = ROWS, variant = '') {
 function addBylineLink(name, id) {
   const meta = document.createElement('aside');
   meta.className = 'article-meta';
-  meta.innerHTML = `<a class="article-meta__author-link" href="#${id}">${name}</a>`;
+  meta.innerHTML = `<a class="article-meta__author-link" href="#${id}" data-author-credit-id="${id}">${name}</a>`;
   document.body.prepend(meta);
   return meta.querySelector('a');
 }
@@ -151,5 +151,57 @@ describe('about-the-authors block', () => {
 
     entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(link).toHaveFocus();
+  });
+
+  it('returns focus to the followed link when a capture handler stops the click', () => {
+    addBylineLink('Avery Cole', 'author-avery-cole');
+    const followed = addBylineLink('Avery Cole', 'author-avery-cole');
+    const block = createBlock();
+    decorate(block);
+    const entry = block.querySelector('#author-avery-cole');
+    // Stands in for section-scroll's Lenis hash handler, which focuses the target itself.
+    const stop = (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      entry.focus();
+    };
+    document.addEventListener('click', stop, true);
+
+    followed.click();
+    document.removeEventListener('click', stop, true);
+    entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(followed).toHaveFocus();
+  });
+
+  it('adds a name-only entry for a verified credit without a row', () => {
+    mockPage({ wordsBy: 'Avery Cole, Riley Chen' });
+    const block = createBlock();
+
+    decorate(block);
+
+    const riley = block.querySelector('#author-riley-chen');
+    expect(riley).toHaveTextContent('Riley Chen');
+    expect(riley.querySelector('.about-the-authors__role, .about-the-authors__bio')).toBeNull();
+  });
+
+  it('keeps distinct names apart and preserves non-Latin names', () => {
+    mockPage({ wordsBy: 'Anne-Marie Lee, Anne Marie Lee, 李明' });
+    const block = createBlock([
+      ['Anne Marie Lee', 'Spaced'],
+      ['李明', 'Researcher'],
+      ['Anne-Marie Lee', 'Hyphenated'],
+    ]);
+
+    decorate(block);
+
+    const entries = [...block.querySelectorAll('.about-the-authors__entry')];
+    expect(entries.map((entry) => [entry.id, entry.querySelector('.about-the-authors__role').textContent]))
+      .toEqual([
+        ['author-anne-marie-lee', 'Hyphenated'],
+        ['author-anne-marie-lee-2', 'Spaced'],
+        ['author-李明', 'Researcher'],
+      ]);
+    expect(entries[2].querySelector('img')).toBeNull();
   });
 });

@@ -640,14 +640,15 @@ function hiddenArticleMetaPositions() {
 }
 
 /**
- * Approved article credits: page `words-by` metadata, falling back to
- * `author` (comma-separated for multiple authors). An empty field yields no
- * names, so the byline and author credits are omitted.
+ * Article credits shown in the byline: page `words-by` metadata, falling back
+ * to legacy `author` (comma-separated for multiple authors). An empty field
+ * yields no names, so the byline is omitted.
  *
+ * @param {Document} [doc]
  * @returns {string[]}
  */
-export function getAuthorNames() {
-  return (getMetadata('words-by') || getMetadata('author'))
+export function getAuthorNames(doc = document) {
+  return (getMetadata('words-by', doc) || getMetadata('author', doc))
     .split(',')
     .map((name) => name.trim())
     .filter(Boolean);
@@ -659,13 +660,57 @@ export const AUTHOR_CREDITS_BLOCK = 'about-the-authors';
 const NO_AUTHOR_CREDITS_SECTIONS = ['sneaks', 'playground'];
 
 /**
- * Fragment id of a credited author's entry in the About the authors block.
+ * Key that matches an author name to its About the authors row: NFC,
+ * lower-cased, whitespace collapsed. Hyphens, accents and non-Latin letters
+ * are kept, so distinct names ("Anne-Marie Lee", "Anne Marie Lee") never
+ * share a key.
  *
- * @param {string} name Author name
+ * @param {string} name
  * @returns {string}
  */
-export function getAuthorCreditId(name) {
-  return `author-${toClassName(name)}`;
+export function getAuthorKey(name) {
+  return name.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Fragment-safe slug that keeps letters and digits in any script.
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+function getAuthorSlug(name) {
+  return name
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Names deduplicated by `getAuthorKey`, in order, each with a unique id
+ * `<prefix>-<slug>`. Names that slugify alike get `-2`, `-3`, … so ids never
+ * collide.
+ *
+ * @param {string[]} names
+ * @param {string} prefix
+ * @returns {{ name: string, key: string, id: string }[]}
+ */
+function getUniqueAuthorCredits(names, prefix) {
+  const keys = new Set();
+  const ids = new Set();
+  const credits = [];
+  names.forEach((name) => {
+    const key = getAuthorKey(name);
+    if (!key || keys.has(key)) return;
+    keys.add(key);
+    const slug = getAuthorSlug(name);
+    const base = slug ? `${prefix}-${slug}` : prefix;
+    let id = base;
+    for (let n = 2; ids.has(id); n += 1) id = `${base}-${n}`;
+    ids.add(id);
+    credits.push({ name, key, id });
+  });
+  return credits;
 }
 
 /**
@@ -681,27 +726,41 @@ export function canShowAuthorCredits() {
 }
 
 /**
- * Authored About the authors rows that match an approved credit, in credit
- * order. Each row is `name | role, affiliation | bio | photo`; a row whose
- * name is not credited in page metadata is dropped, and the approved
- * spelling from metadata is used. Reads the raw authored table, so it works
- * both before and at block decoration.
+ * Verified credits: names in page `words-by` metadata on pages that allow
+ * author credits. Each links from the byline to its About the authors entry
+ * by `id`. Legacy `author`-only pages have none.
+ *
+ * @returns {{ name: string, key: string, id: string }[]}
+ */
+export function getVerifiedAuthorCredits() {
+  if (!canShowAuthorCredits()) return [];
+  const names = getMetadata('words-by').split(',').map((name) => name.trim());
+  return getUniqueAuthorCredits(names.filter(Boolean), 'author');
+}
+
+/**
+ * About the authors entries, one per verified credit in credit order, with
+ * the approved spelling. Each takes the authored row (`name | role,
+ * affiliation | bio | photo`) whose name matches by `getAuthorKey`, or no
+ * cells for a name-only entry. Rows for names that are not credited are
+ * dropped. Reads the raw authored table, so it works both before and at
+ * block decoration.
  *
  * @param {Element} [block] Raw `.about-the-authors` block
- * @returns {{ name: string, id: string, cells: Element[] }[]}
+ * @returns {{ name: string, key: string, id: string, cells: Element[] }[]}
  */
 export function getAuthorCreditRows(block) {
-  if (!block) return [];
   const rows = new Map();
-  [...block.children].forEach((row) => {
+  [...(block?.children || [])].forEach((row) => {
     const cells = [...row.children];
-    const key = toClassName(getCellText(cells[0]));
+    const key = getAuthorKey(getCellText(cells[0]));
     if (key && !rows.has(key)) rows.set(key, cells);
   });
 
-  return getAuthorNames()
-    .filter((name) => rows.has(toClassName(name)))
-    .map((name) => ({ name, id: getAuthorCreditId(name), cells: rows.get(toClassName(name)) }));
+  return getVerifiedAuthorCredits().map((credit) => ({
+    ...credit,
+    cells: rows.get(credit.key) || [],
+  }));
 }
 
 /**
@@ -722,31 +781,33 @@ function buildAuthorImage(name) {
   img.hidden = true;
   img.addEventListener('load', () => { img.hidden = false; });
   img.addEventListener('error', () => img.remove());
-  img.src = `${AUTHOR_IMAGE_DIR}/${toClassName(name)}.png`;
+  const slug = toClassName(name);
+  if (slug) img.src = `${AUTHOR_IMAGE_DIR}/${slug}.png`;
   return img;
 }
 
 /**
- * One author entry: an optional photo followed by the author's name. The
- * name links to the author's About the authors entry only when that entry
- * exists; otherwise it is plain text.
+ * One author entry: an optional photo followed by the author's name. A
+ * verified credit's name links to its About the authors entry; a legacy
+ * author name is plain text.
  *
  * @param {string} name Author name
  * @param {string} tagName `li` inside a list, `div` for a lone author
- * @param {Set<string>} linkedNames Names with an About the authors entry
+ * @param {string} [creditId] Id of the author's About the authors entry
  * @returns {HTMLElement}
  */
-function buildAuthorItem(name, tagName, linkedNames) {
+function buildAuthorItem(name, tagName, creditId) {
   const item = document.createElement(tagName);
   item.className = 'article-meta__author';
   item.append(buildAuthorImage(name));
 
   const label = document.createElement('span');
   label.className = 'article-meta__author-name';
-  if (linkedNames.has(name)) {
+  if (creditId) {
     const link = document.createElement('a');
     link.className = 'article-meta__author-link';
-    link.href = `#${getAuthorCreditId(name)}`;
+    link.href = `#${creditId}`;
+    link.dataset.authorCreditId = creditId;
     link.textContent = name;
     label.append(link);
   } else {
@@ -758,17 +819,19 @@ function buildAuthorItem(name, tagName, linkedNames) {
 }
 
 /**
- * Builds the "Words by: <author>, <author>" byline from page metadata.
- * Returns null when no author is authored, and a new element on every
- * other call so it can be placed in both meta sections of an article.
+ * Builds the "Words by: <author>, <author>" byline. Verified credits
+ * (`words-by`) each link to their About the authors entry; legacy `author`
+ * names stay plain text. Returns null when no author is authored, and a new
+ * element on every other call.
  *
- * @param {Set<string>} [linkedNames] Names to link to their About the
- * authors entry (see `getAuthorCreditRows`)
  * @returns {HTMLDivElement|null}
  */
-export function buildAuthorByline(linkedNames = new Set()) {
-  const names = getAuthorNames();
-  if (!names.length) return null;
+export function buildAuthorByline() {
+  const verified = getVerifiedAuthorCredits();
+  const credits = verified.length
+    ? verified
+    : getAuthorNames().map((name) => ({ name, id: '' }));
+  if (!credits.length) return null;
 
   const byline = document.createElement('div');
   byline.className = 'article-meta__authors';
@@ -779,10 +842,10 @@ export function buildAuthorByline(linkedNames = new Set()) {
   byline.append(label);
 
   // A one-item list makes screen readers announce "list, 1 item".
-  const isList = names.length > 1;
+  const isList = credits.length > 1;
   const list = document.createElement(isList ? 'ul' : 'div');
   list.className = 'article-meta__author-list';
-  names.forEach((name) => list.append(buildAuthorItem(name, isList ? 'li' : 'div', linkedNames)));
+  credits.forEach(({ name, id }) => list.append(buildAuthorItem(name, isList ? 'li' : 'div', id)));
   byline.append(list);
 
   return byline;
@@ -830,12 +893,11 @@ function createArticleMetaElement(position) {
  * `article-meta--top`/`article-meta--bottom` so CSS can target just one
  * (e.g. the narrow-viewport two-line byline applies to the top instance
  * only).
- * @param {Set<string>} [linkedNames] Names to link to their author entry
  * @returns {HTMLDivElement}
  */
-function buildArticleMeta(position, linkedNames) {
+function buildArticleMeta(position) {
   const meta = createArticleMetaElement(position);
-  const byline = buildAuthorByline(linkedNames);
+  const byline = buildAuthorByline();
   if (byline) meta.append(byline);
 
   const wrapper = document.createElement('div');
@@ -852,10 +914,9 @@ function buildArticleMeta(position, linkedNames) {
  * element instead, so it still renders rather than being silently dropped.
  *
  * @param {Element[]} sections `main`'s direct children
- * @param {Set<string>} linkedNames Names to link to their author entry
  */
-function insertTopArticleMeta(sections, linkedNames) {
-  const node = buildArticleMeta('top', linkedNames);
+function insertTopArticleMeta(sections) {
+  const node = buildArticleMeta('top');
   const hero = sections.flatMap((section) => [...section.querySelectorAll('.hero')])[0];
   if (!hero) {
     sections[0]?.prepend(node);
@@ -873,8 +934,11 @@ function insertTopArticleMeta(sections, linkedNames) {
 
 /**
  * Adds the author byline to the top and bottom of an article's content.
- * Names with an approved About the authors entry link to it.
- * No-op when `main` is detached or the page is not an article detail.
+ * Articles with verified credits (`words-by`) show it once, at the top (or
+ * the bottom when the top is hidden), and get an About the authors block at
+ * the end of `main` when none is authored, so every credit has an entry to
+ * link to. No-op when `main` is detached or the page is not an article
+ * detail.
  *
  * @param {Element} main The page's main element
  */
@@ -885,17 +949,19 @@ export function buildArticleAuthorMeta(main) {
   const sections = [...main.children];
   if (!sections.length) return;
 
-  const creditsBlock = canShowAuthorCredits()
-    ? main.querySelector(`.${AUTHOR_CREDITS_BLOCK}`)
-    : null;
-  const linkedNames = new Set(getAuthorCreditRows(creditsBlock).map(({ name }) => name));
-
+  const verified = getVerifiedAuthorCredits().length > 0;
   const hidden = hiddenArticleMetaPositions();
-  if (!hidden.has('top')) {
-    insertTopArticleMeta(sections, linkedNames);
-  }
-  if (!hidden.has('bottom')) {
-    sections[sections.length - 1].append(buildArticleMeta('bottom', linkedNames));
+  const showTop = !hidden.has('top');
+  const showBottom = !hidden.has('bottom') && !(verified && showTop);
+  if (showTop) insertTopArticleMeta(sections);
+  if (showBottom) sections[sections.length - 1].append(buildArticleMeta('bottom'));
+
+  if (verified && (showTop || showBottom) && !main.querySelector(`.${AUTHOR_CREDITS_BLOCK}`)) {
+    const block = document.createElement('div');
+    block.className = AUTHOR_CREDITS_BLOCK;
+    const section = document.createElement('div');
+    section.append(block);
+    main.append(section);
   }
 }
 
@@ -2023,36 +2089,24 @@ function buildOrganization() {
 }
 
 /**
- * One Person per authored name, plus author ids in authored order. An author
- * named "Adobe Labs" is the Organization, not a Person. An empty author field
- * yields empty lists.
+ * One Person per credited name (`words-by`, falling back to `author`, as in
+ * the byline), plus author ids in credit order. An author named "Adobe Labs"
+ * is the Organization, not a Person. No credits yield empty lists.
  * @param {Document} doc
  * @returns {{ people: object[], refs: object[] }}
  */
 function buildAuthors(doc) {
-  const orgSlug = toClassName(ORG_NAME);
-  const seen = new Set();
+  const orgKey = getAuthorKey(ORG_NAME);
   const people = [];
   const refs = [];
-  getMetadata('author', doc)
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .forEach((name) => {
-      const slug = toClassName(name);
-      if (!slug || seen.has(slug)) return;
-      seen.add(slug);
-      if (slug === orgSlug) {
+  getUniqueAuthorCredits(getAuthorNames(doc), `${SITE_ORIGIN}/#person`)
+    .forEach(({ name, key, id }) => {
+      if (key === orgKey) {
         refs.push({ '@id': ORG_ID });
         return;
       }
-      const person = {
-        '@type': 'Person',
-        '@id': `${SITE_ORIGIN}/#person-${slug}`,
-        name,
-      };
-      people.push(person);
-      refs.push({ '@id': person['@id'] });
+      people.push({ '@type': 'Person', '@id': id, name });
+      refs.push({ '@id': id });
     });
   return { people, refs };
 }

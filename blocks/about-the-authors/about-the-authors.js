@@ -63,7 +63,9 @@ function buildAvatar(name, photoCell) {
     avatar.classList.add('about-the-authors__avatar--photo');
   });
   img.addEventListener('error', () => img.remove());
-  img.src = `/media/authors/${toClassName(name)}.png`;
+  const slug = toClassName(name);
+  if (!slug) return avatar;
+  img.src = `/media/authors/${slug}.png`;
   avatar.append(img);
   return avatar;
 }
@@ -123,6 +125,21 @@ function renderNothing(block) {
   if (wrapper) wrapper.hidden = true;
 }
 
+const LINK_SELECTOR = '.article-meta__author-link';
+
+/**
+ * Byline link for an entry: the one last followed, else the first.
+ *
+ * @param {Element} entry
+ * @param {Element|null} lastLink
+ * @returns {HTMLAnchorElement|undefined}
+ */
+function findBylineLink(entry, lastLink) {
+  if (lastLink?.isConnected && lastLink.dataset.authorCreditId === entry.id) return lastLink;
+  return [...document.querySelectorAll(LINK_SELECTOR)]
+    .find((link) => link.dataset.authorCreditId === entry.id);
+}
+
 /**
  * Focuses the entry a byline link points to, and returns focus to that
  * link on Escape.
@@ -131,23 +148,26 @@ function renderNothing(block) {
  */
 function bindBylineNavigation(block) {
   let lastLink = null;
+  const entryFor = (link) => [...block.querySelectorAll('.about-the-authors__entry')]
+    .find((entry) => entry.id === link.dataset.authorCreditId);
+
+  // Window capture runs before document-level capture handlers, such as
+  // section-scroll's Lenis hash-link handler, which stops propagation and
+  // focuses the entry itself.
+  window.addEventListener('click', (event) => {
+    const link = event.target.closest?.(LINK_SELECTOR);
+    if (link && entryFor(link)) lastLink = link;
+  }, true);
 
   document.addEventListener('click', (event) => {
-    const link = event.target.closest?.('.article-meta__author-link');
-    if (!link) return;
-    const entry = block.querySelector(`[id="${link.hash.slice(1)}"]`);
-    if (!entry) return;
-    lastLink = link;
-    entry.focus();
+    const link = event.target.closest?.(LINK_SELECTOR);
+    if (link) entryFor(link)?.focus();
   });
 
   block.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     const entry = event.target.closest('.about-the-authors__entry');
-    if (!entry) return;
-    const link = (lastLink?.isConnected && lastLink.hash === `#${entry.id}`)
-      ? lastLink
-      : document.querySelector(`.article-meta__author-link[href="#${entry.id}"]`);
+    const link = entry && findBylineLink(entry, lastLink);
     if (!link) return;
     event.preventDefault();
     link.focus();
@@ -155,11 +175,12 @@ function bindBylineNavigation(block) {
 }
 
 /**
- * About the authors: one entry per approved article credit (page `words-by`
- * or `author` metadata), linked from the byline. Rows: name | role,
- * affiliation | bio | photo. Rows for names not credited on the page are
- * never shown, and with no matching rows the block renders nothing. The
- * `illustrative` variant adds a notice that bios are not factual.
+ * About the authors: one entry per verified article credit (page `words-by`
+ * metadata), linked from the byline. Rows: name | role, affiliation | bio |
+ * photo. A credit without a row gets a name-only entry; rows for names not
+ * credited on the page are never shown. Without verified credits the block
+ * renders nothing. The `illustrative` variant adds a notice that bios are
+ * not factual.
  *
  * @param {Element} block
  */
