@@ -50,6 +50,13 @@ const key = (target, k, opts = {}) => target.dispatchEvent(new KeyboardEvent('ke
   key: k, bubbles: true, cancelable: true, ...opts,
 }));
 const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+const jsonOk = () => ({
+  ok: true,
+  status: 200,
+  redirected: false,
+  headers: { get: () => 'application/json' },
+  json: () => Promise.resolve({ ok: true }),
+});
 
 let controller;
 
@@ -76,6 +83,16 @@ describe('helpers', () => {
       .toBe('https://x.test/a#:~:text=one%20two%20three%20four,six%20seven%20eight%20nine');
     expect(fragmentUrl('state-of-the-art', 'https://x.test/a'))
       .toBe('https://x.test/a#:~:text=state%2Dof%2Dthe%2Dart');
+  });
+
+  test('fragmentUrl uses start,end terms for a short passage across blocks', () => {
+    const range = document.createRange();
+    range.setStart(text('two'), 7);
+    range.setEnd(text('item'), 6);
+    const passage = readPassage(range, document.querySelector('main'));
+    expect(passage.parts).toEqual(['paragraph with inside.', 'A list']);
+    expect(fragmentUrl(passage, 'https://x.test/a'))
+      .toBe('https://x.test/a#:~:text=paragraph%20with%20inside.,A%20list');
   });
 
   test('passage blocks skip the article meta section', () => {
@@ -162,15 +179,63 @@ describe('initHighlight', () => {
     expect(controller.status).toHaveTextContent('');
   });
 
-  test('hides reactions without an endpoint', () => {
-    buildPage({ endpoint: '' });
+  test.each(['', 'TBD', 'off', '/api/react'])('renders no reactions and sends nothing for endpoint %p', (endpoint) => {
+    global.fetch = jest.fn();
+    buildPage({ endpoint });
     controller = initHighlight();
+    select(text('one'), 0, text('one'), 16);
+    controller.update();
     expect(controller.toolbar.querySelector('[data-reaction]')).toBeNull();
-    expect(controller.toolbar.querySelector('[data-action="copy-link"]')).not.toBeNull();
+    expect(controller.toolbar.querySelector('[data-action="copy-link"]')).toBeVisible();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test('mounts the keyboard entry outside the article prose', () => {
+    controller = initHighlight();
+    const main = document.querySelector('main');
+    expect(main.contains(controller.entry)).toBe(false);
+    expect(main.previousElementSibling).toBe(controller.entry);
+    expect(document.getElementById('one').matches(':first-child')).toBe(true);
+  });
+
+  test('ignores a reaction that completes after the reader moved on', async () => {
+    let resolve;
+    global.fetch = jest.fn(() => new Promise((r) => { resolve = r; }));
+    controller = initHighlight();
+    select(text('one'), 0, text('one'), 16);
+    controller.update();
+    const button = controller.toolbar.querySelector('[data-reaction="love-it"]');
+    button.click();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    select(text('item'), 0, text('item'), 6);
+    controller.update();
+    expect(button).not.toHaveAttribute('aria-disabled');
+    controller.status.textContent = '';
+    resolve(jsonOk());
+    await flush();
+    await flush();
+    expect(controller.toolbar).toBeVisible();
+    expect(window.getSelection().toString()).toBe('A list');
+    expect(controller.status).toHaveTextContent('');
+  });
+
+  test('ignores a copy that completes after the toolbar was dismissed', async () => {
+    let reject;
+    const writeText = jest.fn(() => new Promise((_, r) => { reject = r; }));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    controller = initHighlight();
+    select(text('one'), 0, text('one'), 16);
+    controller.update();
+    controller.toolbar.querySelector('[data-action="copy-link"]').click();
+    key(document.body, 'Escape');
+    controller.status.textContent = '';
+    reject(new Error('late'));
+    await flush();
+    expect(controller.status).toHaveTextContent('');
   });
 
   test('sends a reaction and announces it', async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: true });
+    global.fetch = jest.fn().mockResolvedValue(jsonOk());
     controller = initHighlight();
     select(text('one'), 0, text('one'), 16);
     controller.update();
@@ -279,6 +344,9 @@ describe('initHighlight', () => {
       expect(window.getSelection().toString()).toBe(range.toString());
       controller.update();
       expect(controller.toolbar).not.toBeVisible();
+      key(document.activeElement, 'Enter');
+      expect(controller.toolbar).toBeVisible();
+      expect(controller.toolbar.contains(document.activeElement)).toBe(true);
     });
 
     test('the entry button steps through sentences and opens the toolbar', () => {
@@ -297,6 +365,9 @@ describe('initHighlight', () => {
       expect(controller.toolbar.contains(document.activeElement)).toBe(true);
       key(document.activeElement, 'Escape');
       expect(document.activeElement).toBe(first);
+      key(first, 'Enter');
+      expect(controller.toolbar.contains(document.activeElement)).toBe(true);
+      key(document.activeElement, 'Escape');
       key(first, 'Escape');
       expect(document.activeElement).toBe(entry);
       expect(controller.toolbar).not.toBeVisible();

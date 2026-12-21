@@ -131,10 +131,15 @@
   border-radius: var(--s2a-border-radius-sm);
 }
 
-/* Keyboard entry; `.visually-hidden` keeps it hidden until focused. */
+/* Keyboard entry, before `main`; `.visually-hidden` keeps it hidden until
+   focused, and it then floats over the page so nothing shifts. */
 .highlight-entry {
-  display: inline-block;
-  margin-block-end: var(--s2a-spacing-8);
+  position: fixed;
+  inset-block-start: var(--s2a-spacing-16);
+  inset-inline-start: 50%;
+  z-index: 1001;
+  translate: -50% 0;
+  margin: 0;
   padding: var(--s2a-spacing-8) var(--s2a-spacing-12);
   white-space: normal;
   border: 0;

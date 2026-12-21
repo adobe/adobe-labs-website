@@ -149,7 +149,8 @@ function selectedSegments(range) {
  *
  * @param {Range} range
  * @param {Element} root `main`
- * @returns {{ text: string, block: Element, range: Range }|null}
+ * @returns {{ text: string, parts: string[], block: Element, range: Range }|null}
+ *   `parts` holds the selected text of each block, in order.
  */
 export function readPassage(range, root) {
   const segments = selectedSegments(range);
@@ -157,15 +158,19 @@ export function readPassage(range, root) {
   const first = findPassageBlock(segments[0].node, root);
   const last = findPassageBlock(segments.at(-1).node, root);
   if (!first || !last) return null;
-  let text = '';
+  const parts = [];
   let previous = null;
   segments.forEach(({ node, text: part }) => {
     const block = findPassageBlock(node, root);
     if (!block) return;
-    text += (previous && previous !== block ? ' ' : '') + part;
+    if (block === previous) parts[parts.length - 1] += part;
+    else parts.push(part);
     previous = block;
   });
-  return { text: normalizeText(text), block: first, range: range.cloneRange() };
+  const normalized = parts.map(normalizeText).filter(Boolean);
+  return {
+    text: normalized.join(' '), parts: normalized, block: first, range: range.cloneRange(),
+  };
 }
 
 /**
@@ -221,16 +226,26 @@ export function buildKeyboardPassages(blocks) {
 
 /**
  * Text fragment link to the passage (`#:~:text=`), on the canonical URL.
- * @param {string} text
+ * A single term can't match across blocks, so a passage spanning blocks
+ * always uses `start,end` terms taken from its first and last block.
+ *
+ * @param {string|{ text: string, parts?: string[] }} passage
  * @param {string} baseUrl
  * @returns {string}
  */
-export function fragmentUrl(text, baseUrl) {
+export function fragmentUrl(passage, baseUrl) {
   const enc = (s) => encodeURIComponent(s).replace(/-/g, '%2D');
-  const words = normalizeText(text).split(' ');
-  const directive = words.length > 8
-    ? `${enc(words.slice(0, 4).join(' '))},${enc(words.slice(-4).join(' '))}`
-    : enc(words.join(' '));
+  const words = (value) => normalizeText(value).split(' ');
+  const parts = typeof passage === 'string' ? [passage] : (passage.parts || [passage.text]);
+  let directive;
+  if (parts.length > 1) {
+    directive = `${enc(words(parts[0]).slice(0, 4).join(' '))},${enc(words(parts.at(-1)).slice(-4).join(' '))}`;
+  } else {
+    const all = words(parts[0]);
+    directive = all.length > 8
+      ? `${enc(all.slice(0, 4).join(' '))},${enc(all.slice(-4).join(' '))}`
+      : enc(all.join(' '));
+  }
   return `${baseUrl.split('#')[0]}#:~:text=${directive}`;
 }
 
@@ -301,7 +316,9 @@ export default function initHighlight({ doc = document, force = false, debounce 
   let shareCardReady = false;
   let current = null;
   let dismissed = null;
-  let busy = false;
+  // Each toolbar opening is a session; async work from an older one is ignored.
+  let session = 0;
+  let pending = 0;
   let tooLongShown = false;
   let pointerInToolbar = false;
   let timer = 0;
@@ -344,7 +361,8 @@ export default function initHighlight({ doc = document, force = false, debounce 
   entry.type = 'button';
   entry.className = 'highlight-entry visually-hidden';
   entry.textContent = COPY.entry;
-  (blocks[0].closest('ul, ol, figure') || blocks[0]).before(entry);
+  // Outside the article prose so it never shifts layout or `:first-child` rules.
+  main.before(entry);
 
   const canShareCard = () => Boolean(window.labs?.socialCard) || shareCardReady;
   const visibleButtons = () => [...toolbar.querySelectorAll('button')].filter((b) => !b.hidden);
@@ -390,8 +408,21 @@ export default function initHighlight({ doc = document, force = false, debounce 
     toolbar.classList.toggle('highlight-toolbar--below', below);
   }
 
+  function setPending(token) {
+    pending = token;
+    if (token) {
+      toolbar.setAttribute('aria-busy', 'true');
+      reactionButtons.forEach((b) => b.setAttribute('aria-disabled', 'true'));
+    } else {
+      toolbar.removeAttribute('aria-busy');
+      reactionButtons.forEach((b) => b.removeAttribute('aria-disabled'));
+    }
+  }
+
   function show(passage) {
     const wasHidden = toolbar.hidden;
+    session += 1;
+    if (pending) setPending(0);
     current = { ...passage, tabbed: false };
     cardButton.hidden = !canShareCard();
     toolbar.hidden = false;
@@ -429,6 +460,7 @@ export default function initHighlight({ doc = document, force = false, debounce 
     const closing = current;
     toolbar.hidden = true;
     current = null;
+    if (closing) session += 1;
     pointerInToolbar = false;
     if (!closing) return;
     if (refocus) focusPassage(closing.block);
@@ -436,7 +468,6 @@ export default function initHighlight({ doc = document, force = false, debounce 
   }
 
   function update() {
-    if (busy) return;
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount || sel.isCollapsed) {
       tooLongShown = false;
@@ -479,12 +510,12 @@ export default function initHighlight({ doc = document, force = false, debounce 
   }
 
   async function react(button) {
-    if (!current || busy) return;
+    if (!current || pending) return;
     const [, , label] = REACTIONS.find(([id]) => id === button.dataset.reaction);
     const passage = current;
-    busy = true;
-    toolbar.setAttribute('aria-busy', 'true');
-    reactionButtons.forEach((b) => b.setAttribute('aria-disabled', 'true'));
+    const token = session;
+    setPending(token);
+    let ok = false;
     try {
       await submitReaction(endpoint, {
         reaction: button.dataset.reaction,
@@ -492,28 +523,35 @@ export default function initHighlight({ doc = document, force = false, debounce 
         path: window.location.pathname,
         title: getMetadata('og:title', doc) || doc.title,
       });
-      busy = false;
+      ok = true;
+    } catch { /* reported below */ }
+    // The reader moved on: leave the newer toolbar, focus and selection alone.
+    if (token !== session) return;
+    setPending(0);
+    if (ok) {
       paint(passage.range);
       hide();
       window.getSelection()?.removeAllRanges();
       announce(COPY.reacted(label));
-    } catch {
-      busy = false;
+    } else {
       announce(COPY.reactError);
-    } finally {
-      toolbar.removeAttribute('aria-busy');
-      reactionButtons.forEach((b) => b.removeAttribute('aria-disabled'));
     }
   }
 
   async function copyLink() {
     if (!current) return;
     const passage = current;
+    const token = session;
+    let ok = false;
     try {
-      await navigator.clipboard.writeText(fragmentUrl(passage.text, pageUrl(doc)));
+      await navigator.clipboard.writeText(fragmentUrl(passage, pageUrl(doc)));
+      ok = true;
+    } catch { /* reported below */ }
+    if (token !== session) return;
+    if (ok) {
       hide({ restore: true });
       announce(COPY.copied);
-    } catch {
+    } else {
       announce(COPY.copyError);
     }
   }
@@ -553,6 +591,8 @@ export default function initHighlight({ doc = document, force = false, debounce 
     sel.removeAllRanges();
     sel.addRange(passage.range.cloneRange());
     window.clearTimeout(timer);
+    // An explicit keyboard choice reopens a passage that Escape dismissed.
+    dismissed = null;
     update();
     const text = normalizeText(passage.range.toString());
     announce(keyboard.announced ? text : `${text} ${COPY.stepHint}`, { visible: false });
@@ -635,6 +675,15 @@ export default function initHighlight({ doc = document, force = false, debounce 
         stopKeyboard();
         return;
       }
+    }
+    // Enter on a passage whose toolbar was dismissed with Escape reopens it.
+    if (event.key === 'Enter' && plain && dismissed && !current
+      && blocks.includes(doc.activeElement)) {
+      dismissed = null;
+      window.clearTimeout(timer);
+      update();
+      if (focusToolbar()) event.preventDefault();
+      return;
     }
     if (toolbar.hidden || !current) return;
     if (event.key === 'Escape') {
