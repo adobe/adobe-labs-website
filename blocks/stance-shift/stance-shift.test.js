@@ -158,6 +158,15 @@ describe('stance-shift block', () => {
     expect(after).toHaveTextContent(STATEMENT);
   });
 
+  it('never gives an empty before block a statement from another block', () => {
+    const first = createBlock('before');
+    const empty = createBlock('before', [[''], ['Id', 'other']]);
+    decorate(first);
+    decorate(empty);
+
+    expect(empty.hidden).toBe(true);
+  });
+
   it('infers the variant from order when authors omit it', () => {
     const first = createBlock('');
     const second = createBlock('');

@@ -290,8 +290,11 @@ function decorateAfter(block, {
 export default function decorate(block) {
   const config = readConfig(block);
   const variant = readVariant(block);
-  const fallback = document.querySelector('.stance-shift[data-stance-statement]');
-  const statement = config.statement || fallback?.dataset.stanceStatement || '';
+  // Only an after block may borrow the statement from its before block.
+  const pairId = slugify(config.id);
+  const fallback = variant === 'after' && [...document.querySelectorAll('.stance-shift--before')]
+    .find((node) => !pairId || node.dataset.stanceId === pairId);
+  const statement = config.statement || fallback?.dataset?.stanceStatement || '';
   if (!statement) {
     block.replaceChildren();
     block.hidden = true;
