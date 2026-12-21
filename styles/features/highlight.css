@@ -1,0 +1,176 @@
+/*
+ * Highlight a passage
+ * Toolbar, status message and keyboard entry for `scripts/features/highlight/`.
+ */
+
+.highlight-toolbar {
+  --highlight-target: 2.5rem;
+  --highlight-arrow-x: 50%;
+  --highlight-arrow-size: 0.5rem;
+
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2a-spacing-4);
+  box-sizing: border-box;
+  max-inline-size: calc(100vw - 1rem);
+  padding: var(--s2a-spacing-4) var(--s2a-spacing-8);
+  border: 0.0625rem solid transparent;
+  border-radius: var(--s2a-border-radius-999);
+  background: var(--s2a-color-background-inverse);
+  color: var(--s2a-color-content-inverse);
+  box-shadow:
+    var(--s2a-shadow-level-2-x) var(--s2a-shadow-level-2-y) var(--s2a-shadow-level-2-blur)
+    var(--s2a-shadow-level-2-spread) var(--s2a-shadow-level-2-color);
+
+  &[hidden] {
+    display: none;
+  }
+
+  /* Points at the selection. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-start: var(--highlight-arrow-x);
+    translate: -50% 0;
+    border: var(--highlight-arrow-size) solid transparent;
+    border-block-start-color: var(--s2a-color-background-inverse);
+    border-block-end-width: 0;
+  }
+
+  @media (pointer: coarse) {
+    --highlight-target: 2.75rem;
+
+    border-radius: var(--s2a-border-radius-16);
+  }
+}
+
+.highlight-toolbar--below::after {
+  inset-block: auto 100%;
+  border-block-start-width: 0;
+  border-block-end-width: var(--highlight-arrow-size);
+  border-block-end-color: var(--s2a-color-background-inverse);
+}
+
+.highlight-toolbar__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--highlight-target);
+  min-inline-size: var(--highlight-target);
+  margin: 0;
+  padding: 0 var(--s2a-spacing-8);
+  border: 0;
+  border-radius: var(--s2a-border-radius-999);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--s2a-typography-font-size-body-sm);
+  line-height: 1;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, currentcolor 16%, transparent);
+    }
+  }
+
+  &:focus-visible {
+    outline: 0.125rem solid var(--s2a-color-focus-ring-default);
+    outline-offset: 0.125rem;
+  }
+
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: progress;
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.highlight-toolbar__button--reaction {
+  padding: 0;
+  font-size: 1.25rem;
+}
+
+.highlight-toolbar__separator {
+  inline-size: 0.0625rem;
+  block-size: 1.5rem;
+  background: currentcolor;
+  opacity: 0.3;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .highlight-toolbar--in {
+    animation: highlight-toolbar-in 160ms ease-out;
+  }
+
+  @keyframes highlight-toolbar-in {
+    from {
+      opacity: 0;
+      translate: 0 0.25rem;
+    }
+  }
+}
+
+/* Passages readers have reacted to. */
+::highlight(labs-highlight) {
+  background-color: color-mix(in srgb, var(--s2a-color-content-default) 14%, transparent);
+}
+
+/* Sentence currently chosen from the keyboard. */
+[data-highlight-cursor]:focus {
+  outline: 0.125rem solid var(--s2a-color-focus-ring-default);
+  outline-offset: 0.25rem;
+  border-radius: var(--s2a-border-radius-sm);
+}
+
+/* Keyboard entry; `.visually-hidden` keeps it hidden until focused. */
+.highlight-entry {
+  display: inline-block;
+  margin-block-end: var(--s2a-spacing-8);
+  padding: var(--s2a-spacing-8) var(--s2a-spacing-12);
+  white-space: normal;
+  border: 0;
+  border-radius: var(--s2a-border-radius-999);
+  background: var(--s2a-color-background-inverse);
+  color: var(--s2a-color-content-inverse);
+  font: inherit;
+  font-size: var(--s2a-typography-font-size-body-sm);
+}
+
+/* Screen-reader status; shown as a toast for messages people need to see. */
+.highlight-status {
+  position: fixed;
+  inset-block-end: var(--s2a-spacing-16);
+  inset-inline-start: 50%;
+  z-index: 1001;
+  translate: -50% 0;
+  max-inline-size: calc(100vw - 2rem);
+  margin: 0;
+  padding: var(--s2a-spacing-8) var(--s2a-spacing-16);
+  border: 0.0625rem solid transparent;
+  border-radius: var(--s2a-border-radius-999);
+  background: var(--s2a-color-background-inverse);
+  color: var(--s2a-color-content-inverse);
+  font-size: var(--s2a-typography-font-size-body-sm);
+  clip-path: inset(50%);
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.highlight-status--visible {
+  clip-path: none;
+  inline-size: auto;
+  block-size: auto;
+  overflow: visible;
+  white-space: normal;
+}
