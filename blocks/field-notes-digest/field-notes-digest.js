@@ -24,8 +24,10 @@ export function parseNoteDate(value) {
   } else if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
     date = new Date(`${text}T00:00:00Z`);
   } else if (/^\d{4}-\d{2}-\d{2}T/.test(text)) {
-    // Full ISO timestamp: keep the exact instant for sorting; display is formatted in UTC.
-    date = new Date(text);
+    // Keep the exact instant for sorting; offset-less timestamps are read as UTC
+    // so neither sort nor display depends on the visitor's timezone.
+    const hasOffset = /(Z|[+-]\d{2}:?\d{2})$/i.test(text);
+    date = new Date(hasOffset ? text : `${text}Z`);
   } else if (/\b\d{4}\b/.test(text)) {
     const local = new Date(text);
     date = Number.isNaN(local.getTime())
@@ -125,8 +127,11 @@ function readConfig(block) {
   return config;
 }
 
+/** Same rule as content-grid's isListable: robots noindex rows never list. */
+const isIndexable = (entry) => !/noindex/i.test(String(entry.robots || ''));
+
 function noteFromIndex(entry) {
-  if (!entry || typeof entry !== 'object') return null;
+  if (!entry || typeof entry !== 'object' || !isIndexable(entry)) return null;
   const href = clean(entry.path || entry.url || entry.href);
   const title = clean(entry.title);
   if (!href || !title) return null;
@@ -246,17 +251,95 @@ function setHidden(block, hidden) {
   wrapper.hidden = hidden;
 }
 
-function render(block, config, notes) {
-  if (!notes.length) {
-    setHidden(block, true);
-    block.replaceChildren();
-    return;
-  }
-  setHidden(block, false);
+function sameNote(item, note) {
+  return item.dataset.title === note.title
+    && item.dataset.meta === note.meta
+    && item.dataset.date === (note.date ? note.date.toISOString() : '');
+}
 
+function createItem(note, headingLevel) {
+  const item = buildItem(note, headingLevel);
+  item.dataset.href = note.href;
+  item.dataset.title = note.title;
+  item.dataset.meta = note.meta;
+  item.dataset.date = note.date ? note.date.toISOString() : '';
+  return item;
+}
+
+/**
+ * Reconciles list rows by URL so unchanged rows (and any focus inside them)
+ * stay mounted. If the update would remove or move the focused row, it waits
+ * until focus leaves the block.
+ */
+function render(block, state, notes) {
+  const { list } = state;
+  const current = [...list.children];
+  const focusedItem = current.find((item) => item.contains(document.activeElement));
+
+  if (focusedItem) {
+    const nextIndex = notes.findIndex((note) => note.href === focusedItem.dataset.href);
+    const nextNote = notes[nextIndex];
+    const disturbs = nextIndex === -1
+      || nextIndex !== current.indexOf(focusedItem)
+      || !sameNote(focusedItem, nextNote);
+    if (disturbs) {
+      state.pending = notes;
+      if (!state.onFocusOut) {
+        state.onFocusOut = (event) => {
+          if (block.contains(event.relatedTarget)) return;
+          block.removeEventListener('focusout', state.onFocusOut);
+          state.onFocusOut = null;
+          const { pending } = state;
+          state.pending = null;
+          if (pending) render(block, state, pending);
+        };
+        block.addEventListener('focusout', state.onFocusOut);
+      }
+      return;
+    }
+  }
+
+  const byHref = new Map(current.map((item) => [item.dataset.href, item]));
+  const next = notes.map((note) => {
+    const existing = byHref.get(note.href);
+    if (existing && sameNote(existing, note)) {
+      byHref.delete(note.href);
+      return existing;
+    }
+    return createItem(note, state.itemLevel);
+  });
+
+  byHref.forEach((item) => item.remove());
+  next.forEach((item, index) => {
+    if (list.children[index] !== item) list.insertBefore(item, list.children[index] || null);
+  });
+  [...list.children].slice(next.length).forEach((item) => item.remove());
+
+  list.setAttribute('aria-label', LIST_LABELS[notes.length] || '');
+  setHidden(block, !notes.length);
+}
+
+/**
+ * Renders authored rows immediately so section loading isn't blocked, then
+ * reconciles in the index's newest notes when an optional Source resolves.
+ */
+function refreshFromSource(block, state, source) {
+  if (!isSafeHref(source)) return;
+  fetchNotes(source).then((indexed) => {
+    if (indexed.length) render(block, state, indexed);
+  });
+}
+
+export default function decorate(block) {
+  const config = readConfig(block);
   const children = [];
   let itemLevel = 3;
+
   if (config.heading) {
+    config.heading.className = 'field-notes-digest__heading';
+    config.heading.querySelectorAll(':scope > p').forEach((p) => {
+      p.classList.add('field-notes-digest__intro', 'body-md');
+    });
     const authoredHeading = config.heading.querySelector('h1, h2, h3, h4, h5, h6');
     if (authoredHeading) itemLevel = Math.min(Number(authoredHeading.tagName.slice(1)) + 1, 6);
     children.push(config.heading);
@@ -264,52 +347,19 @@ function render(block, config, notes) {
 
   const entries = document.createElement('div');
   entries.className = 'field-notes-digest__entries';
-
   const list = document.createElement('ol');
   list.className = 'field-notes-digest__items';
   // Safari drops list semantics when list-style is none.
   list.setAttribute('role', 'list');
-  list.setAttribute('aria-label', LIST_LABELS[notes.length]);
-  notes.forEach((note) => list.append(buildItem(note, itemLevel)));
   entries.append(list);
-
+  // Built once; refreshes only touch list rows.
   if (config.seeAll && isSafeHref(config.seeAll.href)) entries.append(buildSeeAll(config.seeAll));
-
   children.push(entries);
   block.replaceChildren(...children);
-}
 
-/**
- * Renders authored rows immediately so section loading isn't blocked, then
- * swaps in the index's newest notes when an optional Source resolves.
- */
-function refreshFromSource(block, config, authored) {
-  if (!isSafeHref(config.source)) return Promise.resolve();
-  return fetchNotes(config.source).then((indexed) => {
-    if (indexed.length) render(block, config, indexed);
-    else if (!authored.length) render(block, config, []);
-  });
-}
-
-export default function decorate(block) {
-  const config = readConfig(block);
-  if (config.heading) {
-    config.heading.className = 'field-notes-digest__heading';
-    config.heading.querySelectorAll(':scope > p').forEach((p) => {
-      p.classList.add('field-notes-digest__intro', 'body-md');
-    });
-  }
-
-  const authored = sortAuthored(config.notes);
-  const hasSource = isSafeHref(config.source);
-
-  if (authored.length || !hasSource) {
-    render(block, config, authored);
-  } else {
-    // Nothing to show until the index answers; keep the slot out of the layout.
-    setHidden(block, true);
-    block.replaceChildren();
-  }
-
-  refreshFromSource(block, config, authored);
+  const state = {
+    list, itemLevel, pending: null, onFocusOut: null,
+  };
+  render(block, state, sortAuthored(config.notes));
+  refreshFromSource(block, state, config.source);
 }

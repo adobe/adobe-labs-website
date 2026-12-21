@@ -154,7 +154,7 @@ describe('field-notes-digest', () => {
     await flush();
 
     expect(block.parentElement.hidden).toBe(true);
-    expect(block.children).toHaveLength(0);
+    expect(within(block.parentElement).queryAllByRole('listitem', { hidden: true })).toHaveLength(0);
   });
 
   it('renders authored rows without waiting for the source, then swaps in index notes', async () => {
@@ -236,6 +236,111 @@ describe('field-notes-digest', () => {
     expect(times[1]).toHaveAttribute('datetime', `${year}-02-15`);
     expect(times[1]).toHaveTextContent(/^Feb 15$/);
     expect(times[2]).toHaveTextContent('Feb 15, 2020');
+  });
+
+  it('reads offset-less ISO timestamps as UTC for sort and display', async () => {
+    const year = new Date().getUTCFullYear();
+    window.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [
+          { path: '/field-notes/morning', title: 'Morning', date: `${year}-12-21T00:30:00` },
+          { path: '/field-notes/night', title: 'Night', date: `${year}-12-21T23:30:00` },
+          { path: '/field-notes/offset', title: 'Offset', date: `${year}-12-21T12:00:00+05:00` },
+        ],
+      }),
+    });
+    const block = createBlock(`${HEADING_ROW}
+      <div><div>Source</div><div>/field-notes/query-index.json</div></div>`);
+    decorate(block);
+    await flush();
+
+    expect(titles(block)).toEqual(['Night', 'Offset', 'Morning']);
+    block.querySelectorAll('time').forEach((time) => {
+      expect(time).toHaveAttribute('datetime', `${year}-12-21`);
+      expect(time).toHaveTextContent(/^Dec 21$/);
+    });
+  });
+
+  it('skips noindex index rows before limiting to three', async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [
+          {
+            path: '/field-notes/hidden', title: 'Hidden', date: '2027-05-01', robots: 'noindex, nofollow',
+          },
+          {
+            path: '/field-notes/a', title: 'A', date: '2027-03-01', robots: 'index',
+          },
+          { path: '/field-notes/b', title: 'B', date: '2027-02-01' },
+          { path: '/field-notes/c', title: 'C', date: '2027-01-01' },
+        ],
+      }),
+    });
+    const block = createBlock(`${HEADING_ROW}
+      <div><div>Source</div><div>/field-notes/query-index.json</div></div>`);
+    decorate(block);
+    await flush();
+
+    expect(titles(block)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('keeps unchanged rows and See all mounted when the index refreshes', async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [
+          {
+            path: '/field-notes/new', title: 'Newest', date: '2027-03-01', contentType: 'Research',
+          },
+          {
+            path: '/field-notes/custom-filters-survey', title: 'What creatives are saying about custom filters', date: '2027-02-15', contentType: 'Playground', topic: 'Community research',
+          },
+          {
+            path: '/field-notes/playground-feedback', title: 'More ways to tell us what you think, wherever you are', date: '2027-02-05', contentType: 'Playground', topic: 'Update',
+          },
+        ],
+      }),
+    });
+    const block = createBlock(`${HEADING_ROW}
+      <div><div>Source</div><div>/field-notes/query-index.json</div></div>
+      ${NOTE_ROWS}${SEE_ALL_ROW}`);
+    decorate(block);
+    const seeAll = within(block).getByRole('link', { name: 'See all notes' });
+    const kept = within(block).getByRole('link', { name: 'What creatives are saying about custom filters' });
+    seeAll.focus();
+    await flush();
+
+    expect(titles(block)[0]).toBe('Newest');
+    expect(within(block).getByRole('link', { name: 'See all notes' })).toBe(seeAll);
+    expect(within(block).getByRole('link', { name: 'What creatives are saying about custom filters' })).toBe(kept);
+    expect(document.activeElement).toBe(seeAll);
+  });
+
+  it('defers replacing a focused row until focus leaves the block', async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: [{ path: '/field-notes/new', title: 'Newest', date: '2027-03-01' }] }),
+    });
+    const block = createBlock(`${HEADING_ROW}
+      <div><div>Source</div><div>/field-notes/query-index.json</div></div>
+      ${NOTE_ROWS}${SEE_ALL_ROW}`);
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    decorate(block);
+    const focused = within(block).getByRole('link', { name: 'What creatives are saying about custom filters' });
+    focused.focus();
+    await flush();
+
+    expect(titles(block)).toHaveLength(3);
+    expect(document.activeElement).toBe(focused);
+
+    within(block).getByRole('link', { name: 'See all notes' }).focus();
+    expect(titles(block)).toHaveLength(3);
+
+    outside.focus();
+    expect(titles(block)).toEqual(['Newest']);
   });
 
   it('drops notes with unsafe links', async () => {
