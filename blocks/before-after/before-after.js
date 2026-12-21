@@ -103,34 +103,18 @@ function buildSingle(block, image, caption) {
   block.replaceChildren(figure);
 }
 
-function prefersReducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-}
+/** Pixels a touch must travel horizontally before it counts as a drag. */
+const DRAG_THRESHOLD = 8;
+
+let rangeCount = 0;
 
 /**
- * Plays a short, one-time hint that the divider moves when the block first
- * scrolls into view. Skipped when the reader prefers reduced motion or has
- * already interacted.
- * @param {Element} block
- */
-function setupIntro(block) {
-  if (prefersReducedMotion() || !('IntersectionObserver' in window)) return;
-  const observer = new IntersectionObserver((entries) => {
-    if (!entries.some((entry) => entry.isIntersecting)) return;
-    observer.disconnect();
-    if (block.dataset.interacted) return;
-    block.classList.add('before-after--intro');
-    block.addEventListener('animationend', () => block.classList.remove('before-after--intro'), { once: true });
-  }, { threshold: 0.5 });
-  observer.observe(block);
-}
-
-/**
- * Decorates the before-after block: the "before" image is layered over the
- * "after" image and clipped to the reveal percentage, with a visible divider.
- * A native range input drives it (arrows, Page Up/Down, Home/End, touch),
- * and the images can also be dragged with a pointer. One image renders on
- * its own with no control; no images hides the block.
+ * Decorates the before-after block: the "after" image is layered over the
+ * "before" image and clipped to the reveal percentage, with a visible
+ * divider, so moving right reveals more of the after image. A labelled
+ * native range input drives it (arrows, Page Up/Down, Home/End, touch), and
+ * the images can also be dragged or tapped. One image renders on its own
+ * with no control; no images hides the block. There is no autoplay.
  * @param {Element} block The before-after block element
  */
 export default function decorate(block) {
@@ -148,52 +132,45 @@ export default function decorate(block) {
   }
 
   const [before, after] = images;
+  rangeCount += 1;
+  const rangeId = `before-after-range-${rangeCount}`;
 
   const figure = document.createElement('figure');
   figure.className = 'before-after__figure';
   figure.innerHTML = `
     <div class="before-after__stage">
-      <div class="before-after__layer before-after__layer--after">
-        <span class="before-after__label before-after__label--after" aria-hidden="true">After</span>
-      </div>
       <div class="before-after__layer before-after__layer--before">
         <span class="before-after__label before-after__label--before" aria-hidden="true">Before</span>
+      </div>
+      <div class="before-after__layer before-after__layer--after">
+        <span class="before-after__label before-after__label--after" aria-hidden="true">After</span>
       </div>
       <div class="before-after__divider" aria-hidden="true"><span class="before-after__handle"></span></div>
     </div>
     <div class="before-after__controls">
-      <input class="before-after__range" type="range" min="0" max="100" step="1" value="${DEFAULT_POSITION}" aria-label="Before and after divider">
+      <label class="before-after__range-label" for="${rangeId}">Reveal the after image</label>
+      <input class="before-after__range" id="${rangeId}" type="range" min="0" max="100" step="1" value="${DEFAULT_POSITION}">
       <p class="before-after__status" aria-hidden="true"></p>
     </div>`;
 
   const stage = figure.querySelector('.before-after__stage');
-  figure.querySelector('.before-after__layer--after').prepend(buildPicture(after));
   figure.querySelector('.before-after__layer--before').prepend(buildPicture(before));
+  figure.querySelector('.before-after__layer--after').prepend(buildPicture(after));
   const range = figure.querySelector('.before-after__range');
   const status = figure.querySelector('.before-after__status');
 
   const captionEl = buildCaption(caption);
   if (captionEl) figure.append(captionEl);
 
-  const markInteracted = () => {
-    block.dataset.interacted = 'true';
-    block.classList.remove('before-after--intro');
-  };
-
   const setPosition = (value) => {
     const percent = clampPercent(value);
     range.value = String(percent);
-    range.setAttribute('aria-valuetext', `${percent}% before`);
-    status.textContent = `${percent}% before · ${100 - percent}% after`;
+    range.setAttribute('aria-valuetext', `${percent}% revealed`);
+    status.textContent = `${percent}% revealed`;
     block.style.setProperty('--before-after-position', `${percent}%`);
   };
 
-  range.addEventListener('input', () => {
-    markInteracted();
-    setPosition(Number(range.value));
-  });
-
-  const isDragging = () => stage.classList.contains('before-after__stage--dragging');
+  range.addEventListener('input', () => setPosition(Number(range.value)));
 
   const positionFromPointer = (event) => {
     const rect = stage.getBoundingClientRect();
@@ -201,25 +178,61 @@ export default function decorate(block) {
     setPosition(((event.clientX - rect.left) / rect.width) * 100);
   };
 
-  stage.addEventListener('pointerdown', (event) => {
-    if (event.button > 0) return;
-    markInteracted();
+  /**
+   * Active pointer gesture. Mouse and pen drag immediately. Touch waits until
+   * a horizontal drag is recognized (or a tap completes) so a vertical swipe
+   * scrolls the page without moving the divider.
+   * @type {{ id: number, x: number, y: number, start: string, dragging: boolean }|null}
+   */
+  let gesture = null;
+
+  const endGesture = (event) => {
+    if (stage.hasPointerCapture?.(event.pointerId)) stage.releasePointerCapture(event.pointerId);
+    stage.classList.remove('before-after__stage--dragging');
+    gesture = null;
+  };
+
+  const startDrag = (event) => {
+    gesture.dragging = true;
     stage.setPointerCapture?.(event.pointerId);
     stage.classList.add('before-after__stage--dragging');
     positionFromPointer(event);
-  });
-  stage.addEventListener('pointermove', (event) => {
-    if (isDragging()) positionFromPointer(event);
-  });
-  const endDrag = (event) => {
-    if (!isDragging()) return;
-    stage.classList.remove('before-after__stage--dragging');
-    stage.releasePointerCapture?.(event.pointerId);
   };
-  stage.addEventListener('pointerup', endDrag);
-  stage.addEventListener('pointercancel', endDrag);
+
+  stage.addEventListener('pointerdown', (event) => {
+    if (event.button > 0) return;
+    gesture = {
+      id: event.pointerId, x: event.clientX, y: event.clientY, start: range.value, dragging: false,
+    };
+    if (event.pointerType !== 'touch') startDrag(event);
+  });
+
+  stage.addEventListener('pointermove', (event) => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    if (gesture.dragging) {
+      positionFromPointer(event);
+      return;
+    }
+    const dx = Math.abs(event.clientX - gesture.x);
+    const dy = Math.abs(event.clientY - gesture.y);
+    if (dx >= DRAG_THRESHOLD && dx > dy) startDrag(event);
+    else if (dy >= DRAG_THRESHOLD) endGesture(event);
+  });
+
+  stage.addEventListener('pointerup', (event) => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    // A touch that never became a drag or a vertical pan is a tap.
+    if (!gesture.dragging) positionFromPointer(event);
+    endGesture(event);
+  });
+
+  stage.addEventListener('pointercancel', (event) => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    // The browser took over (e.g. a vertical pan): put the split back.
+    setPosition(Number(gesture.start));
+    endGesture(event);
+  });
 
   setPosition(DEFAULT_POSITION);
   block.replaceChildren(figure);
-  setupIntro(block);
 }

@@ -18,18 +18,10 @@ function createBlock(rows) {
   return block;
 }
 
-function setMotion(reduce) {
-  window.matchMedia = jest.fn().mockImplementation((query) => ({
-    matches: reduce && query.includes('reduce'),
-    media: query,
-  }));
-}
-
 let observerCallback;
 
 beforeEach(() => {
   document.body.innerHTML = '';
-  setMotion(false);
   observerCallback = null;
   window.IntersectionObserver = jest.fn((callback) => {
     observerCallback = callback;
@@ -78,49 +70,109 @@ describe('before-after block', () => {
     expect(createOptimizedPicture).toHaveBeenCalledWith('/media_after.png', 'Rendered chair in oak', false, expect.any(Array));
     expect(within(block).getByRole('img', { name: 'Sketch of a chair' })).toBeInTheDocument();
     expect(within(block).getByRole('img', { name: 'Rendered chair in oak' })).toBeInTheDocument();
+    expect(block.querySelector('.before-after__layer--after')).toContainElement(
+      within(block).getByRole('img', { name: 'Rendered chair in oak' }),
+    );
     expect(block.querySelector('.before-after__label--before')).toHaveTextContent('Before');
     expect(block.querySelector('.before-after__label--after')).toHaveTextContent('After');
 
-    const slider = within(block).getByRole('slider', { name: 'Before and after divider' });
+    const slider = within(block).getByRole('slider', { name: 'Reveal the after image' });
     expect(slider).toHaveValue('50');
-    expect(slider).toHaveAttribute('aria-valuetext', '50% before');
+    expect(slider).toHaveAttribute('aria-valuetext', '50% revealed');
+    expect(block.querySelector('.before-after__status')).toHaveTextContent('50% revealed');
     expect(block.style.getPropertyValue('--before-after-position')).toBe('50%');
     expect(block.querySelector('figcaption')).toHaveTextContent('Prompted material pass');
   });
 
-  it('moves the divider when the range changes, e.g. via keyboard', () => {
+  it('gives each slider a unique id for its visible label', () => {
+    const first = createBlock([[BEFORE], [AFTER]]);
+    const second = createBlock([[BEFORE], [AFTER]]);
+    decorate(first);
+    decorate(second);
+
+    expect(first.querySelector('input').id).not.toBe(second.querySelector('input').id);
+  });
+
+  it('reveals more of the after image as the range increases, e.g. via keyboard', () => {
     const block = createBlock([[BEFORE], [AFTER]]);
     decorate(block);
     const slider = within(block).getByRole('slider');
 
     fireEvent.input(slider, { target: { value: '100' } });
 
-    expect(slider).toHaveAttribute('aria-valuetext', '100% before');
+    expect(slider).toHaveAttribute('aria-valuetext', '100% revealed');
     expect(block.style.getPropertyValue('--before-after-position')).toBe('100%');
-    expect(block.querySelector('.before-after__status')).toHaveTextContent('100% before · 0% after');
+    expect(block.querySelector('.before-after__status')).toHaveTextContent('100% revealed');
 
     fireEvent.input(slider, { target: { value: '0' } });
-    expect(slider).toHaveAttribute('aria-valuetext', '0% before');
+    expect(slider).toHaveAttribute('aria-valuetext', '0% revealed');
   });
 
-  it('follows pointer drag across the stage and clamps to the edges', () => {
-    const block = createBlock([[BEFORE], [AFTER]]);
-    decorate(block);
-    const stage = block.querySelector('.before-after__stage');
-    stage.getBoundingClientRect = () => ({ left: 100, width: 200 });
-    const slider = within(block).getByRole('slider');
+  describe('pointer input', () => {
+    let block;
+    let stage;
+    let slider;
+    const pointer = (type, init) => stage.dispatchEvent(Object.assign(
+      new MouseEvent(type, {
+        bubbles: true, clientX: init.x, clientY: init.y ?? 0, button: 0,
+      }),
+      { pointerId: 1, pointerType: init.type || 'mouse' },
+    ));
 
-    const pointer = (type, clientX) => stage.dispatchEvent(
-      new MouseEvent(type, { bubbles: true, clientX, button: 0 }),
-    );
+    beforeEach(() => {
+      block = createBlock([[BEFORE], [AFTER]]);
+      decorate(block);
+      stage = block.querySelector('.before-after__stage');
+      stage.getBoundingClientRect = () => ({ left: 100, width: 200 });
+      slider = within(block).getByRole('slider');
+    });
 
-    pointer('pointerdown', 150);
-    expect(slider).toHaveValue('25');
-    pointer('pointermove', 400);
-    expect(slider).toHaveValue('100');
-    pointer('pointerup', 400);
-    pointer('pointermove', 100);
-    expect(slider).toHaveValue('100');
+    it('follows a mouse drag rightwards and clamps to the edges', () => {
+      pointer('pointerdown', { x: 150 });
+      expect(slider).toHaveValue('25');
+      pointer('pointermove', { x: 400 });
+      expect(slider).toHaveValue('100');
+      pointer('pointerup', { x: 400 });
+      pointer('pointermove', { x: 100 });
+      expect(slider).toHaveValue('100');
+    });
+
+    it('leaves the split alone on a vertical touch swipe', () => {
+      pointer('pointerdown', { type: 'touch', x: 150, y: 100 });
+      expect(slider).toHaveValue('50');
+      pointer('pointermove', { type: 'touch', x: 152, y: 140 });
+      pointer('pointermove', { type: 'touch', x: 260, y: 200 });
+      pointer('pointerup', { type: 'touch', x: 260, y: 200 });
+
+      expect(slider).toHaveValue('50');
+    });
+
+    it('moves on a horizontal touch drag once recognized', () => {
+      pointer('pointerdown', { type: 'touch', x: 200, y: 100 });
+      pointer('pointermove', { type: 'touch', x: 203, y: 100 });
+      expect(slider).toHaveValue('50');
+      pointer('pointermove', { type: 'touch', x: 260, y: 102 });
+      expect(slider).toHaveValue('80');
+      pointer('pointerup', { type: 'touch', x: 260, y: 102 });
+      expect(slider).toHaveValue('80');
+    });
+
+    it('commits a touch tap where it lands', () => {
+      pointer('pointerdown', { type: 'touch', x: 140, y: 100 });
+      pointer('pointerup', { type: 'touch', x: 140, y: 101 });
+
+      expect(slider).toHaveValue('20');
+    });
+
+    it('restores the split when the browser cancels the gesture', () => {
+      pointer('pointerdown', { type: 'touch', x: 200, y: 100 });
+      pointer('pointermove', { type: 'touch', x: 260, y: 100 });
+      expect(slider).toHaveValue('80');
+      pointer('pointercancel', { type: 'touch', x: 260, y: 100 });
+
+      expect(slider).toHaveValue('50');
+      expect(slider).toHaveAttribute('aria-valuetext', '50% revealed');
+    });
   });
 
   it('shows a single image without a control', () => {
@@ -132,6 +184,17 @@ describe('before-after block', () => {
     expect(within(block).getByRole('img', { name: 'Rendered chair in oak' })).toBeInTheDocument();
     expect(within(block).queryByRole('slider')).toBeNull();
     expect(block.querySelector('figcaption')).toHaveTextContent('Only one approved image');
+  });
+
+  it('contains the single-image fallback inside its media wrapper', () => {
+    const block = createBlock([[AFTER]]);
+    decorate(block);
+
+    fireEvent.error(within(block).getByRole('img', { name: 'Rendered chair in oak' }));
+
+    const media = block.querySelector('.before-after__media');
+    expect(media).toHaveClass('before-after__layer--broken');
+    expect(media.querySelector('.before-after__fallback')).toHaveTextContent('Rendered chair in oak');
   });
 
   it('hides the block when no images are authored', () => {
@@ -154,33 +217,17 @@ describe('before-after block', () => {
     expect(within(block).getByRole('slider')).toBeInTheDocument();
   });
 
-  it('plays the intro hint when visible and motion is allowed', () => {
+  it('leaves the split unchanged when the block enters the viewport', () => {
     const block = createBlock([[BEFORE], [AFTER]]);
     decorate(block);
 
-    observerCallback([{ isIntersecting: true }]);
-
-    expect(block).toHaveClass('before-after--intro');
-  });
-
-  it('skips the intro when the reader prefers reduced motion', () => {
-    setMotion(true);
-    const block = createBlock([[BEFORE], [AFTER]]);
-
-    decorate(block);
+    observerCallback?.([{ isIntersecting: true, target: block }]);
+    block.dispatchEvent(new Event('animationend'));
 
     expect(window.IntersectionObserver).not.toHaveBeenCalled();
-    expect(block).not.toHaveClass('before-after--intro');
-  });
-
-  it('skips the intro once the reader has interacted', () => {
-    const block = createBlock([[BEFORE], [AFTER]]);
-    decorate(block);
-
-    fireEvent.input(within(block).getByRole('slider'), { target: { value: '30' } });
-    observerCallback([{ isIntersecting: true }]);
-
-    expect(block).not.toHaveClass('before-after--intro');
+    expect(within(block).getByRole('slider')).toHaveValue('50');
+    expect(block.style.getPropertyValue('--before-after-position')).toBe('50%');
+    expect(block.className).toBe('before-after');
   });
 
   it('clamps and rounds percentages', () => {

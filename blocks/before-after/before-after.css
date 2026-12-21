@@ -1,9 +1,3 @@
-@property --before-after-position {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 50%;
-}
-
 .before-after {
   --before-after-position: 50%;
 }
@@ -23,6 +17,10 @@
 }
 
 .before-after__layer--before {
+  position: relative;
+}
+
+.before-after__layer--after {
   position: absolute;
   inset: 0;
   clip-path: inset(0 calc(100% - var(--before-after-position)) 0 0);
@@ -36,14 +34,18 @@
   pointer-events: none;
 }
 
-.before-after__layer--before picture {
+.before-after__layer--after picture {
   display: block;
   height: 100%;
 }
 
-.before-after__layer--before img {
+.before-after__layer--after img {
   height: 100%;
   object-fit: cover;
+}
+
+.before-after__media {
+  position: relative;
 }
 
 .before-after__media img {
@@ -74,8 +76,13 @@
   line-height: var(--s2a-typography-line-height-caption);
 }
 
-/* Centre the before fallback within the part of the layer that is visible. */
+/* Centre each fallback within the part of its layer that is visible. */
 .before-after__layer--before .before-after__fallback {
+  inset-inline-start: var(--before-after-position);
+  padding-inline: var(--s2a-spacing-md, 1rem);
+}
+
+.before-after__layer--after .before-after__fallback {
   inset-inline-end: calc(100% - var(--before-after-position));
   padding-inline: var(--s2a-spacing-md, 1rem);
   border-inline-end: var(--s2a-border-width-sm) solid var(--s2a-color-border-default);
@@ -95,12 +102,12 @@
   letter-spacing: var(--s2a-typography-letter-spacing-caption);
 }
 
-.before-after__label--before {
+.before-after__label--after {
   inset-block-start: var(--s2a-spacing-xs, 0.5rem);
   inset-inline-start: var(--s2a-spacing-xs, 0.5rem);
 }
 
-.before-after__label--after {
+.before-after__label--before {
   inset-block-end: var(--s2a-spacing-xs, 0.5rem);
   inset-inline-end: var(--s2a-spacing-xs, 0.5rem);
 }
@@ -163,6 +170,15 @@
   margin-block-start: var(--s2a-spacing-xs, 0.5rem);
 }
 
+.before-after__range-label {
+  flex: 1 0 100%;
+  color: var(--s2a-color-content-default);
+  font-family: var(--body-font-family);
+  font-size: var(--s2a-typography-font-size-caption);
+  font-weight: 700;
+  line-height: var(--s2a-typography-line-height-caption);
+}
+
 .before-after__range {
   flex: 1 1 12rem;
   min-block-size: 2.75rem;
@@ -192,19 +208,6 @@
   font-weight: 700;
   line-height: var(--s2a-typography-line-height-caption);
   letter-spacing: var(--s2a-typography-letter-spacing-caption);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .before-after--intro .before-after__stage {
-    animation: before-after-intro 1.4s cubic-bezier(0.4, 0, 0.2, 1) 1;
-  }
-}
-
-@keyframes before-after-intro {
-  0%,
-  100% { --before-after-position: 50%; }
-  35% { --before-after-position: 62%; }
-  70% { --before-after-position: 40%; }
 }
 
 @media (forced-colors: active) {
