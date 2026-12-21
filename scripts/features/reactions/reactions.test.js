@@ -156,7 +156,9 @@ describe('reactions fan', () => {
     expect(document.activeElement).toBe(launcher);
     expect(options[2]).toHaveAttribute('aria-pressed', 'false');
     await flush();
-    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ reaction: 'love-it', previous: null }));
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      reaction: 'love-it', previous: null, requestId: expect.any(String),
+    }));
     expect(options[2]).toHaveAttribute('aria-pressed', 'true');
     expect(launcher).toHaveAccessibleName('React, current: Love it');
     expect(launcher.querySelector('.reactions__launcher-icon').textContent).toBe('❤️');
@@ -201,6 +203,57 @@ describe('reactions fan', () => {
     click(options[1]);
     await flush();
     expect(options[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(ctx.announce).toHaveBeenLastCalledWith('We couldn’t confirm your reaction was saved. Try again.');
+  });
+
+  it('reuses the idempotency key only when retrying the same unconfirmed change', async () => {
+    const submit = jest.fn()
+      .mockResolvedValueOnce({ ok: false, uncertain: true })
+      .mockResolvedValueOnce({ ok: false, uncertain: true })
+      .mockResolvedValueOnce({ ok: false, uncertain: true })
+      .mockResolvedValueOnce({ ok: true });
+    const { launcher, options } = mount(submit);
+    const pick = async (index) => {
+      click(launcher);
+      click(options[index]);
+      await flush();
+    };
+    await pick(2);
+    expect(ctx.announce).toHaveBeenLastCalledWith('We couldn’t confirm your reaction was saved. Try again.');
+    expect(options[2]).toHaveAttribute('aria-pressed', 'false');
+    await pick(2);
+    await pick(0);
+    await pick(0);
+    const keys = submit.mock.calls.map(([args]) => args.requestId);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[3]).toBe(keys[2]);
+    expect(options[0]).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('hands a hover-opened fan to the keyboard instead of closing it', () => {
+    const {
+      root, launcher, fan, options,
+    } = mount();
+    pointer('pointerenter', root);
+    expect(fan.hidden).toBe(false);
+    launcher.focus();
+    click(launcher, 0);
+    expect(fan.hidden).toBe(false);
+    expect(document.activeElement).toBe(options[0]);
+  });
+
+  it('still dismisses on focus loss after a cancelled pointer press', () => {
+    jest.useFakeTimers();
+    const { launcher, fan, options } = mount();
+    launcher.focus();
+    click(launcher, 0);
+    pointer('pointerdown', options[1], 'touch');
+    pointer('pointercancel', document, 'touch');
+    jest.runOnlyPendingTimers();
+    options[0].dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.getElementById('other') }));
+    expect(fan.hidden).toBe(true);
+    jest.useRealTimers();
   });
 
   it('blocks duplicate choices while a request is pending and ignores stale responses', async () => {
@@ -234,6 +287,49 @@ describe('reactions fan', () => {
     await flush();
     expect(document.activeElement).toBe(other);
     expect(options[0]).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('unregistering the React action', () => {
+  it('closes an open fan, releases the bar hold and removes document listeners', async () => {
+    jest.resetModules();
+    let action;
+    const unregister = jest.fn();
+    jest.doMock(BAR, () => ({
+      BOTTOM_BAR_ORDER: { react: 10 },
+      registerBottomBarAction: jest.fn((def) => { action = def; return unregister; }),
+    }));
+    const { default: init } = await import(MODULE);
+    const remove = init();
+    const release = jest.fn();
+    const root = action.render({ template: 'page', announce: jest.fn(), hold: () => release });
+    document.body.append(root);
+    const fan = root.querySelector('.reactions__fan');
+    click(root.querySelector('.reactions__launcher'));
+    expect(fan.hidden).toBe(false);
+
+    const removeSpy = jest.spyOn(document, 'removeEventListener');
+    remove();
+    expect(unregister).toHaveBeenCalledTimes(1);
+    expect(fan.hidden).toBe(true);
+    expect(release).toHaveBeenCalledTimes(1);
+    const removed = removeSpy.mock.calls.map(([type]) => type);
+    expect(removed).toEqual(expect.arrayContaining(['pointerdown', 'keydown']));
+    removeSpy.mockRestore();
+    jest.dontMock(BAR);
+  });
+});
+
+describe('forced colors styles', () => {
+  it('draws keyboard focus outside the option and the selection inside it', () => {
+    // eslint-disable-next-line global-require
+    const fs = require('fs');
+    // eslint-disable-next-line global-require
+    const path = require('path');
+    const css = fs.readFileSync(path.join(__dirname, '../../../styles/features/reactions.css'), 'utf8');
+    const forced = css.slice(css.indexOf('@media (forced-colors: active)', css.indexOf('.reactions__option {')));
+    expect(forced).toMatch(/\[aria-pressed="true"\][^}]*border-color: Highlight/);
+    expect(forced).toMatch(/:focus-visible[^}]*outline:[^;]*CanvasText;[^}]*outline-offset: var\(--s2a-border-width-md\)/);
   });
 });
 

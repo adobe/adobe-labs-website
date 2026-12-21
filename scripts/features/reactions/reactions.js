@@ -18,6 +18,7 @@ import {
 } from '../bottom-bar/bottom-bar.js';
 import {
   REACTION_IDS,
+  createRequestId,
   getReactionsEndpoint,
   submitReaction,
 } from '../../services/reactions.js';
@@ -44,6 +45,9 @@ const SUBJECTS = {
 
 let fanCount = 0;
 
+/** Live instances, so unregistering the action can tear them down. */
+const instances = new Set();
+
 /**
  * @param {string} tag
  * @param {string} [className]
@@ -58,15 +62,24 @@ function el(tag, className, text) {
 }
 
 /**
- * @param {{ reaction: string|null, previous: string|null, ok: boolean }} outcome
+ * @param {{ reaction: string|null, previous: string|null, ok: boolean,
+ *   uncertain?: boolean }} outcome
  * @returns {string} Status message for the bar's live region
  */
-export function reactionMessage({ reaction, previous, ok }) {
+export function reactionMessage({
+  reaction, previous, ok, uncertain = false,
+}) {
   const chosen = REACTIONS.find(({ id }) => id === reaction);
   if (ok) {
     return chosen
       ? `Your ${chosen.label.toLowerCase()} reaction has been recorded.`
       : 'Reaction removed.';
+  }
+  // The change may have reached the service; don't claim it was not saved.
+  if (uncertain) {
+    return chosen
+      ? 'We couldn’t confirm your reaction was saved. Try again.'
+      : 'We couldn’t confirm your reaction was removed. Try again.';
   }
   if (!chosen) return 'Couldn’t remove your reaction. Try again.';
   return previous
@@ -130,6 +143,10 @@ export function createReactions(ctx, deps = {}) {
   let release = null;
   let hoverTimer = 0;
   let pressing = false;
+  let pressTimer = 0;
+  let endPress = null;
+  // Idempotency key for an unconfirmed change, reused if it is retried.
+  let unconfirmed = null;
 
   const isOpen = () => !fan.hidden;
   const focusInside = () => root.contains(document.activeElement);
@@ -207,19 +224,28 @@ export function createReactions(ctx, deps = {}) {
     if (pending) return;
     const previous = selected;
     const reaction = previous === option.dataset.reaction ? null : option.dataset.reaction;
+    const retry = unconfirmed
+      && unconfirmed.reaction === reaction
+      && unconfirmed.previous === previous;
+    const requestId = retry ? unconfirmed.requestId : createRequestId();
     close({ focusLauncher: focusInside() });
     setPending(true);
     request += 1;
     const token = request;
     let ok = false;
+    let uncertain = true;
     try {
-      ({ ok } = await submit({ endpoint: getEndpoint(), reaction, previous }));
+      ({ ok, uncertain = false } = await submit({
+        endpoint: getEndpoint(), reaction, previous, requestId,
+      }));
     } catch {
       ok = false;
+      uncertain = true;
     }
     // Ignore a response for a control that was removed or superseded.
     if (token !== request || !root.isConnected) return;
     setPending(false);
+    unconfirmed = !ok && uncertain ? { reaction, previous, requestId } : null;
     if (ok) {
       selected = reaction;
       syncSelection();
@@ -230,7 +256,9 @@ export function createReactions(ctx, deps = {}) {
         launcher.classList.add('reactions__launcher--popped');
       }
     }
-    announce(reactionMessage({ reaction, previous, ok }));
+    announce(reactionMessage({
+      reaction, previous, ok, uncertain,
+    }));
   }
 
   const canHover = () => Boolean(window.matchMedia?.(HOVER_QUERY)?.matches);
@@ -248,11 +276,24 @@ export function createReactions(ctx, deps = {}) {
     }, HOVER_CLOSE_MS);
   });
 
+  function stopPressing() {
+    if (endPress) {
+      document.removeEventListener('pointerup', endPress, true);
+      document.removeEventListener('pointercancel', endPress, true);
+      endPress = null;
+    }
+    window.clearTimeout(pressTimer);
+  }
+
   root.addEventListener('pointerdown', () => {
+    stopPressing();
     pressing = true;
-    document.addEventListener('pointerup', () => {
-      window.setTimeout(() => { pressing = false; }, 0);
-    }, { once: true, capture: true });
+    endPress = () => {
+      stopPressing();
+      pressTimer = window.setTimeout(() => { pressing = false; }, 0);
+    };
+    document.addEventListener('pointerup', endPress, true);
+    document.addEventListener('pointercancel', endPress, true);
   });
 
   root.addEventListener('focusout', (event) => {
@@ -268,8 +309,10 @@ export function createReactions(ctx, deps = {}) {
 
   launcher.addEventListener('click', (event) => {
     const keyboard = event.detail === 0;
-    if (isOpen() && openedBy === 'hover' && !keyboard) {
-      openedBy = 'click';
+    if (isOpen() && openedBy === 'hover') {
+      // Pin a hover-opened fan; from the keyboard, also move focus into it.
+      openedBy = keyboard ? 'keyboard' : 'click';
+      if (keyboard) open('keyboard', { focusOption: true });
       return;
     }
     if (isOpen()) close({ focusLauncher: true });
@@ -306,7 +349,24 @@ export function createReactions(ctx, deps = {}) {
   });
 
   syncSelection();
+
+  const instance = {
+    root,
+    destroy() {
+      instances.delete(instance);
+      close();
+      stopPressing();
+      pressing = false;
+      request += 1;
+    },
+  };
+  instances.add(instance);
   return root;
+}
+
+/** Closes every live fan and releases its listeners and bar hold. */
+function destroyInstances() {
+  [...instances].forEach((instance) => instance.destroy());
 }
 
 /**
@@ -315,12 +375,21 @@ export function createReactions(ctx, deps = {}) {
  * @returns {function(): void|false} unregister, or false when rejected
  */
 export default function initReactions() {
-  return registerBottomBarAction({
+  const unregister = registerBottomBarAction({
     id: 'react',
     label: 'React',
     order: BOTTOM_BAR_ORDER.react,
     separatorAfter: true,
     isAvailable: () => Boolean(getReactionsEndpoint()),
-    render: (ctx) => createReactions(ctx),
+    render: (ctx) => {
+      // A re-render replaces the previous control; don't leave it holding the bar.
+      destroyInstances();
+      return createReactions(ctx);
+    },
   });
+  if (typeof unregister !== 'function') return unregister;
+  return () => {
+    destroyInstances();
+    return unregister();
+  };
 }

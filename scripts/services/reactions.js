@@ -6,13 +6,18 @@
  * Reactions are private: counts are for the Labs team only, so this adapter
  * never reads or returns totals and the UI never shows them.
  *
- * Proposed contract (to be confirmed with the service owner):
- * Request: `POST <endpoint>` with JSON `{ page, reaction, previous }`, where
- * `page` is the page path, `reaction` is one of `REACTION_IDS` or `null`
- * (reaction removed), and `previous` is the reaction this page view
- * replaces, or `null`. No personal data, cookies or credentials are sent.
- * Response: saved only for a 2xx, non-redirected `application/json` response
- * whose body parses to an object with neither `ok: false` nor `error`.
+ * PROVISIONAL contract (blocked on service-owner confirmation):
+ * Request: `POST <endpoint>` with JSON `{ page, reaction, previous,
+ * requestId }`, where `page` is the page path, `reaction` is one of
+ * `REACTION_IDS` or `null` (reaction removed), `previous` is the reaction
+ * this page view replaces, or `null`, and `requestId` is a random
+ * idempotency key. The caller reuses the key when it retries the same
+ * change after an unconfirmed attempt, so the service MUST apply each
+ * `requestId` at most once, or a lost response followed by a retry can
+ * double-count. No personal data, cookies or credentials are sent.
+ * Response: confirmed only for a 2xx, non-redirected `application/json`
+ * response whose body is a plain object with `ok: true` (and, if it echoes
+ * `requestId`, the same key).
  */
 import { getMetadata } from '../aem.js';
 
@@ -39,6 +44,7 @@ export function normalizeEndpoint(value) {
   if (!raw || !/^https?:\/\//i.test(raw)) return '';
   try {
     const url = new URL(raw);
+    if (url.username || url.password) return '';
     if (url.protocol === 'https:') return url.href;
     if (url.protocol === 'http:' && LOCAL_HOSTS.includes(url.hostname)) return url.href;
     return '';
@@ -57,23 +63,45 @@ export function getReactionsEndpoint(doc = document) {
 
 const isKnown = (id) => id === null || REACTION_IDS.includes(id);
 
+/** @returns {string} A random idempotency key for one intended change. */
+export function createRequestId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else bytes.forEach((_, i) => { bytes[i] = Math.floor(Math.random() * 256); });
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const isPlainObject = (value) => Boolean(value)
+  && typeof value === 'object'
+  && Object.getPrototypeOf(value) === Object.prototype;
+
 /**
  * @param {{ endpoint: string, reaction: string|null, previous?: string|null,
- *   page?: string, timeout?: number }} options
- * @returns {Promise<{ ok: boolean }>} Every failure (network, timeout,
- *   redirect, non-JSON, `ok: false`, unknown reaction) resolves to
- *   `{ ok: false }`.
+ *   requestId: string, page?: string, timeout?: number }} options
+ * @returns {Promise<{ ok: boolean, uncertain?: boolean }>} `{ ok: true }`
+ *   only for a confirmed save. `{ ok: false, uncertain: false }` when the
+ *   change was definitely not applied (not sent, a 4xx refusal, or a JSON
+ *   object with `ok: false`);
+ *   `{ ok: false, uncertain: true }` when it may have been applied but could
+ *   not be confirmed (network error, timeout, redirect, 5xx, or a response
+ *   that does not match the confirmation schema).
  */
 export async function submitReaction({
   endpoint,
   reaction,
   previous = null,
+  requestId,
   page = window.location.pathname,
   timeout = REACTIONS_TIMEOUT_MS,
 }) {
-  const failure = { ok: false };
+  const rejected = { ok: false, uncertain: false };
+  const unconfirmed = { ok: false, uncertain: true };
   const url = normalizeEndpoint(endpoint);
-  if (!url || !isKnown(reaction) || !isKnown(previous)) return failure;
+  if (!url || !isKnown(reaction) || !isKnown(previous)) return rejected;
+  if (typeof requestId !== 'string' || !requestId) return rejected;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -81,20 +109,26 @@ export async function submitReaction({
     const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ page, reaction, previous }),
+      body: JSON.stringify({
+        page, reaction, previous, requestId,
+      }),
       redirect: 'error',
       credentials: 'omit',
       signal: controller.signal,
     });
-    if (!resp || !resp.ok || resp.redirected || resp.type === 'opaqueredirect') return failure;
+    if (!resp) return unconfirmed;
+    if (!resp.ok && resp.status >= 400 && resp.status < 500) return rejected;
+    if (!resp.ok || resp.redirected || resp.type === 'opaqueredirect') return unconfirmed;
     const type = resp.headers?.get?.('content-type') || '';
-    if (!type.toLowerCase().includes('application/json')) return failure;
+    if (!type.toLowerCase().includes('application/json')) return unconfirmed;
     const payload = await resp.json();
-    if (!payload || typeof payload !== 'object') return failure;
-    if (payload.ok === false || payload.error) return failure;
+    if (!isPlainObject(payload)) return unconfirmed;
+    if (payload.ok === false) return rejected;
+    if (payload.ok !== true || payload.error) return unconfirmed;
+    if ('requestId' in payload && payload.requestId !== requestId) return unconfirmed;
     return { ok: true };
   } catch {
-    return failure;
+    return unconfirmed;
   } finally {
     clearTimeout(timer);
   }
