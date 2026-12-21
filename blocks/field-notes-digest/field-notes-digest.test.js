@@ -42,6 +42,8 @@ function createBlock(html) {
   return block;
 }
 
+const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+
 function titles(block) {
   return within(block).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
 }
@@ -124,6 +126,7 @@ describe('field-notes-digest', () => {
       <div><div>Source</div><div><a href="/field-notes/query-index.json">/field-notes/query-index.json</a></div></div>
       ${SEE_ALL_ROW}`);
     await decorate(block);
+    await flush();
 
     expect(window.fetch).toHaveBeenCalledWith('/field-notes/query-index.json', expect.any(Object));
     expect(titles(block)).toEqual(['Three', 'Four', 'One']);
@@ -137,6 +140,7 @@ describe('field-notes-digest', () => {
       <div><div>Source</div><div>/field-notes/query-index.json</div></div>
       ${NOTE_ROWS}`);
     await decorate(block);
+    await flush();
 
     expect(titles(block)).toHaveLength(3);
     expect(titles(block)[0]).toBe('What creatives are saying about custom filters');
@@ -147,9 +151,91 @@ describe('field-notes-digest', () => {
     const block = createBlock(`${HEADING_ROW}
       <div><div>Source</div><div>/field-notes/query-index.json</div></div>`);
     await decorate(block);
+    await flush();
 
     expect(block.parentElement.hidden).toBe(true);
     expect(block.children).toHaveLength(0);
+  });
+
+  it('renders authored rows without waiting for the source, then swaps in index notes', async () => {
+    let resolveFetch;
+    window.fetch.mockReturnValue(new Promise((resolve) => { resolveFetch = resolve; }));
+    const block = createBlock(`${HEADING_ROW}
+      <div><div>Source</div><div>/field-notes/query-index.json</div></div>
+      ${NOTE_ROWS}`);
+
+    const result = decorate(block);
+    expect(result).toBeUndefined();
+    expect(titles(block)).toHaveLength(3);
+
+    resolveFetch({
+      ok: true,
+      json: async () => ({ data: [{ path: '/field-notes/new', title: 'Fresh from the index', date: '2027-03-01' }] }),
+    });
+    await flush();
+
+    expect(titles(block)).toEqual(['Fresh from the index']);
+    expect(within(block).getByRole('heading', { level: 2, name: 'Field Notes' })).toBeInTheDocument();
+  });
+
+  it('validates index entries before capping at three', async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [
+          { path: 'data:text/html,unsafe', title: 'Unsafe newest', date: '2027-04-01' },
+          { path: '/field-notes/untitled', title: '   ', date: '2027-03-30' },
+          { path: '/field-notes/a', title: 'A', date: '2027-03-01' },
+          { path: '/field-notes/b', title: 'B', date: '2027-02-01' },
+          { path: '/field-notes/c', title: 'C', date: '2027-01-01' },
+        ],
+      }),
+    });
+    const block = createBlock(`${HEADING_ROW}
+      <div><div>Source</div><div>/field-notes/query-index.json</div></div>`);
+    decorate(block);
+    await flush();
+
+    expect(block.parentElement.hidden).toBe(false);
+    expect(titles(block)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('falls back to authored rows when every index entry is invalid', async () => {
+    window.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: [{ path: 'data:text/html,bad', title: 'Bad', date: '2027-04-01' }] }),
+    });
+    const block = createBlock(`${HEADING_ROW}
+      <div><div>Source</div><div>/field-notes/query-index.json</div></div>
+      ${NOTE_ROWS}`);
+    decorate(block);
+    await flush();
+
+    expect(titles(block)[0]).toBe('What creatives are saying about custom filters');
+  });
+
+  it('shows UTC editorial dates, month and day only in the current year', async () => {
+    const year = new Date().getUTCFullYear();
+    window.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [
+          { path: '/field-notes/early', title: 'Early', date: `${year}-02-15T00:00:00Z` },
+          { path: '/field-notes/late', title: 'Late', date: `${year}-02-15T18:30:00Z` },
+          { path: '/field-notes/past', title: 'Past', date: '2020-02-15' },
+        ],
+      }),
+    });
+    const block = createBlock(`${HEADING_ROW}
+      <div><div>Source</div><div>/field-notes/query-index.json</div></div>`);
+    decorate(block);
+    await flush();
+
+    expect(titles(block)).toEqual(['Late', 'Early', 'Past']);
+    const times = block.querySelectorAll('time');
+    expect(times[1]).toHaveAttribute('datetime', `${year}-02-15`);
+    expect(times[1]).toHaveTextContent(/^Feb 15$/);
+    expect(times[2]).toHaveTextContent('Feb 15, 2020');
   });
 
   it('drops notes with unsafe links', async () => {
@@ -168,6 +254,8 @@ describe('parseNoteDate', () => {
     expect(parseNoteDate('Feb 15, 2027').toISOString().slice(0, 10)).toBe('2027-02-15');
     expect(parseNoteDate('1738713600').toISOString().slice(0, 10)).toBe('2025-02-05');
     expect(parseNoteDate(46433).toISOString().slice(0, 10)).toBe('2027-02-15');
+    expect(parseNoteDate('2027-02-15T00:00:00Z').toISOString()).toBe('2027-02-15T00:00:00.000Z');
+    expect(parseNoteDate('2027-02-15T18:30:00Z') > parseNoteDate('2027-02-15T00:00:00Z')).toBe(true);
     expect(parseNoteDate('Feb 15')).toBeNull();
     expect(parseNoteDate('Playground · Update')).toBeNull();
   });

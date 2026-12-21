@@ -23,6 +23,9 @@ export function parseNoteDate(value) {
     else date = new Date(num);
   } else if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
     date = new Date(`${text}T00:00:00Z`);
+  } else if (/^\d{4}-\d{2}-\d{2}T/.test(text)) {
+    // Full ISO timestamp: keep the exact instant for sorting; display is formatted in UTC.
+    date = new Date(text);
   } else if (/\b\d{4}\b/.test(text)) {
     const local = new Date(text);
     date = Number.isNaN(local.getTime())
@@ -58,6 +61,8 @@ function isSafeHref(href) {
     return false;
   }
 }
+
+const isValidNote = (note) => Boolean(note?.title) && isSafeHref(note.href);
 
 /**
  * Reads an authored note row: a metadata cell ("Playground · Community research"),
@@ -156,7 +161,7 @@ export async function fetchNotes(source) {
     if (!Array.isArray(rows)) return [];
     return rows
       .map(noteFromIndex)
-      .filter((note) => note?.date)
+      .filter((note) => note?.date && isValidNote(note))
       .sort((a, b) => b.date - a.date)
       .slice(0, MAX_NOTES);
   } catch {
@@ -168,8 +173,9 @@ export async function fetchNotes(source) {
 
 /** Newest first when every row is dated; otherwise keep authored order. */
 function sortAuthored(notes) {
-  const allDated = notes.every((note) => note.date);
-  const sorted = allDated ? [...notes].sort((a, b) => b.date - a.date) : notes;
+  const valid = notes.filter(isValidNote);
+  const allDated = valid.every((note) => note.date);
+  const sorted = allDated ? [...valid].sort((a, b) => b.date - a.date) : valid;
   return sorted.slice(0, MAX_NOTES);
 }
 
@@ -233,36 +239,26 @@ function buildSeeAll(seeAll) {
   return link;
 }
 
-function hideBlock(block) {
+function setHidden(block, hidden) {
   const wrapper = block.parentElement?.classList.contains('field-notes-digest-wrapper')
     ? block.parentElement
     : block;
-  wrapper.hidden = true;
-  block.replaceChildren();
+  wrapper.hidden = hidden;
 }
 
-export default async function decorate(block) {
-  const config = readConfig(block);
-
-  let notes = [];
-  if (isSafeHref(config.source)) notes = await fetchNotes(config.source);
-  if (!notes.length) notes = sortAuthored(config.notes);
-  notes = notes.filter((note) => note.title && isSafeHref(note.href));
-
+function render(block, config, notes) {
   if (!notes.length) {
-    hideBlock(block);
+    setHidden(block, true);
+    block.replaceChildren();
     return;
   }
+  setHidden(block, false);
 
   const children = [];
   let itemLevel = 3;
   if (config.heading) {
-    config.heading.className = 'field-notes-digest__heading';
     const authoredHeading = config.heading.querySelector('h1, h2, h3, h4, h5, h6');
     if (authoredHeading) itemLevel = Math.min(Number(authoredHeading.tagName.slice(1)) + 1, 6);
-    config.heading.querySelectorAll(':scope > p').forEach((p) => {
-      p.classList.add('field-notes-digest__intro', 'body-md');
-    });
     children.push(config.heading);
   }
 
@@ -281,4 +277,39 @@ export default async function decorate(block) {
 
   children.push(entries);
   block.replaceChildren(...children);
+}
+
+/**
+ * Renders authored rows immediately so section loading isn't blocked, then
+ * swaps in the index's newest notes when an optional Source resolves.
+ */
+function refreshFromSource(block, config, authored) {
+  if (!isSafeHref(config.source)) return Promise.resolve();
+  return fetchNotes(config.source).then((indexed) => {
+    if (indexed.length) render(block, config, indexed);
+    else if (!authored.length) render(block, config, []);
+  });
+}
+
+export default function decorate(block) {
+  const config = readConfig(block);
+  if (config.heading) {
+    config.heading.className = 'field-notes-digest__heading';
+    config.heading.querySelectorAll(':scope > p').forEach((p) => {
+      p.classList.add('field-notes-digest__intro', 'body-md');
+    });
+  }
+
+  const authored = sortAuthored(config.notes);
+  const hasSource = isSafeHref(config.source);
+
+  if (authored.length || !hasSource) {
+    render(block, config, authored);
+  } else {
+    // Nothing to show until the index answers; keep the slot out of the layout.
+    setHidden(block, true);
+    block.replaceChildren();
+  }
+
+  refreshFromSource(block, config, authored);
 }
