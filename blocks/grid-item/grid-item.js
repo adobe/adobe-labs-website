@@ -151,6 +151,36 @@ function trackArtwork(root) {
   observer.observe(root);
 }
 
+const PEEK_DISMISSED = 'grid-item--peek-dismissed';
+const dismissibleCards = new WeakSet();
+
+/**
+ * Lets Escape hide the Peek overlay in place (WCAG 1.4.13) without moving
+ * focus. It stays hidden until the pointer or focus next enters the card
+ * from outside.
+ *
+ * @param {Element} root The grid-item
+ */
+function makePeekDismissible(root) {
+  if (dismissibleCards.has(root)) return;
+  dismissibleCards.add(root);
+  const dismiss = (event) => {
+    if (event.key === 'Escape') root.classList.add(PEEK_DISMISSED);
+  };
+  // Keyboard focus inside the card; the document listener covers hover-only.
+  root.addEventListener('keydown', dismiss);
+  root.addEventListener('pointerenter', () => {
+    root.classList.remove(PEEK_DISMISSED);
+    document.addEventListener('keydown', dismiss);
+  });
+  root.addEventListener('pointerleave', () => {
+    document.removeEventListener('keydown', dismiss);
+  });
+  root.addEventListener('focusin', (event) => {
+    if (!root.contains(event.relatedTarget)) root.classList.remove(PEEK_DISMISSED);
+  });
+}
+
 /**
  * Builds grid-item markup from data and writes it into `root`.
  *
@@ -231,8 +261,12 @@ export function buildGridItem(data = {}, root = document.createElement('div')) {
 
   root.classList.add('grid-item');
   root.classList.toggle('grid-item--has-actions', Boolean(actions));
+  root.classList.remove(PEEK_DISMISSED);
   root.replaceChildren(fragment);
-  if (actions) trackArtwork(root);
+  if (actions) {
+    trackArtwork(root);
+    makePeekDismissible(root);
+  }
 
   if (mediaElement) {
     const img = root.querySelector('.grid-item__image img');

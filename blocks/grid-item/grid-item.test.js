@@ -360,6 +360,60 @@ describe('card actions (Peek)', () => {
     // Hybrid touch laptops match (any-pointer: coarse) and keep in-flow actions.
     expect(query).toBe('(hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) and (prefers-reduced-motion: no-preference)');
     expect(peekBlock).toMatch(/&:is\(:hover, :focus-within\) \{[\s\S]*\.play-icon \{\s*opacity: 0;/);
+    expect(peekBlock).toMatch(/&\.grid-item--peek-dismissed \{[\s\S]*\.grid-item__action:not\(:focus-visible\) \{\s*opacity: 0;[\s\S]*\.play-icon \{\s*opacity: 1;/);
+  });
+
+  describe('Escape dismisses the Peek overlay', () => {
+    let block;
+    const escape = (target) => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const dismissed = () => block.classList.contains('grid-item--peek-dismissed');
+
+    beforeEach(() => {
+      block = createBlock({ Title: TITLE_LINK, Status: 'Live', 'Try now': TRY_LINK });
+      document.body.append(block);
+      decorate(block);
+    });
+
+    afterEach(() => block.remove());
+
+    it('hides it from keyboard focus without moving focus, until focus re-enters from outside', () => {
+      const tryNow = within(block).getByRole('link', { name: /Try now/ });
+      const outside = document.createElement('button');
+      document.body.append(outside);
+      tryNow.focus();
+
+      escape(tryNow);
+      expect(dismissed()).toBe(true);
+      expect(document.activeElement).toBe(tryNow);
+
+      // Moving focus within the card keeps it dismissed.
+      block.querySelector('.grid-item__main').focus();
+      expect(dismissed()).toBe(true);
+
+      outside.focus();
+      tryNow.focus();
+      expect(dismissed()).toBe(false);
+      outside.remove();
+    });
+
+    it('hides it while hovered until the pointer re-enters', () => {
+      block.dispatchEvent(new Event('pointerenter'));
+      escape(document.body);
+      expect(dismissed()).toBe(true);
+
+      block.dispatchEvent(new Event('pointerleave'));
+      block.dispatchEvent(new Event('pointerenter'));
+      expect(dismissed()).toBe(false);
+
+      block.dispatchEvent(new Event('pointerleave'));
+      escape(document.body);
+      expect(dismissed()).toBe(false);
+    });
+
+    it('ignores other keys', () => {
+      block.querySelector('.grid-item__main').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(dismissed()).toBe(false);
+    });
   });
 
   it('aligns the Peek overlay with the measured artwork', () => {
