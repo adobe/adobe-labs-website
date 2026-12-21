@@ -1,0 +1,211 @@
+import { within } from '@testing-library/dom';
+import decorate, { describeShift } from './stance-shift.js';
+import { submitStance } from '../../scripts/services/stance.js';
+
+jest.mock('../../scripts/aem.js', () => ({
+  getMetadata: jest.fn(() => ''),
+}));
+
+jest.mock('../../scripts/services/stance.js', () => ({
+  ...jest.requireActual('../../scripts/services/stance.js'),
+  submitStance: jest.fn(),
+}));
+
+const { getMetadata } = jest.requireMock('../../scripts/aem.js');
+
+const STATEMENT = 'A well-written prompt is enough to get what I want from generative AI.';
+
+function createBlock(variant, rows = [[STATEMENT]]) {
+  const block = document.createElement('div');
+  block.className = ['stance-shift', variant].filter(Boolean).join(' ');
+  block.innerHTML = rows
+    .map((cells) => `<div>${cells.map((cell) => `<div>${cell}</div>`).join('')}</div>`)
+    .join('');
+  document.body.append(block);
+  return block;
+}
+
+const choose = (block, name) => within(block).getByRole('button', { name }).click();
+const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+  window.sessionStorage.clear();
+  jest.clearAllMocks();
+  getMetadata.mockReturnValue('');
+  window.matchMedia = jest.fn(() => ({ matches: true }));
+  Element.prototype.scrollIntoView = jest.fn();
+});
+
+describe('describeShift', () => {
+  it('states a held view and a moved view in words', () => {
+    expect(describeShift({ before: 'Agree', after: 'Agree' })).toBe('Your view held: Agree.');
+    expect(describeShift({ before: 'Agree', after: 'Disagree' })).toBe('Your view moved: Agree to Disagree.');
+    expect(describeShift({ after: 'Agree' })).toBe('');
+  });
+});
+
+describe('stance-shift block', () => {
+  it('renders the before prompt with three unpressed choices', () => {
+    const block = createBlock('before');
+    decorate(block);
+
+    expect(block).toHaveTextContent(`Before you read: ${STATEMENT}`);
+    expect(block).toHaveAttribute('role', 'group');
+    const buttons = within(block).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Agree', 'Not sure', 'Disagree']);
+    buttons.forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'false'));
+  });
+
+  it('hides an empty block so it adds no space', () => {
+    const block = createBlock('before', [['']]);
+    decorate(block);
+
+    expect(block.hidden).toBe(true);
+    expect(block.children).toHaveLength(0);
+  });
+
+  it('presses one choice, keeps focus, and announces it', () => {
+    const block = createBlock('before');
+    decorate(block);
+    const agree = within(block).getByRole('button', { name: 'Agree' });
+    agree.focus();
+    agree.click();
+
+    expect(agree).toHaveAttribute('aria-pressed', 'true');
+    expect(document.activeElement).toBe(agree);
+    expect(within(block).getByRole('status')).toHaveTextContent('Before reading: Agree.');
+
+    choose(block, 'Not sure');
+    expect(agree).toHaveAttribute('aria-pressed', 'false');
+    expect(within(block).getByRole('button', { name: 'Not sure' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('stores only the chosen label in sessionStorage', () => {
+    const block = createBlock('before');
+    decorate(block);
+    choose(block, 'Disagree');
+
+    const store = window.sessionStorage;
+    const values = Object.keys(store).map((key) => store.getItem(key));
+    expect(values).toEqual(['{"before":"Disagree"}']);
+  });
+
+  it('compares a moved view and states that nothing is sent without an endpoint', () => {
+    const before = createBlock('before');
+    const after = createBlock('after');
+    decorate(before);
+    decorate(after);
+
+    expect(after).toHaveTextContent('Nothing is sent.');
+    choose(before, 'Agree');
+    choose(after, 'Disagree');
+
+    expect(within(after).getByText('Your view moved: Agree to Disagree.')).toBeInTheDocument();
+    expect(submitStance).not.toHaveBeenCalled();
+  });
+
+  it('says when a view held', () => {
+    const before = createBlock('before');
+    const after = createBlock('after');
+    decorate(before);
+    decorate(after);
+    choose(before, 'Not sure');
+    choose(after, 'Not sure');
+
+    expect(within(after).getByText('Your view held: Not sure.')).toBeInTheDocument();
+  });
+
+  it('restores answers from this tab on reload', () => {
+    const first = createBlock('before');
+    decorate(first);
+    choose(first, 'Agree');
+    document.body.innerHTML = '';
+
+    const before = createBlock('before');
+    const after = createBlock('after');
+    decorate(before);
+    decorate(after);
+
+    expect(within(before).getByRole('button', { name: 'Agree' })).toHaveAttribute('aria-pressed', 'true');
+    choose(after, 'Agree');
+    expect(within(after).getByText('Your view held: Agree.')).toBeInTheDocument();
+  });
+
+  it('offers a way back when the first answer was skipped, without inventing a comparison', () => {
+    const before = createBlock('before');
+    const after = createBlock('after');
+    decorate(before);
+    decorate(after);
+    choose(after, 'Agree');
+
+    expect(after).toHaveTextContent('No answer before reading.');
+    expect(after).not.toHaveTextContent('Your view');
+    within(after).getByRole('link', { name: 'Go to the first question' }).click();
+    expect(document.activeElement).toBe(before);
+
+    choose(before, 'Disagree');
+    expect(within(after).getByText('Your view moved: Disagree to Agree.')).toBeInTheDocument();
+  });
+
+  it('takes the statement from the before block when the after block omits it', () => {
+    const before = createBlock('before');
+    const after = createBlock('after', [['']]);
+    decorate(before);
+    decorate(after);
+
+    expect(after.hidden).toBe(false);
+    expect(after).toHaveTextContent(STATEMENT);
+  });
+
+  it('infers the variant from order when authors omit it', () => {
+    const first = createBlock('');
+    const second = createBlock('');
+    decorate(first);
+    decorate(second);
+
+    expect(first).toHaveClass('stance-shift--before');
+    expect(second).toHaveClass('stance-shift--after');
+  });
+
+  it('shows success only after the endpoint answers OK', async () => {
+    submitStance.mockResolvedValue(true);
+    const before = createBlock('before');
+    const after = createBlock('after', [[STATEMENT], ['Endpoint', 'https://example.com/stance']]);
+    decorate(before);
+    decorate(after);
+    expect(after).toHaveTextContent('Your response helps us understand what matters to you.');
+
+    choose(before, 'Agree');
+    choose(after, 'Disagree');
+    expect(after).toHaveTextContent('Sending your response');
+    await flush();
+
+    expect(submitStance).toHaveBeenCalledWith({
+      endpoint: 'https://example.com/stance',
+      payload: expect.objectContaining({ before: 'Agree', after: 'Disagree' }),
+    });
+    expect(after).toHaveTextContent('Response sent. Thank you.');
+    expect(within(after).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('keeps answers and offers a retry when sending fails', async () => {
+    submitStance.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    getMetadata.mockReturnValue('/stance-endpoint');
+    const after = createBlock('after');
+    decorate(after);
+
+    choose(after, 'Agree');
+    await flush();
+
+    expect(getMetadata).toHaveBeenCalledWith('stance-endpoint');
+    expect(after).toHaveTextContent('We couldn’t send your response.');
+    expect(submitStance.mock.calls[0][0].payload.before).toBeNull();
+    expect(within(after).getByRole('button', { name: 'Agree' })).toHaveAttribute('aria-pressed', 'true');
+
+    within(after).getByRole('button', { name: 'Try again' }).click();
+    await flush();
+    expect(submitStance).toHaveBeenCalledTimes(2);
+    expect(after).toHaveTextContent('Response sent. Thank you.');
+  });
+});
