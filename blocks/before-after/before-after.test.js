@@ -50,13 +50,23 @@ describe('before-after block', () => {
   it('reads images in order and a caption from any text cell', () => {
     const block = createBlock([[BEFORE], [AFTER], ['Prompted material pass']]);
 
-    expect(getBeforeAfterData(block)).toEqual({
-      images: [
-        { src: '/media_before.png', alt: 'Sketch of a chair' },
-        { src: '/media_after.png', alt: 'Rendered chair in oak' },
-      ],
-      caption: 'Prompted material pass',
-    });
+    const { images, caption } = getBeforeAfterData(block);
+
+    expect(images.map(({ src, alt }) => ({ src, alt }))).toEqual([
+      { src: '/media_before.png', alt: 'Sketch of a chair' },
+      { src: '/media_after.png', alt: 'Rendered chair in oak' },
+    ]);
+    expect(caption).toBe('Prompted material pass');
+  });
+
+  it('keeps cross-origin images as authored instead of optimizing them', () => {
+    const remote = '<picture><img src="https://example.com/after.png" alt="Remote after"></picture>';
+    const block = createBlock([[BEFORE], [remote]]);
+
+    decorate(block);
+
+    expect(createOptimizedPicture).toHaveBeenCalledTimes(1);
+    expect(within(block).getByRole('img', { name: 'Remote after' })).toHaveAttribute('src', 'https://example.com/after.png');
   });
 
   it('builds both optimized images with their alt text, labels and a labelled range', () => {

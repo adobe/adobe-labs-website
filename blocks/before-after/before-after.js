@@ -14,7 +14,8 @@ const DEFAULT_POSITION = 50;
  * cell without an image is used as the caption.
  *
  * @typedef {object} BeforeAfterData
- * @property {{ src: string, alt: string }[]} images Up to two images, in order
+ * @property {{ src: string, alt: string, media: Element }[]} images Up to two
+ *   images, in order; `media` is the authored picture/img
  * @property {string} caption Optional caption text
  */
 
@@ -32,7 +33,7 @@ export function getBeforeAfterData(block) {
       const media = getCellMedia(cell);
       const img = media?.tagName === 'IMG' ? media : media?.querySelector('img');
       if (img?.getAttribute('src')) {
-        images.push({ src: img.getAttribute('src'), alt: img.getAttribute('alt') || '' });
+        images.push({ src: img.getAttribute('src'), alt: img.getAttribute('alt') || '', media });
         return;
       }
       const text = getCellText(cell);
@@ -53,9 +54,20 @@ export function clampPercent(value) {
   return Math.round(Math.min(100, Math.max(0, value)));
 }
 
-function buildPicture({ src, alt }) {
-  const picture = createOptimizedPicture(src, alt, false, BREAKPOINTS);
-  const img = picture.querySelector('img');
+function isSameOrigin(src) {
+  try {
+    return new URL(src, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+function buildPicture({ src, alt, media }) {
+  // createOptimizedPicture keeps only the path, so cross-origin images stay as authored.
+  const picture = isSameOrigin(src) || !media
+    ? createOptimizedPicture(src, alt, false, BREAKPOINTS)
+    : media;
+  const img = picture.tagName === 'IMG' ? picture : picture.querySelector('img');
   // Keep the alt text readable on screen when an image fails to load.
   img?.addEventListener('error', () => {
     const layer = picture.parentElement;
