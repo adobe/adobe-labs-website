@@ -22,8 +22,8 @@
     min-inline-size: 0;
   }
 
-  & button,
-  & a {
+  /* Zero-specificity reset so component rules (e.g. primary fills) win. */
+  & :where(button, a) {
     font: inherit;
     color: inherit;
   }

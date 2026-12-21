@@ -247,6 +247,24 @@ describe('copy link', () => {
     expect(button.textContent).toBe('Copy link');
     expect(document.querySelector('.bottom-bar__toast').textContent).toBe('');
   });
+
+  it('drops a late Clipboard API rejection after the user switches tabs', async () => {
+    let reject;
+    navigator.clipboard.writeText
+      .mockImplementationOnce(() => new Promise((_, r) => { reject = r; }));
+    document.execCommand = jest.fn(() => true);
+    await load();
+    const el = open();
+    el.querySelector('.share-panel__copy-link').click();
+    const citeTab = el.querySelectorAll('[role="tab"]')[1];
+    citeTab.click();
+    citeTab.focus();
+    reject(new Error('denied'));
+    await flush();
+    expect(document.execCommand).not.toHaveBeenCalled();
+    expect(el.querySelector('.share-panel__recovery').hidden).toBe(true);
+    expect(document.activeElement).toBe(citeTab);
+  });
 });
 
 describe('more', () => {
@@ -302,6 +320,84 @@ describe('more', () => {
   });
 });
 
+describe('social card handshake', () => {
+  const READY = 'labs:social-card-ready';
+  const makeApi = () => ({ open: jest.fn(), close: jest.fn() });
+  const ready = (api) => {
+    window.dispatchEvent(new CustomEvent(READY, { detail: { socialCard: api } }));
+  };
+  let teardown;
+
+  async function loadWithTeardown() {
+    setMeta(RESEARCH);
+    window.history.pushState({}, '', '/research/sample-article');
+    document.body.innerHTML = '<main></main>';
+    jest.resetModules();
+    const bar = await import('../bottom-bar/bottom-bar.js');
+    const share = await import('./share.js');
+    bar.default();
+    teardown = share.default();
+    bar.refreshBottomBar();
+    return share;
+  }
+
+  afterEach(() => {
+    if (typeof teardown === 'function') teardown();
+    teardown = null;
+    delete window.labs;
+  });
+
+  it('adopts an API that was ready before Share init and passes the launcher as returnTo', async () => {
+    const api = makeApi();
+    window.labs = { socialCard: api };
+    await loadWithTeardown();
+    open().querySelector('[data-share-social-card]').click();
+    expect(api.open).toHaveBeenCalledTimes(1);
+    expect(api.open).toHaveBeenCalledWith({
+      returnTo: launcher(),
+      url: 'http://localhost/research/sample-article',
+      title: RESEARCH['og:title'],
+    });
+  });
+
+  it('adopts a later ready event once, swaps APIs, stops listening on teardown', async () => {
+    const share = await loadWithTeardown();
+    expect(open().querySelector('[data-share-social-card]')).toBeNull();
+    launcher().click();
+    const api = makeApi();
+    ready(api);
+    ready(api);
+    open().querySelector('[data-share-social-card]').click();
+    expect(api.open).toHaveBeenCalledTimes(1);
+    launcher().click();
+    const next = makeApi();
+    window.dispatchEvent(new CustomEvent(READY, { detail: next }));
+    open().querySelector('[data-share-social-card]').click();
+    expect(next.open).toHaveBeenCalledTimes(1);
+    expect(api.open).toHaveBeenCalledTimes(1);
+    launcher().click();
+
+    teardown();
+    ready(makeApi());
+    const bar = await import('../bottom-bar/bottom-bar.js');
+    teardown = share.default();
+    bar.refreshBottomBar();
+    expect(open().querySelector('[data-share-social-card]')).toBeNull();
+  });
+
+  it('unregisters the card hook on teardown so a re-init renders no stale button', async () => {
+    window.labs = { socialCard: makeApi() };
+    const share = await loadWithTeardown();
+    teardown();
+    teardown = null;
+    delete window.labs;
+    const bar = await import('../bottom-bar/bottom-bar.js');
+    teardown = share.default();
+    bar.refreshBottomBar();
+    expect(open().querySelector('[data-share-social-card]')).toBeNull();
+  });
+});
+
 describe('cite', () => {
   it('switches formats and offers RIS and BibTeX downloads', async () => {
     await load();
@@ -337,5 +433,45 @@ describe('cite', () => {
     await flush();
     expect(citeStatus.textContent).toBe('Couldn’t copy automatically. Copy the selected citation.');
     expect(window.getSelection().toString()).toBe(el.querySelector('.share-panel__citation').textContent);
+  });
+
+  it('drops a late citation copy rejection after the format changes', async () => {
+    let reject;
+    navigator.clipboard.writeText
+      .mockImplementationOnce(() => new Promise((_, r) => { reject = r; }));
+    document.execCommand = jest.fn(() => true);
+    await load();
+    const el = open();
+    el.querySelector('.share-panel__primary').click();
+    el.querySelector('[data-format="bibtex"]').click();
+    window.getSelection().removeAllRanges();
+    reject(new Error('denied'));
+    await flush();
+    expect(document.execCommand).not.toHaveBeenCalled();
+    expect(window.getSelection().toString()).toBe('');
+    expect(el.querySelector('.share-panel__status--cite').textContent).toBe('');
+  });
+
+  it('keeps the BibTeX url field balanced and the query intact for braces', async () => {
+    const { share } = await load({ path: '/research/sample-article?q=a%7Bb&x={y}}z' });
+    const data = share.getCitationData();
+    const bib = share.formatBibtex(data);
+    // Minimal BibTeX reader: brace-delimited value of the url field.
+    const start = bib.indexOf('url') + bib.slice(bib.indexOf('url')).indexOf('{') + 1;
+    let depth = 1;
+    let end = start;
+    while (depth > 0 && end < bib.length) {
+      if (bib[end] === '{') depth += 1;
+      if (bib[end] === '}') depth -= 1;
+      end += 1;
+    }
+    const imported = bib.slice(start, end - 1);
+    expect(bib.slice(end).trim()).toBe('}');
+    expect(imported).not.toMatch(/[{}]/);
+    const original = new URL(data.url);
+    const parsed = new URL(imported);
+    expect(parsed.pathname).toBe(original.pathname);
+    expect([...parsed.searchParams]).toEqual([...original.searchParams]);
+    expect(parsed.searchParams.get('x')).toBe('{y}}z');
   });
 });

@@ -69,8 +69,10 @@ let socialCardHandler = null;
  * Lets the Social card feature (PRD `spec-social-card`) plug into the Share
  * pane. Without a handler the Social card button is not rendered.
  *
- * @param {function({ trigger: HTMLElement, url: string, title: string }): void} handler
- *   Called on click. Open its panel with `trigger` to hand off from Share.
+ * @param {function({ trigger: HTMLElement, returnTo: HTMLElement, url: string,
+ *   title: string }): void} handler Called on click. `trigger` is the Social
+ *   card button; `returnTo` is the Share launcher, where focus should go when
+ *   the card closes (the Share panel may be gone by then).
  * @returns {function(): void} unregister
  */
 export function registerShareSocialCard(handler) {
@@ -78,6 +80,48 @@ export function registerShareSocialCard(handler) {
   socialCardHandler = handler;
   return () => {
     if (socialCardHandler === handler) socialCardHandler = null;
+  };
+}
+
+/** Opt-in handshake event from the Social card feature. */
+export const SOCIAL_CARD_READY_EVENT = 'labs:social-card-ready';
+
+/**
+ * Finds a Social card API (`{ open, close }`) on a ready event or on
+ * `window.labs.socialCard`. Accepts `detail.socialCard` or the API as detail.
+ * @param {CustomEvent} [event]
+ * @returns {{ open: Function } | null}
+ */
+function findSocialCardApi(event) {
+  const detail = event?.detail;
+  const api = detail?.socialCard || detail || window.labs?.socialCard;
+  return typeof api?.open === 'function' ? api : null;
+}
+
+/**
+ * Bridges `window.labs.socialCard` into `registerShareSocialCard`, whichever
+ * loads first: checks for an existing API now and listens for the ready event.
+ * Repeated ready events with the same API are ignored.
+ * @returns {function(): void} disconnect (removes listener and registration)
+ */
+function connectSocialCard() {
+  let api = null;
+  let unregister = () => {};
+  const adopt = (event) => {
+    const next = findSocialCardApi(event);
+    if (!next || next === api) return;
+    unregister();
+    api = next;
+    unregister = registerShareSocialCard(({ returnTo, url, title }) => {
+      next.open({ returnTo, url, title });
+    });
+  };
+  adopt();
+  window.addEventListener(SOCIAL_CARD_READY_EVENT, adopt);
+  return () => {
+    window.removeEventListener(SOCIAL_CARD_READY_EVENT, adopt);
+    unregister();
+    api = null;
   };
 }
 
@@ -211,6 +255,16 @@ function bibtexValue(value) {
   return value.replace(/[{}]/g, '').replace(/([&%$#_])/g, '\\$1');
 }
 
+/**
+ * BibTeX `url` value. Literal braces would unbalance the field, so they are
+ * percent-encoded; `%7B` / `%7D` decode to the same characters, so the query
+ * means the same thing to the server.
+ * @param {string} url
+ */
+function bibtexUrl(url) {
+  return url.replace(/\{/g, '%7B').replace(/\}/g, '%7D');
+}
+
 /** @param {object} author */
 function bibtexAuthor(author) {
   return author.group ? `{${bibtexValue(author.full)}}` : bibtexValue(invertedName(author));
@@ -230,7 +284,7 @@ export function formatBibtex(data) {
     date && ['year', `{${date.getFullYear()}}`],
     date && ['month', BIBTEX_MONTHS[date.getMonth()]],
     ['publisher', `{${PUBLISHER}}`],
-    data.url && ['url', `{${data.url}}`],
+    data.url && ['url', `{${bibtexUrl(data.url)}}`],
   ].filter(Boolean);
   const width = Math.max(...fields.map(([name]) => name.length));
   const lines = fields.map(([name, value]) => `  ${name.padEnd(width)} = ${value}`);
@@ -333,9 +387,11 @@ function copyWithSelection(text, container) {
  *
  * @param {string} text
  * @param {HTMLElement} container Where the fallback textarea may live
+ * @param {() => boolean} [isCurrent] Checked before the fallback runs, so a
+ *   late Clipboard API rejection never copies or moves focus for a stale request
  * @returns {Promise<boolean>}
  */
-export async function copyText(text, container) {
+export async function copyText(text, container, isCurrent = () => true) {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -344,7 +400,7 @@ export async function copyText(text, container) {
   } catch {
     /* fall through to the selection fallback */
   }
-  if (!container?.isConnected) return false;
+  if (!container?.isConnected || !isCurrent()) return false;
   return copyWithSelection(text, container);
 }
 
@@ -419,8 +475,9 @@ function buildSharePane(session, panelEl, page) {
   copyButton.addEventListener('click', async () => {
     session.copyToken += 1;
     const token = session.copyToken;
-    const copied = await copyText(page.url, panelEl);
-    if (!session.alive() || token !== session.copyToken) return;
+    const isCurrent = () => session.alive() && token === session.copyToken;
+    const copied = await copyText(page.url, panelEl, isCurrent);
+    if (!isCurrent()) return;
     window.clearTimeout(session.copiedTimer);
     if (copied) {
       const focusWasInRecovery = recovery.contains(document.activeElement);
@@ -456,7 +513,11 @@ function buildSharePane(session, panelEl, page) {
     const social = el('button', { type: 'button', className: 'share-panel__secondary', 'data-share-social-card': true }, icon(ICONS.card), el('span', { text: 'Social card' }));
     social.addEventListener('click', (event) => {
       trackInteraction('share-social-card', page.url);
-      handler({ trigger: event.currentTarget, url: page.url, title: page.title });
+      const trigger = event.currentTarget;
+      const returnTo = page.launcher?.isConnected ? page.launcher : trigger;
+      handler({
+        trigger, returnTo, url: page.url, title: page.title,
+      });
     });
     row.append(social);
   }
@@ -563,6 +624,7 @@ function buildCitePane(session, data) {
     button.addEventListener('click', () => {
       format = button.dataset.format;
       lastFormat = format;
+      session.citeToken += 1;
       buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
       render();
     });
@@ -575,8 +637,9 @@ function buildCitePane(session, data) {
     session.citeToken += 1;
     const token = session.citeToken;
     const copiedFormat = format;
-    const copied = await copyText(output.textContent, pane);
-    if (!session.alive() || token !== session.citeToken) return;
+    const isCurrent = () => session.alive() && token === session.citeToken;
+    const copied = await copyText(output.textContent, pane, isCurrent);
+    if (!isCurrent()) return;
     if (copied) {
       citeStatus.textContent = `${FORMAT_LABELS[copiedFormat]} citation copied.`;
       trackInteraction(`share-cite-${copiedFormat}`, data.url);
@@ -635,6 +698,9 @@ function buildTabs(session, panes) {
     });
   });
   const select = (index, focus) => {
+    // A pending copy belongs to the pane being left; drop its result.
+    session.copyToken += 1;
+    session.citeToken += 1;
     tabs.forEach((tab, i) => {
       const selected = i === index;
       tab.setAttribute('aria-selected', String(selected));
@@ -676,7 +742,7 @@ function onActivate(event, ctx) {
   }
   const data = getCitationData();
   const citable = isCitable();
-  const page = { url: data.url, title: data.title };
+  const page = { url: data.url, title: data.title, launcher: trigger };
   panelCount += 1;
   const session = {
     id: panelCount, open: true, copyToken: 0, deviceToken: 0, citeToken: 0, copiedTimer: 0,
@@ -715,7 +781,7 @@ function onActivate(event, ctx) {
  * @returns {function(): void|false} unregister, or false when already registered
  */
 export default function init() {
-  return registerBottomBarAction({
+  const unregisterAction = registerBottomBarAction({
     id: SHARE_ACTION_ID,
     label: 'Share',
     icon: ICONS.share,
@@ -723,4 +789,10 @@ export default function init() {
     isAvailable: () => true,
     onActivate,
   });
+  if (!unregisterAction) return false;
+  const disconnect = connectSocialCard();
+  return () => {
+    disconnect();
+    unregisterAction();
+  };
 }
