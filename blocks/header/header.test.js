@@ -691,7 +691,7 @@ describe('header block', () => {
     expect(openAskLabs).toHaveBeenCalledWith({ launcher, endpoint: 'https://assistant.example.com/ask' });
   });
 
-  it.each(['http://example.com/ask', '/api/ask', 'TBD', 'off'])(
+  it.each(['http://example.com/ask', '/api/ask', 'TBD', 'off', 'https:example.com/ask', 'HTTPS://example.com/ask', 'http://localhost.evil.example/ask'])(
     'has no Ask Adobe Labs button for endpoint %p',
     async (endpoint) => {
       getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? endpoint : ''));
@@ -701,4 +701,11 @@ describe('header block', () => {
       expect(within(block).queryByRole('button', { name: 'Ask Adobe Labs' })).toBeNull();
     },
   );
+
+  it('does not statically import the assistant service', () => {
+    // eslint-disable-next-line global-require
+    const source = require('fs').readFileSync(require('path').join(__dirname, 'header.js'), 'utf8');
+    expect(source).not.toMatch(/^\s*import\s[^;]*services\/assistant/m);
+    expect(source).not.toMatch(/services\/assistant/);
+  });
 });

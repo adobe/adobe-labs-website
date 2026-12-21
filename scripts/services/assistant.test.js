@@ -95,6 +95,13 @@ describe('getAssistantEndpoint', () => {
   test.each([
     ['http://localhost:3000/ask', 'http://localhost:3000/ask'],
     ['http://127.0.0.1/ask', 'http://127.0.0.1/ask'],
+    [' https://assistant.example.com/ask ', 'https://assistant.example.com/ask'],
+    ['HTTPS://assistant.example.com/ask', ''],
+    ['https:assistant.example.com/ask', ''],
+    ['https:/assistant.example.com/ask', ''],
+    ['http://localhost.evil.example/ask', ''],
+    ['http://127.0.0.1.evil.example/ask', ''],
+    ['https://', ''],
     ['/api/ask', ''],
     ['api/ask', ''],
     ['TBD', ''],
@@ -113,7 +120,13 @@ describe('getAssistantEndpoint', () => {
 describe('toCitationUrl', () => {
   test.each([
     [`${LABS}/sneaks#turntable`, `${LABS}/sneaks#turntable`],
-    ['https://main--adobe-labs-website--adobe.aem.live/sneaks', 'https://main--adobe-labs-website--adobe.aem.live/sneaks'],
+    [LABS, `${LABS}/`],
+    ['https://main--adobe-labs-website--adobe.aem.live/sneaks', ''],
+    ['https://main--adobe-labs-website--adobe.aem.page/sneaks', ''],
+    ['https://adobelabs.com/sneaks', ''],
+    ['https://www.adobelabs.com/sneaks', ''],
+    [`${window.location.origin}/sneaks`, ''],
+    ['HTTPS://labs.adobe.com/sneaks', ''],
     ['', ''],
     ['   ', ''],
     ['/sneaks', ''],
@@ -124,6 +137,7 @@ describe('toCitationUrl', () => {
     ['https://user@labs.adobe.com/sneaks', ''],
     ['https://example.com/sneaks', ''],
     ['https://labs.adobe.com.evil.example/sneaks', ''],
+    ['https://labs.adobe.comevil.example/sneaks', ''],
     ['https://lab s.adobe.com/x', ''],
     [SCRIPT_URL, ''],
     [42, ''],
@@ -208,6 +222,18 @@ describe('askAssistant', () => {
     const [indexUrl, indexInit] = global.fetch.mock.calls[1];
     expect(indexUrl).toMatch(/^\/query-index\.json\?/);
     expect(indexInit).toMatchObject({ redirect: 'error', credentials: 'omit' });
+  });
+
+  test('checks origin and path together: an indexed path on a preview host is dropped', async () => {
+    global.fetch = serviceFetch({
+      status: 'answered',
+      answer: 'A',
+      sources: [
+        { title: 'Preview', url: 'https://main--adobe-labs-website--adobe.aem.page/sneaks' },
+        { title: 'Live', url: 'https://main--adobe-labs-website--adobe.aem.live/sneaks' },
+      ],
+    });
+    await expect(ask()).resolves.toEqual({ status: 'no-answer' });
   });
 
   test('loads the index once and reuses it', async () => {

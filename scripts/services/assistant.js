@@ -11,11 +11,10 @@
  *   or `{ status: 'no-answer' }`. A body with `ok: false` or `error` is a failure.
  *
  * An answer is only returned when it cites at least one canonical
- * `https://` Labs page that is listed in the published `/query-index.json`
+ * `https://labs.adobe.com` page that is listed in the published `/query-index.json`
  * (not a draft, not `noindex`). Anything else is reported as "no answer".
  */
 import { getMetadata } from '../aem.js';
-import { PRODUCTION_HOSTS } from '../utils/utils.js';
 
 /** Page metadata key that turns the assistant on. */
 export const ENDPOINT_META = 'labs-assistant-endpoint';
@@ -39,8 +38,11 @@ const MAX_ANSWER_LENGTH = 4000;
 const INDEX_PAGE_SIZE = 500;
 const INDEX_MAX_PAGES = 20;
 
-/** This project's preview and live hosts. */
-const AEM_HOST = /--adobe-labs-website--adobe\.aem\.(?:page|live)$/;
+/** The only origin citations may point at. */
+export const CANONICAL_ORIGIN = 'https://labs.adobe.com';
+
+/** Literal prefixes an endpoint must start with before it is parsed. */
+const ENDPOINT_PREFIX = /^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
 
 /**
  * Failure from the assistant service.
@@ -68,7 +70,7 @@ export class AssistantError extends Error {
  */
 export function getAssistantEndpoint(value = getMetadata(ENDPOINT_META)) {
   const raw = String(value || '').trim();
-  if (!raw || raw.toLowerCase() === 'off') return '';
+  if (!ENDPOINT_PREFIX.test(raw)) return '';
   try {
     const url = new URL(raw);
     if (url.username || url.password) return '';
@@ -91,22 +93,21 @@ function cleanText(value, max = 300) {
 }
 
 /**
- * Whether `hostname` is a Labs host: production, this project's AEM hosts,
- * or the site the page is served from.
+ * Whether a citation origin is allowed: the canonical production origin, or
+ * this page's origin when the page itself is served from it.
  *
- * @param {string} hostname Lowercase hostname
+ * @param {string} origin URL origin
  * @returns {boolean}
  */
-function isLabsHost(hostname) {
-  return PRODUCTION_HOSTS.has(hostname)
-    || AEM_HOST.test(hostname)
-    || hostname === window.location.hostname.toLowerCase();
+function isCanonicalOrigin(origin) {
+  return origin === CANONICAL_ORIGIN
+    || (window.location.origin === CANONICAL_ORIGIN && origin === window.location.origin);
 }
 
 /**
- * Canonical citation URL, or empty. The raw value must already be an absolute
- * `https:` Labs URL with no credentials, port, or query; nothing is resolved
- * against the page.
+ * Canonical citation URL, or empty. The raw value must literally start with
+ * `https://labs.adobe.com/` and have no credentials, port, or query; nothing
+ * is resolved against the page, and preview hosts (aem.page/live) are refused.
  *
  * @param {*} value Raw `url` from the service
  * @returns {string}
@@ -114,7 +115,8 @@ function isLabsHost(hostname) {
 export function toCitationUrl(value) {
   if (typeof value !== 'string') return '';
   const raw = value.trim();
-  if (!raw || /\s/.test(raw) || !/^https:\/\//i.test(raw)) return '';
+  if (!raw || /\s/.test(raw) || !/^[/#]?$/.test(raw.slice(CANONICAL_ORIGIN.length, CANONICAL_ORIGIN.length + 1))
+    || !raw.startsWith(CANONICAL_ORIGIN)) return '';
   let url;
   try {
     url = new URL(raw);
@@ -122,7 +124,7 @@ export function toCitationUrl(value) {
     return '';
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search) return '';
-  if (!isLabsHost(url.hostname)) return '';
+  if (!isCanonicalOrigin(url.origin)) return '';
   return url.href;
 }
 
@@ -263,7 +265,8 @@ export function resetPublishedPaths() {
 }
 
 /**
- * Keeps only sources whose page is in the published index.
+ * Keeps only sources on the canonical origin whose path is in the published
+ * index; origin and path are checked together.
  *
  * @param {object[]} sources Normalized sources
  * @param {AbortSignal} [signal] Abort signal
@@ -278,8 +281,15 @@ export async function verifySources(sources, signal) {
     return [];
   }
   return sources.filter((source) => {
-    const { pathname } = new URL(source.url);
-    return !/^\/drafts(\/|$)/.test(pathname) && paths.has(pathKey(pathname));
+    let url;
+    try {
+      url = new URL(source.url);
+    } catch {
+      return false;
+    }
+    return isCanonicalOrigin(url.origin)
+      && !/^\/drafts(\/|$)/.test(url.pathname)
+      && paths.has(pathKey(url.pathname));
   });
 }
 

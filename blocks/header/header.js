@@ -19,7 +19,6 @@ import {
   toSafeHttpUrl,
   trackInteraction,
 } from '../../scripts/utils/utils.js';
-import { getAssistantEndpoint } from '../../scripts/services/assistant.js';
 import { loadFragment } from '../fragment/fragment.js';
 
 /**
@@ -54,6 +53,23 @@ const ASSISTANT_ICON = '<svg class="header__assistant-icon" viewBox="0 0 20 20" 
  * @type {Promise<object>|undefined}
  */
 let assistantModule;
+
+/**
+ * Explicit absolute endpoint prefixes that show the Ask Adobe Labs launcher.
+ * The panel's service adapter does the full validation when it is used.
+ */
+const ASSISTANT_ENDPOINT_PREFIX = /^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
+
+/**
+ * `labs-assistant-endpoint` metadata when it has an allowed literal prefix,
+ * else empty. Kept inline so the header never loads the assistant service.
+ *
+ * @returns {string}
+ */
+function getAssistantEndpointMeta() {
+  const value = (getMetadata('labs-assistant-endpoint') || '').trim();
+  return ASSISTANT_ENDPOINT_PREFIX.test(value) ? value : '';
+}
 
 /**
  * Listener abort controller for the live header (one on the page).
@@ -898,7 +914,7 @@ function bindHeader(block) {
     try {
       assistantModule ??= import('../../scripts/features/ask-labs/ask-labs.js');
       const { openAskLabs } = await assistantModule;
-      openAskLabs({ launcher: assistant, endpoint: getAssistantEndpoint() });
+      openAskLabs({ launcher: assistant, endpoint: getAssistantEndpointMeta() });
     } catch {
       // Panel code failed to load; let the next click try again.
       assistantModule = undefined;
@@ -957,7 +973,7 @@ export default async function decorate(block) {
 
   const [logoSvg, menuSvg, chevronSvg] = await iconsPromise;
   const navData = parseNavFragment(fragment);
-  navData.assistantEndpoint = getAssistantEndpoint();
+  navData.assistantEndpoint = getAssistantEndpointMeta();
   block.replaceChildren(buildHeaderBar(navData, {
     logoSvg,
     menuSvg,
