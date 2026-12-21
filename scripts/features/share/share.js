@@ -100,7 +100,8 @@ function findSocialCardApi(event) {
 
 /**
  * Bridges `window.labs.socialCard` into `registerShareSocialCard`, whichever
- * loads first: checks for an existing API now and listens for the ready event.
+ * loads first: checks for an existing API now and listens on `document` for
+ * the (non-bubbling) ready event.
  * Repeated ready events with the same API are ignored.
  * @returns {function(): void} disconnect (removes listener and registration)
  */
@@ -117,9 +118,9 @@ function connectSocialCard() {
     });
   };
   adopt();
-  window.addEventListener(SOCIAL_CARD_READY_EVENT, adopt);
+  document.addEventListener(SOCIAL_CARD_READY_EVENT, adopt);
   return () => {
-    window.removeEventListener(SOCIAL_CARD_READY_EVENT, adopt);
+    document.removeEventListener(SOCIAL_CARD_READY_EVENT, adopt);
     unregister();
     api = null;
   };

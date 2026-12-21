@@ -323,8 +323,9 @@ describe('more', () => {
 describe('social card handshake', () => {
   const READY = 'labs:social-card-ready';
   const makeApi = () => ({ open: jest.fn(), close: jest.fn() });
-  const ready = (api) => {
-    window.dispatchEvent(new CustomEvent(READY, { detail: { socialCard: api } }));
+  // Matches 05: dispatched on document, non-bubbling.
+  const ready = (detail) => {
+    document.dispatchEvent(new CustomEvent(READY, { detail, bubbles: false }));
   };
   let teardown;
 
@@ -365,13 +366,14 @@ describe('social card handshake', () => {
     expect(open().querySelector('[data-share-social-card]')).toBeNull();
     launcher().click();
     const api = makeApi();
+    ready({ socialCard: api });
     ready(api);
-    ready(api);
+    ready({ socialCard: api });
     open().querySelector('[data-share-social-card]').click();
     expect(api.open).toHaveBeenCalledTimes(1);
     launcher().click();
     const next = makeApi();
-    window.dispatchEvent(new CustomEvent(READY, { detail: next }));
+    ready(next);
     open().querySelector('[data-share-social-card]').click();
     expect(next.open).toHaveBeenCalledTimes(1);
     expect(api.open).toHaveBeenCalledTimes(1);
@@ -379,9 +381,27 @@ describe('social card handshake', () => {
 
     teardown();
     ready(makeApi());
+    ready({ socialCard: makeApi() });
     const bar = await import('../bottom-bar/bottom-bar.js');
     teardown = share.default();
     bar.refreshBottomBar();
+    expect(open().querySelector('[data-share-social-card]')).toBeNull();
+  });
+
+  it.each([
+    ['raw API', (api) => api],
+    ['{ socialCard: api }', (api) => ({ socialCard: api })],
+  ])('adopts a non-bubbling document event with a %s payload after init', async (_, payload) => {
+    await loadWithTeardown();
+    const api = makeApi();
+    ready(payload(api));
+    open().querySelector('[data-share-social-card]').click();
+    expect(api.open).toHaveBeenCalledWith(expect.objectContaining({ returnTo: launcher() }));
+  });
+
+  it('ignores the same event on window (05 dispatches on document only)', async () => {
+    await loadWithTeardown();
+    window.dispatchEvent(new CustomEvent(READY, { detail: makeApi() }));
     expect(open().querySelector('[data-share-social-card]')).toBeNull();
   });
 
