@@ -13,6 +13,7 @@ import {
   parseCardDate,
 } from '../../scripts/utils/utils.js';
 import { buildGridItem } from '../grid-item/grid-item.js';
+import { attachFilters, parseFilterOptions } from './content-grid-filters.js';
 
 const DEFAULT_COUNT = 8;
 const REDUCED_MOTION_MQ = '(prefers-reduced-motion: reduce)';
@@ -60,6 +61,38 @@ function takeConfigCell(block, name) {
   const cell = row.children[1];
   row.remove();
   return cell || null;
+}
+
+/**
+ * Text of a config cell with paragraphs and list items kept apart by newlines.
+ * @param {Element|null} cell
+ * @returns {string}
+ */
+function cellLines(cell) {
+  if (!cell) return '';
+  const blocks = cell.querySelectorAll('p, li');
+  if (!blocks.length) return cell.textContent;
+  return [...blocks].map((el) => el.textContent).join('\n');
+}
+
+/**
+ * Pull the opt-in `Filters`, `Topics`, and `Filter Id` rows out of the config table.
+ * Filters stay off (and the grid unchanged) when `Filters` is missing or names
+ * neither `Topic` nor `Year`.
+ * @param {Element} block
+ * @returns {import('./content-grid-filters.js').FilterOptions|null}
+ */
+function takeFilterOptions(block) {
+  const filters = takeConfigCell(block, 'filters');
+  const topics = takeConfigCell(block, 'topics');
+  const id = takeConfigCell(block, 'filter-id');
+  const options = parseFilterOptions(filters?.textContent || '', cellLines(topics), id?.textContent || '');
+  // Marks the grid synchronously so other grids can number their URL parameters.
+  if (options) {
+    block.dataset.filters = '';
+    if (options.id) block.dataset.filterId = options.id;
+  }
+  return options;
 }
 
 /**
@@ -721,7 +754,8 @@ const STAGGER_ITEM_CLASS = 'content-grid__item--stagger';
  * @returns {Element[][]}
  */
 function assignStagger(list) {
-  const rows = cardRows([...list.children]);
+  // Cards hidden by a filter take no part in the rows.
+  const rows = cardRows([...list.children].filter((item) => !item.hidden));
   rows.forEach((row) => {
     row.forEach((item, colIndex) => {
       item.style.setProperty('--content-grid-stagger-index', String(staggerColumnIndex(colIndex)));
@@ -933,9 +967,11 @@ function wrapInNav(list, header) {
  * @param {Element} block
  * @param {Element[]} gridItems
  * @param {Element|null} header
+ * @param {(list: HTMLUListElement) => void} [beforeLoad] Runs once the list is
+ *   in the block, before the cards load (used to attach filters)
  * @returns {Promise<void>}
  */
-async function renderGrid(block, gridItems, header) {
+async function renderGrid(block, gridItems, header, beforeLoad) {
   if (!gridItems.length) {
     hideEmptyBlock(block);
     return;
@@ -962,6 +998,7 @@ async function renderGrid(block, gridItems, header) {
   nodes.push(block.classList.contains('content-grid--related') ? wrapInNav(list, header) : list);
 
   block.replaceChildren(...nodes);
+  beforeLoad?.(list);
   stageGridStagger(block);
   await Promise.all(
     [...block.querySelectorAll('.grid-item')].map((gridItem) => loadBlock(gridItem)),
@@ -987,6 +1024,11 @@ async function renderGrid(block, gridItems, header) {
  * hides itself when none of them resolve. Cards get content-type labels when
  * a pick is from another content type than the current page.
  *
+ * A `Filters` row naming `Topic` and/or `Year` adds topic and year filters
+ * over the rendered cards (see `content-grid-filters.js`); an optional
+ * `Topics` row sets the governed topic list and order. Without `Filters` the
+ * grid is unchanged.
+ *
  * Any other grid can choose its cards with an `Articles` row (links, any
  * content type). It then shows only those, in authored order, ignoring
  * Content Type and Category, and hides itself when none of them resolve.
@@ -998,6 +1040,7 @@ async function renderGrid(block, gridItems, header) {
 export default async function decorate(block) {
   const intro = takeIntro(block);
   const articlePaths = takeArticlePaths(block);
+  const filterOptions = takeFilterOptions(block);
 
   const config = readBlockConfig(block);
   const source = getGridSource(config, articlePaths);
@@ -1033,10 +1076,22 @@ export default async function decorate(block) {
   const items = selectGridItems(data, source, count);
   const showContentType = block.classList.contains('show-content-type')
     || picksNeedContentType(items, source);
+  // Filters are for discovery grids; a related grid ignores the rows.
+  const addFilters = filterOptions && !isRelated
+    ? (list) => attachFilters({
+      block,
+      list,
+      listItems: [...list.children],
+      rows: items,
+      options: filterOptions,
+      intro: block.querySelector(':scope > .content-grid__intro'),
+    })
+    : undefined;
   await renderGrid(
     block,
     items.map((entry) => createGridItem(entry, { subheadDescription, showContentType })),
     intro,
+    addFilters,
   );
   wireStackedGridPagers(block);
 }
