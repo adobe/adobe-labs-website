@@ -21,6 +21,10 @@ describe('stance service', () => {
     expect(resolveStanceEndpoint('http://example.com/stance')).toBe('');
     expect(resolveStanceEndpoint('/stance')).toBe('');
     expect(resolveStanceEndpoint('ftp://example.com/a')).toBe('');
+    expect(resolveStanceEndpoint('https:placeholder')).toBe('');
+    expect(resolveStanceEndpoint('https:/example.com')).toBe('');
+    expect(resolveStanceEndpoint('http://localhost.evil.com/a')).toBe('');
+    expect(resolveStanceEndpoint('http://127.0.0.1/a')).toBe('http://127.0.0.1/a');
   });
 
   it('treats placeholder, off and empty endpoints as unavailable without calling fetch', async () => {

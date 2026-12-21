@@ -65,12 +65,14 @@ const storageKey = (id) => `${STORAGE_PREFIX}:${window.location.pathname}:${id}`
  */
 function readAnswers(id) {
   const key = storageKey(id);
-  let raw;
-  try {
-    raw = window.sessionStorage.getItem(key);
-  } catch {
-    // Storage blocked: fall back to this page view only.
-    raw = memoryStore.get(key);
+  // A copy in memory means the last write to sessionStorage failed, so it is newer.
+  let raw = memoryStore.get(key);
+  if (raw === undefined) {
+    try {
+      raw = window.sessionStorage.getItem(key);
+    } catch {
+      raw = undefined;
+    }
   }
   try {
     const parsed = JSON.parse(raw || '{}');
@@ -112,6 +114,7 @@ function writeAnswer(id, phase, value) {
   });
   try {
     window.sessionStorage.setItem(key, raw);
+    memoryStore.delete(key);
   } catch {
     memoryStore.set(key, raw);
   }
@@ -276,9 +279,10 @@ function decorateAfter(block, {
 
   let attempt = 0;
   const sendAnswers = async () => {
+    const answers = readAnswers(id);
+    if (!answers.after || !answers.responseId) return;
     attempt += 1;
     const current = attempt;
-    const answers = readAnswers(id);
     retry.setAttribute('aria-disabled', 'true');
     setPending(id, true);
     sendStatus.textContent = 'Sending your response…';

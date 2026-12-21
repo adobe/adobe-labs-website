@@ -294,4 +294,53 @@ describe('stance-shift block', () => {
 
     expect(submitStance).not.toHaveBeenCalled();
   });
+
+  it('reads the newer in-memory answers when sessionStorage writes fail', async () => {
+    submitStance.mockResolvedValue(true);
+    const before = createBlock('before');
+    const after = createBlock('after', [[STATEMENT], ['Endpoint', 'https://example.com/stance']]);
+    decorate(before);
+    decorate(after);
+    choose(before, 'Agree');
+
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    try {
+      choose(before, 'Disagree');
+      choose(after, 'Not sure');
+      await flush();
+    } finally {
+      setItem.mockRestore();
+    }
+
+    expect(within(before).getByRole('button', { name: 'Disagree' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(after).getByText('Your view moved: Disagree to Not sure.')).toBeInTheDocument();
+    const { payload } = submitStance.mock.calls[0][0];
+    expect(payload).toEqual(expect.objectContaining({ before: 'Disagree', after: 'Not sure' }));
+    expect(payload.responseId).toMatch(/^[a-z0-9-]{8,64}$/);
+  });
+
+  it('never sends without a response id', async () => {
+    const after = createBlock('after', [
+      [STATEMENT], ['Id', 'no-response-id'], ['Endpoint', 'https://example.com/stance'],
+    ]);
+    decorate(after);
+    const storageKey = `labs-stance-shift:${window.location.pathname}:${after.dataset.stanceId}`;
+    window.sessionStorage.setItem(storageKey, '{"before":"Agree","after":"Agree"}');
+
+    after.querySelector('.stance-shift__retry').click();
+    await flush();
+    expect(submitStance).not.toHaveBeenCalled();
+  });
+
+  it('uses the authored link href for an endpoint cell', async () => {
+    submitStance.mockResolvedValue(true);
+    const after = createBlock('after', [[STATEMENT], ['Endpoint', '<a href="https://example.com/linked">Stance API</a>']]);
+    decorate(after);
+    choose(after, 'Agree');
+    await flush();
+
+    expect(submitStance.mock.calls[0][0].endpoint).toBe('https://example.com/linked');
+  });
 });

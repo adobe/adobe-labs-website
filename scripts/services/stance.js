@@ -19,6 +19,8 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
 export function resolveStanceEndpoint(endpoint) {
   const value = String(endpoint || '').trim();
   if (!value || value.toLowerCase() === 'off') return '';
+  // Require the literal scheme so strings such as "https:placeholder" never parse as URLs.
+  if (!/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$))/i.test(value)) return '';
   try {
     const url = new URL(value);
     if (url.protocol === 'https:') return url.href;
