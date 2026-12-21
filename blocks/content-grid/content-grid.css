@@ -25,6 +25,75 @@
     border: var(--s2a-border-width-sm) solid rgb(127 127 127 / 10%);
   }
 
+  /* Topic and year filters (opt-in `Filters` row): one unlabeled row each.
+     Selected reads as bold and underlined; every target is at least 44px tall. */
+  .content-grid__filters {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2a-spacing-2xs);
+    order: 1;
+    inline-size: 100%;
+  }
+
+  .content-grid__filter-group {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--s2a-spacing-md);
+  }
+
+  .content-grid__filter-button {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--s2a-color-content-default);
+    font: inherit;
+    font-size: var(--s2a-typography-font-size-body-md);
+    line-height: var(--s2a-typography-line-height-body-md);
+    text-align: start;
+    text-underline-offset: 0.25em;
+    cursor: pointer;
+
+    &:hover,
+    &[aria-pressed="true"] {
+      text-decoration: underline;
+    }
+
+    &[aria-pressed="true"] {
+      font-weight: var(--s2a-font-weight-adobe-clean-bold);
+    }
+
+    &:focus-visible {
+      outline: var(--s2a-border-width-sm) solid var(--s2a-color-focus-ring-default);
+      outline-offset: 0.0625rem;
+    }
+  }
+
+  .content-grid__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: var(--s2a-spacing-md);
+
+    &[hidden] {
+      display: none;
+    }
+
+    p {
+      margin: 0;
+      color: var(--s2a-color-content-default);
+      font-size: var(--s2a-typography-font-size-body-lg);
+      line-height: var(--s2a-typography-line-height-body-lg);
+    }
+  }
+
+  .content-grid__list[hidden],
+  .content-grid__item[hidden] {
+    display: none;
+  }
+
   .content-grid__list {
     display: grid;
     grid-template-columns: repeat(var(--content-grid-columns), 1fr);
@@ -53,7 +122,8 @@
     /* Related grids wrap the list in a nav, which takes the list's place
        in this grid and passes the columns through to it. */
     .content-grid__list,
-    .content-grid__nav {
+    .content-grid__nav,
+    .content-grid__empty {
       grid-column: 1 / -1;
 
       /* Fallback when subgrid is unsupported. */
@@ -75,6 +145,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--s2a-spacing-xl);
+  }
+
+  /* Filters wrap onto their own line below the copy and pager. */
+  &.content-grid--filterable .content-grid__intro {
+    flex-wrap: wrap;
   }
 
   .content-grid__intro-copy {
@@ -206,7 +281,7 @@
         grid-column: 1;
       }
 
-      > :is(.content-grid__list, .content-grid__nav) {
+      > :is(.content-grid__list, .content-grid__nav, .content-grid__empty) {
         /* Three tracks beside the intro when subgrid is unsupported. */
         --content-grid-columns: 3;
 
