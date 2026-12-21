@@ -4,8 +4,9 @@
  * - `Question`: the prompt (required)
  * - `Choices`: a list, one choice per item (required, at least two)
  * - `Legend`, `Submit`, `Success`, `Error`, `Unavailable`: optional copy
- * - `Endpoint`: optional; falls back to `poll-endpoint` page metadata.
- *   `Off` turns this poll off even when the page has an endpoint.
+ * - `Endpoint`: optional absolute https URL. Only when this row is absent or
+ *   empty does the poll use `poll-endpoint` page metadata; any other value
+ *   that isn't a valid URL (`Off`, `TBD`, a relative path) turns it off.
  * - `ID`: optional poll id sent to the service; defaults to the question slug
  * - `Note`: optional text shown under the poll
  * A row with a single cell is read as the question, then as choices.

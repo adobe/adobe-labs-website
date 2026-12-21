@@ -263,8 +263,9 @@ describe('poll block', () => {
     expect(trackInteraction).not.toHaveBeenCalled();
   });
 
-  it('stays unavailable with a placeholder or relative endpoint', () => {
-    ['TBD', '/api/poll', 'http://example.com/poll'].forEach((endpoint) => {
+  it('stays unavailable with a placeholder or relative endpoint, ignoring page metadata', () => {
+    getMetadata.mockReturnValue(ENDPOINT);
+    ['TBD', '/api/poll', 'http://example.com/poll', 'https:foo'].forEach((endpoint) => {
       const block = createBlock({ endpoint: '', extra: `<div><div>Endpoint</div><div>${endpoint}</div></div>` });
       decorate(block);
       expect(block).toHaveClass('poll--unavailable');

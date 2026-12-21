@@ -24,7 +24,7 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
  */
 export function normalizeEndpoint(value) {
   const raw = String(value || '').trim();
-  if (!raw || /^(off|none)$/i.test(raw)) return '';
+  if (!raw || !/^https?:\/\//i.test(raw)) return '';
   try {
     const url = new URL(raw);
     if (url.protocol === 'https:') return url.href;
@@ -37,12 +37,13 @@ export function normalizeEndpoint(value) {
 
 /**
  * @param {string} [authored] Endpoint authored on the block
- * @returns {string} Block endpoint, else page metadata, else `''`.
- *   An authored `Off` turns the poll off even when the page has an endpoint.
+ * @returns {string} The block endpoint when one is authored (an invalid
+ *   value such as `Off`, `TBD` or a relative path gives `''`); page metadata
+ *   only when the block has none.
  */
 export function getPollEndpoint(authored = '') {
-  if (/^(off|none)$/i.test(String(authored).trim())) return '';
-  return normalizeEndpoint(authored) || normalizeEndpoint(getMetadata('poll-endpoint'));
+  const raw = String(authored || '').trim();
+  return raw ? normalizeEndpoint(raw) : normalizeEndpoint(getMetadata('poll-endpoint'));
 }
 
 /**

@@ -1,4 +1,7 @@
-import { normalizeEndpoint, normalizeResults, submitPollResponse } from './poll.js';
+import { getMetadata } from '../aem.js';
+import {
+  getPollEndpoint, normalizeEndpoint, normalizeResults, submitPollResponse,
+} from './poll.js';
 
 jest.mock('../aem.js', () => ({ getMetadata: jest.fn(() => '') }));
 
@@ -14,6 +17,9 @@ describe('poll service', () => {
     expect(normalizeEndpoint('/api/poll')).toBe('');
     expect(normalizeEndpoint('TBD')).toBe('');
     expect(normalizeEndpoint('Off')).toBe('');
+    expect(normalizeEndpoint('https:example.com/poll')).toBe('');
+    expect(normalizeEndpoint('https:/example.com/poll')).toBe('');
+    expect(normalizeEndpoint('HTTPS://example.com/poll')).toBe('https://example.com/poll');
     // eslint-disable-next-line no-script-url
     expect(normalizeEndpoint('javascript:alert(1)')).toBe('');
     expect(normalizeEndpoint('')).toBe('');
@@ -25,6 +31,17 @@ describe('poll service', () => {
     expect(normalizeResults({ results: [{ choice: 'Agree', count: 0 }] })).toBeNull();
     expect(normalizeResults({ results: [{ choice: 'Agree' }] })).toBeNull();
     expect(normalizeResults({})).toBeNull();
+  });
+
+  it('falls back to page metadata only when the block endpoint is empty', () => {
+    getMetadata.mockReturnValue('https://example.com/page-poll');
+    expect(getPollEndpoint('')).toBe('https://example.com/page-poll');
+    expect(getPollEndpoint('  ')).toBe('https://example.com/page-poll');
+    ['TBD', 'Off', '/api/poll', 'https:foo', 'http://example.com/poll'].forEach((value) => {
+      expect(getPollEndpoint(value)).toBe('');
+    });
+    expect(getPollEndpoint('https://example.com/block-poll')).toBe('https://example.com/block-poll');
+    getMetadata.mockReturnValue('');
   });
 
   it('derives percentages from counts only with a known denominator', () => {
