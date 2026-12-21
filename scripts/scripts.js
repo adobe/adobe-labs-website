@@ -344,6 +344,16 @@ async function loadLazy(doc) {
       .then(([, mod]) => mod.default())
       // eslint-disable-next-line no-console
       .catch((error) => console.error('Bottom bar failed to load:', error));
+    // Comments (PRD spec-comments): own flag; the action also needs `comments-endpoint`.
+    if (getMetadata('labs-comments').trim().toLowerCase() === 'on') {
+      Promise.all([
+        loadCSS(`${window.hlx.codeBasePath}/styles/features/comments.css`),
+        import('./features/comments/comments.js'),
+      ])
+        .then(([, mod]) => mod.default())
+        // eslint-disable-next-line no-console
+        .catch((error) => console.error('Comments failed to load:', error));
+    }
   }
 
   // Down state: include inline and block sizes for elements that use S2 calculated perspective.

@@ -1,0 +1,361 @@
+/**
+ * Labs comments (PRD `spec-comments`): a Comment action in the bottom bar
+ * that opens a labeled feedback form and sends it privately to the Labs team.
+ *
+ * Loaded from `scripts.js` only when `labs-bottom-bar` and `labs-comments`
+ * are both `on`. The action appears only when `comments-endpoint` metadata
+ * is a valid absolute https URL; otherwise nothing is rendered.
+ *
+ * - Blank or whitespace-only comments and comments over the character limit
+ *   (`comments-max-length`, default 2000) are not sent.
+ * - Success is shown only after a confirmed service response. A failure
+ *   keeps the text for retry; a second send is ignored while one is pending.
+ * - The draft lives in memory for this page view only. Nothing is stored on
+ *   the device, and other readers' comments are never shown.
+ *
+ * `openCommentPanel({ trigger, passage })` lets a passage action (e.g. the
+ * highlight toolbar) open the same form with the selected text as context.
+ */
+import { getMetadata } from '../../aem.js';
+import {
+  BOTTOM_BAR_ORDER,
+  announceBottomBar,
+  openBottomBarPanel,
+  registerBottomBarAction,
+} from '../bottom-bar/bottom-bar.js';
+import { getCommentsEndpoint, submitComment } from '../../services/comments.js';
+
+export const COMMENT_ACTION_ID = 'comment';
+export const DEFAULT_MAX_LENGTH = 2000;
+const MAX_LENGTH_CEILING = 10000;
+const PASSAGE_MAX_LENGTH = 1000;
+const NEAR_LIMIT = 100;
+
+export const COPY = Object.freeze({
+  action: 'Comment',
+  title: 'Leave a comment',
+  purpose: 'Your feedback helps us improve Adobe Labs.',
+  privacy: 'Comments go privately to the Adobe Labs team and aren’t posted on this page.',
+  field: 'Your comment',
+  passage: 'About this passage',
+  send: 'Send feedback',
+  sending: 'Sending…',
+  close: 'Close comment form',
+  empty: 'Enter a comment before sending.',
+  failure: 'We couldn’t send your feedback. Please try again.',
+  success: 'Thanks for sharing your feedback.',
+  passageSuccess: 'Thanks for sharing your feedback on this passage.',
+});
+
+const ICON = '<svg viewBox="0 0 20 20" width="20" height="20" focusable="false"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+/**
+ * In-memory session for this page view. `ui` is the mounted form, if any.
+ * @type {{ draft: string, passage: string, pending: object|null,
+ *   ui: object|null, handle: object|null }}
+ */
+const session = {
+  draft: '', passage: '', pending: null, ui: null, handle: null,
+};
+
+let unregister = null;
+let uid = 0;
+
+/** @returns {number} Character limit from `comments-max-length`, else the default. */
+export function getMaxLength() {
+  const value = Number.parseInt(getMetadata('comments-max-length'), 10);
+  if (!Number.isFinite(value) || value < 1) return DEFAULT_MAX_LENGTH;
+  return Math.min(value, MAX_LENGTH_CEILING);
+}
+
+const format = (n) => n.toLocaleString('en-US');
+
+/**
+ * @param {number} length
+ * @param {number} max
+ * @returns {string}
+ */
+export function countText(length, max) {
+  const left = max - length;
+  if (left < 0) {
+    const over = -left;
+    return `${format(over)} character${over === 1 ? '' : 's'} over the limit`;
+  }
+  return `${format(left)} character${left === 1 ? '' : 's'} left`;
+}
+
+const tooLongText = (max) => `Shorten your comment to ${format(max)} characters or fewer.`;
+
+function setError(ui, message) {
+  ui.error.textContent = message;
+  if (message) ui.textarea.setAttribute('aria-invalid', 'true');
+  else ui.textarea.removeAttribute('aria-invalid');
+}
+
+function updateCount(ui, { announce = false } = {}) {
+  const { length } = ui.textarea.value;
+  const text = countText(length, ui.max);
+  const band = (() => {
+    if (length > ui.max) return 'over';
+    if (ui.max - length <= NEAR_LIMIT) return 'near';
+    return 'ok';
+  })();
+  ui.counter.textContent = text;
+  ui.counter.classList.toggle('comments__count--over', band === 'over');
+  // Announce only when crossing into a new band, not on every keystroke.
+  if (announce && band !== ui.band && band !== 'ok') ui.countStatus.textContent = text;
+  if (band === 'ok') ui.countStatus.textContent = '';
+  ui.band = band;
+}
+
+function setBusy(ui, busy) {
+  ui.textarea.readOnly = busy;
+  ui.form.setAttribute('aria-busy', String(busy));
+  // aria-disabled (not disabled) keeps focus on the button while sending.
+  if (busy) ui.submit.setAttribute('aria-disabled', 'true');
+  else ui.submit.removeAttribute('aria-disabled');
+  ui.submitLabel.textContent = busy ? COPY.sending : COPY.send;
+}
+
+function renderPassage(ui) {
+  ui.passage.replaceChildren();
+  ui.passage.hidden = !session.passage;
+  if (!session.passage) return;
+  const label = document.createElement('p');
+  label.className = 'comments__passage-label';
+  label.textContent = COPY.passage;
+  const quote = document.createElement('blockquote');
+  quote.className = 'comments__passage-text';
+  quote.textContent = session.passage;
+  ui.passage.append(label, quote);
+}
+
+async function send(ui) {
+  if (session.pending) return;
+  const text = ui.textarea.value;
+  if (!text.trim()) {
+    setError(ui, COPY.empty);
+    ui.textarea.focus();
+    return;
+  }
+  if (text.length > ui.max) {
+    setError(ui, tooLongText(ui.max));
+    ui.textarea.focus();
+    return;
+  }
+
+  const token = {};
+  const hadPassage = Boolean(session.passage);
+  session.pending = token;
+  session.draft = text;
+  setError(ui, '');
+  ui.status.textContent = '';
+  setBusy(ui, true);
+
+  const result = await submitComment({
+    endpoint: getCommentsEndpoint(),
+    comment: text,
+    passage: session.passage,
+  });
+  if (session.pending !== token) return;
+  session.pending = null;
+
+  const current = session.ui;
+  if (result.ok) {
+    session.draft = '';
+    session.passage = '';
+  }
+  const message = (() => {
+    if (!result.ok) return COPY.failure;
+    return hadPassage ? COPY.passageSuccess : COPY.success;
+  })();
+
+  if (!current) {
+    announceBottomBar(message);
+    return;
+  }
+  setBusy(current, false);
+  if (result.ok) {
+    current.textarea.value = '';
+    renderPassage(current);
+    updateCount(current);
+    current.status.textContent = message;
+  } else {
+    // role="alert" announces it; focus stays where the reader left it.
+    current.error.textContent = message;
+  }
+}
+
+/**
+ * Builds the form into a panel body.
+ * @param {HTMLElement} body
+ * @returns {object} ui references
+ */
+function buildForm(body) {
+  uid += 1;
+  const id = `comments-${uid}`;
+  const max = getMaxLength();
+
+  const root = document.createElement('div');
+  root.className = 'comments';
+
+  const title = document.createElement('h2');
+  title.className = 'comments__title';
+  title.id = `${id}-title`;
+  title.textContent = COPY.title;
+
+  const purpose = document.createElement('p');
+  purpose.className = 'comments__purpose';
+  purpose.id = `${id}-purpose`;
+  purpose.textContent = COPY.purpose;
+
+  const privacy = document.createElement('p');
+  privacy.className = 'comments__privacy';
+  privacy.textContent = COPY.privacy;
+
+  const passage = document.createElement('div');
+  passage.className = 'comments__passage';
+
+  const form = document.createElement('form');
+  form.className = 'comments__form';
+  form.noValidate = true;
+  form.setAttribute('aria-labelledby', title.id);
+
+  const label = document.createElement('label');
+  label.className = 'comments__label';
+  label.htmlFor = `${id}-input`;
+  label.textContent = COPY.field;
+
+  const textarea = document.createElement('textarea');
+  textarea.className = 'comments__input';
+  textarea.id = `${id}-input`;
+  textarea.name = 'comment';
+  textarea.rows = 4;
+  textarea.required = true;
+  textarea.autocomplete = 'off';
+  textarea.setAttribute('aria-describedby', `${id}-error ${id}-count`);
+  textarea.value = session.draft;
+
+  const counter = document.createElement('p');
+  counter.className = 'comments__count';
+  counter.id = `${id}-count`;
+
+  const countStatus = document.createElement('p');
+  countStatus.className = 'comments__count-status visually-hidden';
+  countStatus.setAttribute('role', 'status');
+
+  const error = document.createElement('p');
+  error.className = 'comments__error';
+  error.id = `${id}-error`;
+  error.setAttribute('role', 'alert');
+
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'button comments__submit';
+  const submitLabel = document.createElement('span');
+  submitLabel.textContent = COPY.send;
+  submit.append(submitLabel);
+
+  const status = document.createElement('p');
+  status.className = 'comments__status';
+  status.setAttribute('role', 'status');
+
+  const actions = document.createElement('div');
+  actions.className = 'comments__actions';
+  actions.append(submit);
+
+  form.append(label, textarea, counter, countStatus, error, actions, status);
+  root.append(title, purpose, privacy, passage, form);
+  body.append(root);
+
+  const ui = {
+    root, form, textarea, counter, countStatus, error, status, submit, submitLabel, passage, max, band: 'ok',
+  };
+  renderPassage(ui);
+  updateCount(ui);
+  if (session.pending) setBusy(ui, true);
+
+  textarea.addEventListener('input', () => {
+    if (session.pending) return;
+    session.draft = textarea.value;
+    updateCount(ui, { announce: true });
+    if (ui.error.textContent && textarea.value.trim() && textarea.value.length <= ui.max) setError(ui, '');
+    if (ui.status.textContent) ui.status.textContent = '';
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    send(ui);
+  });
+  return ui;
+}
+
+/**
+ * Opens the comment form.
+ * @param {{ trigger?: HTMLElement, passage?: string, focus?: string,
+ *   open?: function }} [options] `open` defaults to `openBottomBarPanel`
+ *   (the bar action passes `ctx.openPanel`).
+ * @returns {object|null} Panel handle, or null when comments are unavailable.
+ */
+export function openCommentPanel({
+  trigger, passage, focus, open = openBottomBarPanel,
+} = {}) {
+  if (!getCommentsEndpoint()) return null;
+  const launcher = trigger
+    || document.querySelector(`[data-bottom-bar-action="${COMMENT_ACTION_ID}"] .bottom-bar__action`);
+  if (!launcher) return null;
+  if (typeof passage === 'string' && !session.pending) {
+    session.passage = passage.trim().slice(0, PASSAGE_MAX_LENGTH);
+  }
+
+  let ui = null;
+  const handle = open({
+    trigger: launcher,
+    owner: COMMENT_ACTION_ID,
+    label: COPY.title,
+    closeLabel: COPY.close,
+    className: 'comments-panel',
+    ...(focus ? { focus } : {}),
+    content: (body) => { ui = buildForm(body); },
+    onClose: () => {
+      if (session.ui === ui) {
+        session.ui = null;
+        session.handle = null;
+      }
+    },
+  });
+  if (handle && ui) {
+    session.ui = ui;
+    session.handle = handle;
+  }
+  return handle;
+}
+
+/**
+ * Registers the Comment action. Safe to call more than once.
+ * @returns {function|false} unregister, or false when rejected
+ */
+export default function initComments() {
+  if (unregister) return unregister;
+  const result = registerBottomBarAction({
+    id: COMMENT_ACTION_ID,
+    label: COPY.action,
+    icon: ICON,
+    order: BOTTOM_BAR_ORDER.comment,
+    isAvailable: () => Boolean(getCommentsEndpoint()),
+    onActivate: (event, ctx) => {
+      const trigger = event.currentTarget;
+      if (trigger.getAttribute('aria-expanded') === 'true' && session.handle) {
+        session.handle.close({ restoreFocus: true });
+        return;
+      }
+      openCommentPanel({ trigger, open: ctx.openPanel });
+    },
+  });
+  if (result) {
+    unregister = () => {
+      result();
+      unregister = null;
+    };
+  }
+  return unregister || false;
+}
