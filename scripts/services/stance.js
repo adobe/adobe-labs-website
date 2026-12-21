@@ -1,33 +1,56 @@
 /**
- * Sends a reader's research stance to the approved research service.
- * The endpoint comes from the `stance-slider` block's `Endpoint` row or the
- * `stance-endpoint` page metadata. With no endpoint, submitting is off.
+ * Stance service adapter. Blocks never call `fetch` for stance responses
+ * directly, so the endpoint contract lives in one place.
+ *
+ * Proposed contract (to be confirmed with the service owner): the endpoint
+ * answers a JSON POST with 2xx, `Content-Type: application/json` and a JSON
+ * body. A body with `ok: false` or an `error` is a failure. Anything else
+ * (HTML 200, redirect, network error, timeout) is a failure too.
  */
 import { getMetadata } from '../aem.js';
-import { toSafeHttpUrl } from '../utils/utils.js';
 
 export const STANCE_TIMEOUT = 8000;
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+/**
+ * Accepts only explicit absolute https URLs (http only for localhost).
+ * Relative strings, placeholders like "TBD" and "off" leave the feature off.
+ *
+ * @param {string} endpoint
+ * @returns {string} Normalized URL, or '' when unusable
+ */
+export function resolveStanceEndpoint(endpoint) {
+  const value = (endpoint || '').trim();
+  if (!value || value.toLowerCase() === 'off') return '';
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:') return url.href;
+    if (url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname)) return url.href;
+  } catch {
+    /* not an absolute URL */
+  }
+  return '';
+}
+
+/**
+ * Block config wins over the `stance-endpoint` page metadata.
+ *
+ * @param {string} [blockValue] Endpoint authored in the block
+ * @returns {string}
+ */
+export function getStanceEndpoint(blockValue = '') {
+  return resolveStanceEndpoint(blockValue.trim() || getMetadata('stance-endpoint'));
+}
+
 /**
  * @typedef {object} StanceResult
- * @property {boolean} ok True only when the service answered with a 2xx status
- * @property {number[]|null} responses Other readers' values (0-100), when the service returns them
+ * @property {boolean} ok True only when the service confirmed the save
+ * @property {number[]|null} responses Other readers' values (0-100), when returned
  * @property {boolean} illustrative True when the service marks `responses` as sample data
  */
 
 /**
- * Resolves the stance endpoint. Block config wins over page metadata.
- *
- * @param {string} [blockValue] Endpoint authored in the block
- * @returns {string} Absolute http(s) URL, or an empty string when unset or unsafe
- */
-export function getStanceEndpoint(blockValue = '') {
-  return toSafeHttpUrl(blockValue.trim() || getMetadata('stance-endpoint'));
-}
-
-/**
- * Keeps only finite numbers within 0-100.
- *
  * @param {unknown} value
  * @returns {number[]|null}
  */
@@ -38,37 +61,50 @@ function readResponses(value) {
 }
 
 /**
- * Posts a stance. Only the statement, the chosen value and the page URL are
- * sent; no personal data is collected or stored.
+ * Posts one stance response and returns any results the service sends back.
+ * Never throws.
  *
- * @param {string} endpoint Absolute endpoint URL
- * @param {{ statement: string, value: number, answer: string }} stance
- * @param {number} [timeout] Request timeout in milliseconds
+ * @param {{ endpoint: string, payload: object, timeout?: number }} options
  * @returns {Promise<StanceResult>}
  */
-export async function submitStance(endpoint, stance, timeout = STANCE_TIMEOUT) {
+export async function sendStance({ endpoint, payload, timeout = STANCE_TIMEOUT } = {}) {
   const failed = { ok: false, responses: null, illustrative: false };
-  if (!endpoint || !Number.isFinite(stance?.value)) return failed;
+  const url = resolveStanceEndpoint(endpoint);
+  if (!url || !payload) return failed;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const resp = await fetch(endpoint, {
+    const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        statement: stance.statement || '',
-        value: stance.value,
-        answer: stance.answer || '',
-        page: `${window.location.origin}${window.location.pathname}`,
-      }),
-      signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeout) : undefined,
+      body: JSON.stringify(payload),
+      redirect: 'error',
+      credentials: 'omit',
+      signal: controller.signal,
     });
-    if (!resp.ok) return failed;
-    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || resp.redirected) return failed;
+    if (!(resp.headers?.get('content-type') || '').includes('application/json')) return failed;
+    const data = await resp.json();
+    if (!data || typeof data !== 'object' || data.ok === false || data.error) return failed;
     return {
       ok: true,
-      responses: readResponses(data?.responses),
-      illustrative: data?.illustrative === true,
+      responses: readResponses(data.responses),
+      illustrative: data.illustrative === true,
     };
   } catch {
     return failed;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/**
+ * Posts one stance response.
+ *
+ * @param {{ endpoint: string, payload: object }} options
+ * @returns {Promise<boolean>} True only when the service confirmed the save
+ */
+export async function submitStance(options) {
+  return (await sendStance(options)).ok;
 }

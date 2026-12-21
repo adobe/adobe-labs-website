@@ -10,7 +10,7 @@
  * submit, and success shows only after the service confirms it.
  */
 import { getAuthoredCells, getCellLinkHref, getCellText } from '../../scripts/utils/utils.js';
-import { getStanceEndpoint, submitStance } from '../../scripts/services/stance.js';
+import { getStanceEndpoint, sendStance } from '../../scripts/services/stance.js';
 
 const COPY = {
   heading: 'How strongly do you agree?',
@@ -184,6 +184,7 @@ export default async function decorate(block) {
   let answered = false;
   let saved = null;
   let submitting = false;
+  let requestId = 0;
 
   const clearInvalid = () => {
     range.removeAttribute('aria-invalid');
@@ -227,13 +228,28 @@ export default async function decorate(block) {
     const value = Number(range.value);
     const answer = stanceWord(value);
     submitting = true;
+    requestId += 1;
+    const token = requestId;
+    // Disabling a focused slider drops focus, so keep it on the button.
+    if (document.activeElement === range) submit.focus();
+    range.disabled = true;
     submit.setAttribute('aria-disabled', 'true');
     submit.setAttribute('aria-busy', 'true');
     feedback.textContent = COPY.saving;
 
-    const response = await submitStance(endpoint, { statement, value, answer });
+    const response = await sendStance({
+      endpoint,
+      payload: {
+        statement,
+        value,
+        answer,
+        page: `${window.location.origin}${window.location.pathname}`,
+      },
+    });
+    if (token !== requestId) return;
 
     submitting = false;
+    range.disabled = false;
     submit.removeAttribute('aria-disabled');
     submit.removeAttribute('aria-busy');
 

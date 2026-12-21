@@ -37,7 +37,13 @@ function mockFetch(response) {
 }
 
 function okResponse(body = {}) {
-  return { ok: true, status: 200, json: () => Promise.resolve(body) };
+  return {
+    ok: true,
+    status: 200,
+    redirected: false,
+    headers: new Headers({ 'Content-Type': 'application/json' }),
+    json: () => Promise.resolve(body),
+  };
 }
 
 function move(range, value) {
@@ -111,6 +117,7 @@ describe('stance-slider block', () => {
     fireEvent.click(button);
 
     expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(within(block).getByRole('slider')).toBeDisabled();
     expect(within(block).getByRole('status')).toHaveTextContent('Saving your answer…');
     fireEvent.click(button);
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -121,12 +128,20 @@ describe('stance-slider block', () => {
     resolve(okResponse());
     await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Answer saved: Agree.'));
     expect(within(block).getByRole('button', { name: 'Update my answer' })).not.toHaveAttribute('aria-disabled');
+    expect(within(block).getByRole('slider')).toBeEnabled();
     expect(block.querySelector('.stance-slider__result')).not.toBeVisible();
   });
 
   it.each([
     ['a non-OK status', { ok: false, status: 500, json: () => Promise.resolve({}) }],
     ['a network failure', new Error('offline')],
+    ['an HTML 200 page', {
+      ok: true,
+      status: 200,
+      redirected: false,
+      headers: new Headers({ 'Content-Type': 'text/html' }),
+      json: () => Promise.reject(new SyntaxError('Unexpected token <')),
+    }],
   ])('keeps the answer and offers a retry after %s', async (_, response) => {
     mockFetch(response);
     const block = createBlock({ Endpoint: ENDPOINT });
@@ -158,13 +173,26 @@ describe('stance-slider block', () => {
     expect(within(block).getByText(/These results are illustrative/)).toBeInTheDocument();
   });
 
-  it('is disabled with an honest note when no endpoint is configured', async () => {
-    const block = createBlock({ Statement: STATEMENT });
+  it.each([
+    ['no endpoint', {}],
+    ['a placeholder endpoint', { Endpoint: 'TBD' }],
+    ['an "off" endpoint', { Endpoint: 'off' }],
+  ])('is disabled with an honest note for %s', async (_, fields) => {
+    const block = createBlock({ Statement: STATEMENT, ...fields });
     await decorate(block);
 
     expect(within(block).getByRole('slider')).toBeDisabled();
     expect(within(block).getByRole('button', { name: 'Lock in my answer' })).toBeDisabled();
     expect(within(block).getByRole('status')).toHaveTextContent('Responses aren’t being collected right now.');
+  });
+
+  it('keeps the empty live region mounted', async () => {
+    const block = createBlock({ Endpoint: ENDPOINT });
+    await decorate(block);
+
+    const status = within(block).getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    expect(status).toBeVisible();
   });
 
   it('falls back to the stance-endpoint page metadata', async () => {
