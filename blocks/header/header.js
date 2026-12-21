@@ -6,6 +6,9 @@
  * Authored fragment shape: a list whose first item is the brand (nav nested
  * under it, optional mega under an item) and a sibling Subscribe link; or a
  * brand paragraph, sibling list, and `.button` CTA.
+ *
+ * When `labs-assistant-endpoint` metadata is set, the bar also gets an
+ * "Ask Adobe Labs" button; the panel code loads on its first click.
  */
 import { getMetadata } from '../../scripts/aem.js';
 import {
@@ -16,6 +19,7 @@ import {
   toSafeHttpUrl,
   trackInteraction,
 } from '../../scripts/utils/utils.js';
+import { getAssistantEndpoint } from '../../scripts/services/assistant.js';
 import { loadFragment } from '../fragment/fragment.js';
 
 /**
@@ -38,6 +42,18 @@ function isDesktop() {
  * @type {string}
  */
 const CTA_LABEL = 'Subscribe';
+
+/**
+ * Ask Adobe Labs launcher icon (speech bubble, 20px).
+ * @type {string}
+ */
+const ASSISTANT_ICON = '<svg class="header__assistant-icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10 2.5c-4.416 0-8 2.95-8 6.75 0 1.98.98 3.75 2.55 4.98l-.52 2.37a.75.75 0 0 0 1.07.83l2.98-1.5c.62.12 1.27.18 1.92.18 4.416 0 8-2.95 8-6.75S14.416 2.5 10 2.5m0 12.12c-.6 0-1.2-.06-1.77-.18a.75.75 0 0 0-.49.07l-1.95.98.32-1.47a.75.75 0 0 0-.3-.77C4.37 12.25 3.5 10.8 3.5 9.25 3.5 6.43 6.36 4 10 4s6.5 2.43 6.5 5.25-2.86 5.37-6.5 5.37"/></svg>';
+
+/**
+ * Ask Adobe Labs panel module, loaded on the first click of the launcher.
+ * @type {Promise<object>|undefined}
+ */
+let assistantModule;
 
 /**
  * Listener abort controller for the live header (one on the page).
@@ -85,6 +101,7 @@ let headerAbort;
  * @property {HeaderBrand} brand Brand / home logo
  * @property {HeaderNavItem[]} items Primary nav items
  * @property {HeaderCta|null} cta Subscribe CTA, if authored
+ * @property {string} [assistantEndpoint] Ask Adobe Labs endpoint; shows the launcher when set
  */
 
 /**
@@ -552,6 +569,7 @@ function buildHeaderBar(data, icons) {
       <nav class="header__nav" id="header-nav" aria-label="Main">
         <ul class="header__list">${items}</ul>
       </nav>
+      ${data.assistantEndpoint ? `<button type="button" class="header__assistant" aria-haspopup="dialog" aria-expanded="false" aria-controls="ask-labs">${ASSISTANT_ICON}<span class="header__assistant-label">Ask Adobe Labs</span></button>` : ''}
       ${cta}
     </div>
   `);
@@ -873,6 +891,20 @@ function bindHeader(block) {
     if (trigger) setPanelOpen(block, trigger, false);
   }, { signal });
 
+  const assistant = block.querySelector('.header__assistant');
+  assistant?.addEventListener('click', async () => {
+    closeDrawer(block);
+    closePanels(block);
+    try {
+      assistantModule ??= import('../../scripts/features/ask-labs/ask-labs.js');
+      const { openAskLabs } = await assistantModule;
+      openAskLabs({ launcher: assistant, endpoint: getAssistantEndpoint() });
+    } catch {
+      // Panel code failed to load; let the next click try again.
+      assistantModule = undefined;
+    }
+  }, { signal });
+
   // Track newsletter signup button click in analytics.
   const subscribe = block.querySelector('a.header__cta[href$="/modals/subscribe"]');
   subscribe?.addEventListener('click', () => {
@@ -924,7 +956,9 @@ export default async function decorate(block) {
   }
 
   const [logoSvg, menuSvg, chevronSvg] = await iconsPromise;
-  block.replaceChildren(buildHeaderBar(parseNavFragment(fragment), {
+  const navData = parseNavFragment(fragment);
+  navData.assistantEndpoint = getAssistantEndpoint();
+  block.replaceChildren(buildHeaderBar(navData, {
     logoSvg,
     menuSvg,
     chevronSvg,

@@ -4,10 +4,15 @@
 import { within } from '@testing-library/dom';
 import { getMetadata } from '../../scripts/aem.js';
 import { loadFragment } from '../fragment/fragment.js';
+import { openAskLabs } from '../../scripts/features/ask-labs/ask-labs.js';
 import decorate from './header.js';
 
 jest.mock('../../scripts/aem.js', () => ({
   getMetadata: jest.fn(() => ''),
+}));
+
+jest.mock('../../scripts/features/ask-labs/ask-labs.js', () => ({
+  openAskLabs: jest.fn(),
 }));
 
 jest.mock('../fragment/fragment.js', () => ({
@@ -662,5 +667,35 @@ describe('header block', () => {
     expect(within(block).getByRole('link', { name: 'Subscribe' })).toHaveAttribute('href', '/subscribe');
     expect(within(block).getByRole('link', { name: 'Subscribe' })).not.toHaveClass('header__cta');
     expect(within(block).getByRole('link', { name: 'Join' })).toHaveClass('header__cta');
+  });
+  it('has no Ask Adobe Labs button without an assistant endpoint', async () => {
+    const block = await decorateHeader();
+
+    expect(within(block).queryByRole('button', { name: 'Ask Adobe Labs' })).toBeNull();
+  });
+
+  it('opens Ask Adobe Labs from the header when an endpoint is set', async () => {
+    getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? 'https://assistant.example.com/ask' : ''));
+
+    const block = await decorateHeader();
+    const launcher = within(block).getByRole('button', { name: 'Ask Adobe Labs' });
+
+    expect(launcher).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(launcher).toHaveAttribute('aria-expanded', 'false');
+    expect(launcher.nextElementSibling).toHaveClass('header__cta');
+    expect(openAskLabs).not.toHaveBeenCalled();
+
+    launcher.click();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    expect(openAskLabs).toHaveBeenCalledWith({ launcher, endpoint: 'https://assistant.example.com/ask' });
+  });
+
+  it('ignores an assistant endpoint that is not https', async () => {
+    getMetadata.mockImplementation((name) => (name === 'labs-assistant-endpoint' ? 'http://example.com/ask' : ''));
+
+    const block = await decorateHeader();
+
+    expect(within(block).queryByRole('button', { name: 'Ask Adobe Labs' })).toBeNull();
   });
 });

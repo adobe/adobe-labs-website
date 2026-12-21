@@ -1,0 +1,406 @@
+/**
+ * Ask Adobe Labs panel. Loaded with the panel module on first open.
+ * Mobile: full-screen sheet. Desktop: full-height side panel on the right.
+ */
+
+:root:has(dialog.ask-labs[open]) {
+  overflow: hidden;
+}
+
+.ask-labs {
+  --ask-labs-gap: var(--s2a-spacing-md, 1rem);
+  --ask-labs-surface: var(--s2a-color-background-default, #fff);
+  --ask-labs-thread: var(--s2a-color-background-subtle, #f8f8f8);
+  --ask-labs-text: var(--s2a-color-content-default, #000);
+  --ask-labs-muted: var(--s2a-color-content-subtle, rgb(0 0 0 / 64%));
+  --ask-labs-rule: var(--s2a-color-border-subtle, rgb(0 0 0 / 12%));
+  --ask-labs-strong-rule: var(--s2a-color-border-default, rgb(0 0 0 / 24%));
+  --ask-labs-focus: var(--s2a-color-focus-ring-default, #1473e6);
+
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ask-labs-text);
+  font-family: var(--body-font-family);
+  overscroll-behavior: contain;
+
+  &:not([open]) {
+    display: none;
+  }
+
+  &::backdrop {
+    background: rgb(0 0 0 / 32%);
+  }
+
+  @media (width >= 48rem) {
+    inset-inline: auto 0;
+    inline-size: min(28rem, 100vw - 2rem);
+    padding: var(--s2a-spacing-xs, 0.5rem);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &[open] .ask-labs__surface {
+      animation: ask-labs-in 0.2s ease-out;
+    }
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ask-labs-focus);
+    outline-offset: 2px;
+  }
+}
+
+.ask-labs__surface {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  block-size: 100%;
+  overflow: hidden;
+  background: var(--ask-labs-surface);
+
+  @media (width >= 48rem) {
+    border: 1px solid var(--ask-labs-rule);
+    border-radius: var(--s2a-border-radius-16, 1rem);
+    box-shadow: 0 0.5rem 2rem rgb(0 0 0 / 16%);
+  }
+}
+
+.ask-labs__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2a-spacing-2xs, 0.25rem);
+  padding: var(--s2a-spacing-xs, 0.5rem) var(--s2a-spacing-xs, 0.5rem) var(--s2a-spacing-xs, 0.5rem) var(--ask-labs-gap);
+  border-block-end: 1px solid var(--ask-labs-rule);
+}
+
+.ask-labs__title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-family: var(--body-font-family);
+  font-size: var(--s2a-typography-font-size-body-md, 1rem);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.ask-labs__icon-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--s2a-border-radius-8, 0.5rem);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--ask-labs-thread);
+  }
+}
+
+.ask-labs__scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2a-spacing-xs, 0.5rem);
+  padding: var(--s2a-spacing-sm, 0.75rem) var(--ask-labs-gap);
+  border-block-end: 1px solid var(--ask-labs-rule);
+}
+
+.ask-labs__scope-label {
+  color: var(--ask-labs-muted);
+  font-size: var(--s2a-typography-font-size-label, 0.875rem);
+}
+
+.ask-labs__scope-option,
+.ask-labs__suggestion,
+.ask-labs__show,
+.ask-labs__retry {
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  padding: var(--s2a-spacing-xs, 0.5rem) var(--s2a-spacing-sm, 0.75rem);
+  border: 1px solid var(--ask-labs-strong-rule);
+  border-radius: var(--s2a-border-radius-999, 999px);
+  background: var(--ask-labs-surface);
+  color: inherit;
+  font: inherit;
+  font-size: var(--s2a-typography-font-size-label, 0.875rem);
+  line-height: 1.3;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--ask-labs-thread);
+  }
+}
+
+.ask-labs__scope-option {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &[aria-pressed="true"] {
+    border-color: var(--ask-labs-text);
+    background: var(--ask-labs-text);
+    color: var(--ask-labs-surface);
+  }
+}
+
+.ask-labs__thread {
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--ask-labs-gap);
+  background: var(--ask-labs-thread);
+}
+
+.ask-labs__empty-title {
+  margin: 0 0 var(--s2a-spacing-2xs, 0.25rem);
+  font-family: var(--serif-font-family);
+  font-size: var(--s2a-typography-font-size-heading-6, 1.25rem);
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.ask-labs__empty-text {
+  margin: 0 0 var(--ask-labs-gap);
+  color: var(--ask-labs-muted);
+  font-size: var(--s2a-typography-font-size-body-sm, 0.875rem);
+}
+
+.ask-labs__suggestions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2a-spacing-xs, 0.5rem);
+  margin: var(--s2a-spacing-sm, 0.75rem) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask-labs__turns {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2a-spacing-xl, 2rem);
+}
+
+.ask-labs__question {
+  align-self: flex-end;
+  max-inline-size: 85%;
+  margin: 0 0 var(--s2a-spacing-sm, 0.75rem) auto;
+  padding: var(--s2a-spacing-xs, 0.5rem) var(--s2a-spacing-sm, 0.75rem);
+  border-radius: var(--s2a-border-radius-12, 0.75rem);
+  background: var(--ask-labs-surface);
+  font-size: var(--s2a-typography-font-size-body-sm, 0.875rem);
+  overflow-wrap: anywhere;
+  inline-size: fit-content;
+}
+
+.ask-labs__meta {
+  margin: 0 0 var(--s2a-spacing-xs, 0.5rem);
+  color: var(--ask-labs-muted);
+  font-size: var(--s2a-typography-font-size-caption, 0.75rem);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ask-labs__response--loading .ask-labs__meta {
+    animation: ask-labs-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+.ask-labs__answer {
+  font-family: var(--serif-font-family);
+  font-size: var(--s2a-typography-font-size-body-md, 1rem);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0 0 var(--s2a-spacing-sm, 0.75rem);
+  }
+}
+
+.ask-labs__message {
+  margin: 0 0 var(--s2a-spacing-sm, 0.75rem);
+  font-size: var(--s2a-typography-font-size-body-sm, 0.875rem);
+  line-height: 1.5;
+}
+
+.ask-labs__sources-title {
+  margin: var(--ask-labs-gap) 0 var(--s2a-spacing-xs, 0.5rem);
+  color: var(--ask-labs-muted);
+  font-family: var(--body-font-family);
+  font-size: var(--s2a-typography-font-size-caption, 0.75rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.ask-labs__sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2a-spacing-xs, 0.5rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask-labs__source {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: var(--s2a-spacing-2xs, 0.25rem) var(--s2a-spacing-xs, 0.5rem);
+  padding: var(--s2a-spacing-sm, 0.75rem);
+  border: 1px dashed var(--ask-labs-strong-rule);
+  border-radius: var(--s2a-border-radius-8, 0.5rem);
+  background: var(--ask-labs-surface);
+  font-size: var(--s2a-typography-font-size-body-sm, 0.875rem);
+
+  > :not(.ask-labs__source-number) {
+    grid-column: 2;
+  }
+}
+
+.ask-labs__source-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: var(--s2a-border-radius-999, 999px);
+  background: var(--ask-labs-thread);
+  font-size: var(--s2a-typography-font-size-caption, 0.75rem);
+  font-weight: 700;
+}
+
+.ask-labs__source-link {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+.ask-labs__source-meta {
+  color: var(--ask-labs-muted);
+  font-size: var(--s2a-typography-font-size-caption, 0.75rem);
+}
+
+.ask-labs__source-passage {
+  color: var(--ask-labs-muted);
+  font-family: var(--serif-font-family);
+}
+
+.ask-labs__show {
+  justify-self: start;
+  margin-block-start: var(--s2a-spacing-2xs, 0.25rem);
+}
+
+.ask-labs__form {
+  padding: var(--s2a-spacing-sm, 0.75rem) var(--ask-labs-gap);
+  padding-block-end: calc(var(--s2a-spacing-sm, 0.75rem) + env(safe-area-inset-bottom, 0px));
+  border-block-start: 1px solid var(--ask-labs-rule);
+  background: var(--ask-labs-surface);
+}
+
+.ask-labs__label {
+  display: block;
+  margin-block-end: var(--s2a-spacing-2xs, 0.25rem);
+  font-size: var(--s2a-typography-font-size-label, 0.875rem);
+  font-weight: 700;
+}
+
+.ask-labs__field {
+  display: flex;
+  gap: var(--s2a-spacing-xs, 0.5rem);
+}
+
+.ask-labs__input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  box-sizing: border-box;
+  padding: var(--s2a-spacing-xs, 0.5rem) var(--s2a-spacing-sm, 0.75rem);
+  border: 1px solid var(--ask-labs-strong-rule);
+  border-radius: var(--s2a-border-radius-8, 0.5rem);
+  background: var(--ask-labs-surface);
+  color: inherit;
+
+  /* 16px keeps iOS from zooming the page when the field takes focus. */
+  font: inherit;
+  font-size: max(1rem, var(--s2a-typography-font-size-body-md, 1rem));
+
+  &::placeholder {
+    color: var(--ask-labs-muted);
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline-offset: 0;
+  }
+}
+
+.ask-labs__send {
+  flex-shrink: 0;
+  min-block-size: 2.75rem;
+  margin: 0;
+}
+
+.ask-labs__note {
+  margin: var(--s2a-spacing-xs, 0.5rem) 0 0;
+  color: var(--ask-labs-muted);
+  font-size: var(--s2a-typography-font-size-caption, 0.75rem);
+}
+
+/* "Show on page" target: clear of the sticky header, visibly marked. */
+.ask-labs-marked {
+  scroll-margin-block-start: calc(var(--nav-height, 64px) + var(--s2a-spacing-md, 1rem));
+  outline: 2px solid var(--s2a-color-focus-ring-default, #1473e6);
+  outline-offset: 0.25rem;
+  border-radius: var(--s2a-border-radius-4, 0.25rem);
+  background: color-mix(in srgb, var(--s2a-color-focus-ring-default, #1473e6) 12%, transparent);
+}
+
+@media (forced-colors: active) {
+  .ask-labs__surface {
+    border: 1px solid CanvasText;
+  }
+
+  .ask-labs__scope-option[aria-pressed="true"] {
+    border-width: 3px;
+  }
+
+  .ask-labs-marked {
+    outline-color: Highlight;
+  }
+}
+
+@keyframes ask-labs-in {
+  from {
+    opacity: 0;
+    transform: translateX(1rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ask-labs-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
