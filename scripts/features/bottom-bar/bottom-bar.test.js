@@ -307,6 +307,22 @@ describe('reconciliation and ownership', () => {
   });
 });
 
+describe('serialized refresh', () => {
+  it('re-reconciles when a teardown unregisters another action', async () => {
+    const { mod } = await load();
+    mod.default();
+    const offA = mod.registerBottomBarAction({ id: 'a', label: 'A' });
+    const offB = mod.registerBottomBarAction({ id: 'b', label: 'B' });
+    mod.registerBottomBarAction({ id: 'c', label: 'C' });
+    const onClose = jest.fn(offB);
+    mod.openBottomBarPanel({ owner: 'a', label: 'P', onClose });
+    offA();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(actionIds()).toEqual(['c']);
+    expect(document.body.dataset.bottomBarActions).toBe('c');
+  });
+});
+
 describe('panels', () => {
   async function setup() {
     const { mod } = await load();
@@ -513,6 +529,75 @@ describe('panels', () => {
     expect(root.style.getPropertyValue('--bottom-bar-top')).toBe('');
   });
 
+  it.each(['panel', 'expansion'])('%s: an outgoing teardown that opens another entry supersedes the incoming one', async (kind) => {
+    const { mod, trigger } = await setup();
+    const open = kind === 'panel' ? mod.openBottomBarPanel : mod.expandBottomBar;
+    const selector = kind === 'panel' ? '.bottom-bar__panel' : '.bottom-bar__expansion';
+    const added = [];
+    const removed = [];
+    const add = jest.spyOn(document, 'addEventListener');
+    const remove = jest.spyOn(document, 'removeEventListener');
+    let reopened;
+    const reopenedClose = jest.fn();
+    open({
+      trigger, label: 'A', onClose: () => { reopened = open({ trigger, label: 'C', onClose: reopenedClose }); },
+    });
+    const incomingClose = jest.fn();
+    expect(open({ trigger, label: 'B', onClose: incomingClose })).toBeNull();
+    expect(incomingClose).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll(selector)).toHaveLength(1);
+    expect(reopened.element).toBeInTheDocument();
+    expect(reopened.element).toHaveAttribute('aria-label', 'C');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    reopened.close();
+    expect(document.querySelectorAll(selector)).toHaveLength(0);
+    expect(reopenedClose).toHaveBeenCalledTimes(1);
+    add.mock.calls.filter(([type]) => type === 'pointerdown').forEach(([, fn]) => added.push(fn));
+    remove.mock.calls.filter(([type]) => type === 'pointerdown').forEach(([, fn]) => removed.push(fn));
+    added.forEach((fn) => expect(removed).toContain(fn));
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it("'none' never moves focus unless the bar displaced it", async () => {
+    const { mod, trigger } = await setup();
+    document.activeElement.blur();
+    mod.openBottomBarPanel({ trigger, label: 'Preview', focus: 'none' });
+    expect(document.activeElement).toBe(document.body);
+    expect(() => mod.openBottomBarPanel({
+      trigger, label: 'Preview', focus: 'none', content: () => { throw new Error('x'); },
+    })).toThrow('x');
+    expect(document.activeElement).toBe(document.body);
+
+    const share = mod.openBottomBarPanel({
+      trigger, label: 'Share', content: (body) => { body.innerHTML = '<button type="button">Cite</button>'; },
+    });
+    const cite = share.body.querySelector('button');
+    cite.focus();
+    mod.openBottomBarPanel({ trigger: cite, label: 'Cite', focus: 'none' });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("'first' skips controls that cannot take focus and falls back to the dialog", async () => {
+    const { mod, trigger } = await setup();
+    const skipped = `
+      <button type="button" hidden>Hidden</button>
+      <button type="button" disabled>Disabled</button>
+      <button type="button" style="display: none">None</button>
+      <div style="display: none"><button type="button">Ancestor none</button></div>
+      <button type="button" style="visibility: hidden">Invisible</button>
+      <div inert><button type="button">Inert</button></div>
+      <button type="button" tabindex="-1">Programmatic</button>`;
+    const first = mod.openBottomBarPanel({
+      trigger, label: 'Share', focus: 'first', content: (body) => { body.innerHTML = `${skipped}<a href="#ok">Ok</a>`; },
+    });
+    expect(document.activeElement).toBe(first.body.querySelector('a'));
+    const none = mod.openBottomBarPanel({
+      trigger, label: 'Share', focus: 'first', content: (body) => { body.innerHTML = skipped; },
+    });
+    expect(document.activeElement).toBe(none.element);
+  });
+
   it('announces outcomes politely', async () => {
     jest.useFakeTimers();
     const { mod } = await setup();
@@ -675,5 +760,44 @@ describe('narrow layout', () => {
     expect(actionIds()).toEqual(['react', 'comment', 'share', 'listen', 'try-now']);
     expect(value('[data-bottom-bar-action="listen"] button')).toHaveAccessibleName('Listen');
     expect(css).toMatch(/\.bottom-bar__action:not\(\.bottom-bar__action--primary\) \{\s*padding: 0;\s*\.bottom-bar__label \{\s*position: absolute;\s*clip-path: inset\(50%\)/);
+  });
+});
+
+describe('resize observation', () => {
+  afterEach(() => {
+    delete window.ResizeObserver;
+    jest.restoreAllMocks();
+  });
+
+  it('updates --bottom-bar-top when the bar or toast resizes, and disconnects on pagehide', async () => {
+    const observers = [];
+    window.ResizeObserver = class {
+      constructor(callback) {
+        this.callback = callback;
+        this.targets = [];
+        this.disconnect = jest.fn(() => { this.targets = []; });
+        observers.push(this);
+      }
+
+      observe(target) { this.targets.push(target); }
+    };
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { cb(); return 0; });
+    const { mod } = await load();
+    mod.default();
+    mod.registerBottomBarAction({ id: 'share', label: 'Share' });
+    const [observer] = observers;
+    expect(observer.targets).toEqual([value('.bottom-bar__bar'), value('.bottom-bar__toast')]);
+
+    const panel = mod.openBottomBarPanel({ owner: 'share', label: 'Share' });
+    panel.element.getBoundingClientRect = rect({ bottom: 520 });
+    observer.callback([]);
+    expect(value('.bottom-bar').style.getPropertyValue('--bottom-bar-top')).toBe('520px');
+
+    window.dispatchEvent(new Event('pagehide'));
+    expect(observer.disconnect).toHaveBeenCalled();
+    const show = new Event('pageshow');
+    show.persisted = true;
+    window.dispatchEvent(show);
+    expect(observer.targets).toHaveLength(2);
   });
 });

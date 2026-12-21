@@ -52,7 +52,10 @@
  *   `ctx` = `{ id, template, item, bar, openPanel, expand, announce, hold }`.
  *   `ctx.openPanel` / `ctx.expand` set `owner` to the action id.
  *
- * Reconciliation: `refreshBottomBar()` diffs the actions by id. Rendered
+ * Reconciliation: `refreshBottomBar()` diffs the actions by id. Calls are
+ * serialized: a refresh triggered during another (e.g. a teardown that
+ * unregisters an action) marks it pending, and the outer call re-reconciles
+ * from the current registry until it settles. Rendered
  * nodes for unchanged actions are kept (focus and local state survive);
  * only added, removed or now-unavailable actions change. If focus was on a
  * removed node, it moves to the first bar control, else `main`.
@@ -63,12 +66,15 @@
  * unregistered or becomes unavailable. Its `onClose` teardown runs exactly
  * once however it closes (×, Escape, outside, replacement, owner removal).
  *
- * Transactions: `openBottomBarPanel` and `expandBottomBar` build `content`
- *   first and mount/focus only if that entry is still the current, open one
- *   afterwards. If the builder closes it (or opens another panel), the call
- *   returns `null`. If the builder throws, the entry is rolled back
- *   (nothing mounted, launcher `aria-expanded="false"`), `onClose` runs
- *   once, focus falls back to the launcher if it was lost, and the error is
+ * Transactions: `openBottomBarPanel` and `expandBottomBar` reserve the slot
+ *   for the incoming entry before the outgoing entry's `onClose` runs, then
+ *   build `content`, then mount/focus only if the incoming entry still owns
+ *   the slot. If the outgoing teardown or the builder closes it or opens
+ *   another entry of the same kind, that newer entry wins and the call
+ *   returns `null` (its `onClose` runs once; nothing is orphaned). If the
+ *   builder throws, the entry is rolled back (nothing mounted, launcher
+ *   `aria-expanded="false"`), `onClose` runs once, focus returns to the
+ *   launcher only if the open displaced it, and the error is
  *   rethrown.
  *
  * `openBottomBarPanel({ trigger, owner, label, content, className,
@@ -77,13 +83,18 @@
  *   Non-modal panel anchored above the bar (a low sheet on narrow screens).
  *   Sets `aria-expanded` / `aria-controls` on its launcher. `focus`:
  *   `'auto'` (default) focuses the panel; `'first'` focuses its first
- *   control; `'none'` never moves focus (use for hover-opened previews).
+ *   control that can take focus (skipping hidden, disabled, inert,
+ *   `display: none`, `visibility: hidden`, `tabindex="-1"`), else the
+ *   panel; `'none'` never moves focus (use for hover-opened previews),
+ *   unless the open itself removed the focused element (e.g. a handoff),
+ *   in which case focus goes to the launcher.
  *   Closes on × or Escape (focus returns to the launcher, except a `'none'`
  *   panel, which restores focus only if focus was inside it), on outside
  *   pointer down or focus leaving the bar (focus stays put). Its height is
  *   capped by `--bottom-bar-top`, the live top edge of the bar stack
- *   (expansion, toast, safe area, Back to top offset), updated on resize,
- *   scroll and expand. Only one panel is open at a time.
+ *   (expansion, toast, safe area, Back to top offset), updated on window
+ *   resize, scroll, expand and a `ResizeObserver` on the bar and toast
+ *   (when available; works under reduced motion). Only one panel is open at a time.
  *   Handoff: opening a panel with a `trigger` inside the open panel (e.g.
  *   Share → Cite) replaces it; the launcher and owner are carried over, so
  *   closing the new panel returns focus to the original bar control. Any
@@ -388,6 +399,27 @@ function scheduleSync() {
   });
 }
 
+/**
+ * Size changes of the bar (expansion, wrapping) and toast move the dock's
+ * top edge without a scroll, resize or transition (e.g. reduced motion), so
+ * observe them directly. Disconnected on `pagehide`, re-observed when a page
+ * is restored from the back/forward cache.
+ */
+function observeSize() {
+  if (typeof window.ResizeObserver !== 'function') return;
+  const observer = new window.ResizeObserver(scheduleSync);
+  const observe = () => {
+    observer.observe(state.bar);
+    observer.observe(state.toast);
+  };
+  observe();
+  state.resizeObserver = observer;
+  window.addEventListener('pagehide', () => observer.disconnect());
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) observe();
+  });
+}
+
 /* ---------- Status ---------- */
 
 /**
@@ -431,6 +463,36 @@ export function holdBottomBarVisible(reason = 'hold') {
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
+ * True when `element` can take focus: not disabled, hidden, inert,
+ * `display: none`, `visibility: hidden` or `tabindex="-1"`.
+ *
+ * @param {HTMLElement} element
+ * @returns {boolean}
+ */
+function isFocusable(element) {
+  if (element.tabIndex < 0 || element.matches(':disabled')) return false;
+  if (element.closest('[inert], [hidden]')) return false;
+  if (typeof element.checkVisibility === 'function') {
+    return element.checkVisibility({ visibilityProperty: true });
+  }
+  if (window.getComputedStyle(element).visibility === 'hidden') return false;
+  for (let node = element; node; node = node.parentElement) {
+    if (window.getComputedStyle(node).display === 'none') return false;
+  }
+  return true;
+}
+
+/**
+ * First control inside `container` that can actually take focus.
+ *
+ * @param {HTMLElement} container
+ * @returns {HTMLElement|null}
+ */
+function firstFocusable(container) {
+  return [...container.querySelectorAll(FOCUSABLE)].find(isFocusable) || null;
+}
+
+/**
  * Id of the bar action that contains `element`, if any.
  *
  * @param {Element} [element]
@@ -453,7 +515,7 @@ function focusFallback(preferred) {
     preferred.focus();
     return;
   }
-  const control = state.root.hidden ? null : state.actions.querySelector(FOCUSABLE);
+  const control = state.root.hidden ? null : firstFocusable(state.actions);
   if (control) {
     control.focus();
     return;
@@ -482,6 +544,21 @@ function fillContent(body, content, handle) {
 function focusLost() {
   const active = document.activeElement;
   return !active || active === document.body || !active.isConnected;
+}
+
+/**
+ * Snapshot of focus at the start of an open. The returned function moves
+ * focus to `preferred` (or a fallback) only if focus was somewhere real
+ * before and has since been lost, i.e. the bar displaced it.
+ *
+ * @param {HTMLElement} [preferred]
+ * @returns {function(): void}
+ */
+function displacedFocusRestorer(preferred) {
+  const hadFocus = !focusLost();
+  return () => {
+    if (hadFocus && focusLost()) focusFallback(preferred);
+  };
 }
 
 /**
@@ -580,7 +657,7 @@ export function openBottomBarPanel(options = {}) {
   const handoff = Boolean(previous && trigger && previous.element.contains(trigger));
   const launcher = handoff ? previous.launcher : trigger;
   const ownerId = owner || (handoff ? previous.owner : ownerOf(trigger));
-  closePanel(previous, { restoreFocus: false });
+  const restore = displacedFocusRestorer(launcher);
 
   state.panelCount += 1;
   const element = document.createElement('div');
@@ -612,18 +689,27 @@ export function openBottomBarPanel(options = {}) {
     closePanel(entry, { restoreFocus: false });
   };
 
-  // Transactional: mount only if the entry is still the open panel after
-  // its content renders. A throwing builder rolls back (teardown once).
+  // Transactional: reserve the slot before the outgoing teardown runs, so a
+  // teardown or builder that opens another panel supersedes this one. Mount
+  // only if this entry still owns the slot; a throwing builder rolls back.
   state.panel = entry;
+  closePanel(previous, { restoreFocus: false });
+  const owns = () => !entry.closed && state.panel === entry;
+  if (!owns()) {
+    closePanel(entry, { restoreFocus: false });
+    restore();
+    return null;
+  }
   try {
     fillContent(body, content, handle);
   } catch (error) {
     closePanel(entry, { restoreFocus: false });
-    if (focusLost()) focusFallback(launcher);
+    restore();
     throw error;
   }
-  if (entry.closed || state.panel !== entry) {
-    if (focusLost()) focusFallback(launcher);
+  if (!owns()) {
+    closePanel(entry, { restoreFocus: false });
+    restore();
     return null;
   }
   state.root.prepend(element);
@@ -635,9 +721,9 @@ export function openBottomBarPanel(options = {}) {
   state.tucked = false;
   syncBottomBar();
   positionPanel(element, launcher);
-  if (focus === 'first') (body.querySelector(FOCUSABLE) || element).focus();
+  if (focus === 'first') (firstFocusable(body) || element).focus();
   else if (focus !== 'none') element.focus();
-  else if (focusLost()) focusFallback(launcher);
+  else restore();
   return handle;
 }
 
@@ -685,7 +771,8 @@ export function expandBottomBar(options = {}) {
   const {
     trigger, owner, label, content, onClose, focus = 'auto',
   } = options;
-  closeExpansion(state.expansion, { restoreFocus: false });
+  const previous = state.expansion;
+  const restore = displacedFocusRestorer(trigger);
 
   const element = document.createElement('div');
   element.className = 'bottom-bar__expansion';
@@ -695,16 +782,26 @@ export function expandBottomBar(options = {}) {
     element, trigger, owner: owner || ownerOf(trigger), onClose, closed: false,
   };
   const handle = { element, body: element, close: (opts) => closeExpansion(entry, opts) };
+  // Same transaction as panels: reserve, tear down the outgoing entry,
+  // render, then mount only if this entry still owns the slot.
   state.expansion = entry;
+  closeExpansion(previous, { restoreFocus: false });
+  const owns = () => !entry.closed && state.expansion === entry;
+  if (!owns()) {
+    closeExpansion(entry, { restoreFocus: false });
+    restore();
+    return null;
+  }
   try {
     fillContent(element, content, handle);
   } catch (error) {
     closeExpansion(entry, { restoreFocus: false });
-    if (focusLost()) focusFallback(trigger);
+    restore();
     throw error;
   }
-  if (entry.closed || state.expansion !== entry) {
-    if (focusLost()) focusFallback(trigger);
+  if (!owns()) {
+    closeExpansion(entry, { restoreFocus: false });
+    restore();
     return null;
   }
   state.bar.prepend(element);
@@ -714,13 +811,15 @@ export function expandBottomBar(options = {}) {
   syncBottomBar();
 
   if (focus === true || (focus === 'auto' && state.keyboard)) {
-    const first = element.querySelector(FOCUSABLE);
+    const first = firstFocusable(element);
     if (first) {
       first.focus();
     } else {
       element.tabIndex = -1;
       element.focus();
     }
+  } else {
+    restore();
   }
   return handle;
 }
@@ -796,14 +895,8 @@ function renderItem(action) {
   return item;
 }
 
-/**
- * Reconciles the rendered actions with the registry by id. Unchanged actions
- * keep their nodes (and focus). A panel or expansion closes, with its
- * teardown, only when its owner action is removed, replaced or unavailable.
- * Hides the bar entirely when no action applies.
- */
-export function refreshBottomBar() {
-  if (!state) return;
+/** One reconciliation pass of the rendered actions against the registry. */
+function reconcile() {
   const { actions, template, root } = state;
   const list = [...registry.values()]
     .filter((action) => appliesTo(action, template))
@@ -857,6 +950,42 @@ export function refreshBottomBar() {
     syncBottomBar();
   }
   if (lostFocus) focusFallback();
+}
+
+let refreshing = false;
+let refreshPending = false;
+const MAX_REFRESH_PASSES = 10;
+
+/**
+ * Reconciles the rendered actions with the registry by id. Unchanged actions
+ * keep their nodes (and focus). A panel or expansion closes, with its
+ * teardown, only when its owner action is removed, replaced or unavailable.
+ * Hides the bar entirely when no action applies.
+ */
+export function refreshBottomBar() {
+  if (!state) return;
+  // Serialized: a teardown that (un)registers during a pass marks the
+  // refresh pending, and the outer loop re-reconciles from the registry.
+  if (refreshing) {
+    refreshPending = true;
+    return;
+  }
+  refreshing = true;
+  try {
+    let passes = 0;
+    do {
+      refreshPending = false;
+      reconcile();
+      passes += 1;
+    } while (refreshPending && passes < MAX_REFRESH_PASSES);
+    if (refreshPending) {
+      refreshPending = false;
+      // eslint-disable-next-line no-console
+      console.warn('Bottom bar refresh did not settle; actions keep changing during teardown.');
+    }
+  } finally {
+    refreshing = false;
+  }
 }
 
 /**
@@ -1043,6 +1172,7 @@ export default function initBottomBar({ doc = document } = {}) {
     toastTimer: 0,
     items: new Map(),
     keyboard: false,
+    resizeObserver: null,
   };
 
   root.addEventListener('click', (event) => {
@@ -1065,6 +1195,7 @@ export default function initBottomBar({ doc = document } = {}) {
   window.addEventListener('scroll', scheduleSync, { passive: true });
   window.addEventListener('resize', scheduleSync);
   window.addEventListener('load', scheduleSync);
+  observeSize();
 
   registerBuiltInActions();
   refreshBottomBar();
