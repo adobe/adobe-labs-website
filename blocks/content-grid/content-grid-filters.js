@@ -266,7 +266,17 @@ export function attachFilters({
   const params = filterParamNames(block, options.id);
 
   const topicKeys = new Set(topics.map(({ key }) => key));
-  const slugToKey = new Map(topics.map(({ key }) => [topicSlug(key), key]));
+  // Topics whose names slug alike (`AI / Design`, `AI + Design`) get
+  // `-2`, `-3`… in display order, so each URL value restores one topic.
+  const keyToSlug = new Map();
+  const slugToKey = new Map();
+  topics.forEach(({ key }) => {
+    const base = topicSlug(key) || 'topic';
+    let slug = base;
+    for (let n = 2; slugToKey.has(slug); n += 1) slug = `${base}-${n}`;
+    keyToSlug.set(key, slug);
+    slugToKey.set(slug, key);
+  });
   const yearSet = new Set(years);
   const state = { topic: '', year: '' };
 
@@ -279,7 +289,7 @@ export function attachFilters({
 
   const writeUrl = () => {
     const url = new URL(window.location.href);
-    if (state.topic) url.searchParams.set(params.topic, topicSlug(state.topic));
+    if (state.topic) url.searchParams.set(params.topic, keyToSlug.get(state.topic));
     else url.searchParams.delete(params.topic);
     if (state.year) url.searchParams.set(params.year, state.year);
     else url.searchParams.delete(params.year);

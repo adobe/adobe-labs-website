@@ -2424,6 +2424,39 @@ describe('content-grid block', () => {
       expect(visibleTitles(named)).toHaveLength(5);
     });
 
+    it('gives topics that slug alike distinct URL values and restores each one', async () => {
+      dataStore.getData.mockResolvedValue({
+        data: [
+          {
+            path: '/sneaks/a', title: 'Slash', topics: 'AI / Design', publicationDate: '2027-01-01',
+          },
+          {
+            path: '/sneaks/b', title: 'Plus', topics: 'AI + Design', publicationDate: '2027-01-02',
+          },
+        ],
+      });
+      const block = filterBlock({ 'Filters:': 'Topic' });
+      await decorate(block);
+
+      within(block).getByRole('button', { name: 'AI / Design' }).click();
+      expect(window.location.search).toBe('?topic=ai-design');
+      within(block).getByRole('button', { name: 'AI + Design' }).click();
+      expect(window.location.search).toBe('?topic=ai-design-2');
+
+      window.history.replaceState({}, '', '/sneaks?topic=ai-design');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(visibleTitles(block)).toEqual(['Slash']);
+      window.history.replaceState({}, '', '/sneaks?topic=ai-design-2');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(visibleTitles(block)).toEqual(['Plus']);
+
+      document.body.innerHTML = '';
+      const reloaded = filterBlock({ 'Filters:': 'Topic' });
+      await decorate(reloaded);
+      expect(within(reloaded).getByRole('button', { name: 'AI + Design' })).toHaveAttribute('aria-pressed', 'true');
+      expect(visibleTitles(reloaded)).toEqual(['Plus']);
+    });
+
     it('ignores the Filters row on a related content grid', async () => {
       const block = filterBlock({ 'Related content:': 'true' });
       window.history.replaceState({}, '', '/sneaks/deep-brush');
