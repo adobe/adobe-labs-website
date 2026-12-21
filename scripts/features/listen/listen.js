@@ -339,8 +339,11 @@ function buildPlayer(body, handle, signal) {
     loading = false;
     started = true;
   });
+  // Media events are queued: a stale `pause`/`ended` can arrive after a newer
+  // play() request, so trust the element's current state, not the event.
   // Not `emptied`: `load()` on retry queues it after the new play() request.
-  ['pause', 'ended'].forEach((type) => on(audio, type, stopped));
+  on(audio, 'pause', () => { if (audio.paused) stopped(); });
+  on(audio, 'ended', () => { if (audio.ended) stopped(); });
   [
     'play', 'playing', 'pause', 'ended', 'timeupdate', 'durationchange',
     'loadedmetadata', 'ratechange', 'seeked', 'emptied',
@@ -437,12 +440,16 @@ export default function initListen({ doc = document } = {}) {
   if (!result) return false;
   const onPageHide = () => closeListen({ restoreFocus: false });
   window.addEventListener('pagehide', onPageHide);
-  unregister = () => {
+  // Each cleanup tears down only its own registration, once: a stale
+  // callback kept from before a re-init (or a reentrant call) is a no-op.
+  const cleanup = () => {
+    if (unregister !== cleanup) return;
+    unregister = null;
     window.removeEventListener('pagehide', onPageHide);
     closeListen({ restoreFocus: false });
     resetAudio();
     result();
-    unregister = null;
   };
-  return unregister;
+  unregister = cleanup;
+  return cleanup;
 }

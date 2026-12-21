@@ -262,6 +262,31 @@ describe('player', () => {
     expect(activeHolds()).toEqual(['audio']);
   });
 
+  it('ignores a stale queued pause or ended event after a newer play request', async () => {
+    const ctx = await setup();
+    const { audio, play, state } = await open(ctx);
+    state.slow = true;
+    // Real media elements queue `pause` as a task instead of firing it synchronously.
+    proto.pause.mockImplementationOnce(function queuedPause() {
+      mediaState(this).paused = true;
+      setTimeout(() => this.dispatchEvent(new Event('pause')), 0);
+    });
+    play.click();
+    play.click();
+    expect(play).toHaveAccessibleName('Play article audio');
+    play.click();
+    expect(play).toHaveAccessibleName('Cancel loading article audio');
+    await flush();
+    expect(play).toHaveAccessibleName('Cancel loading article audio');
+    expect(value('.listen')).toHaveClass('listen--loading');
+
+    audio.dispatchEvent(new Event('playing'));
+    expect(play).toHaveAccessibleName('Pause article audio');
+    audio.dispatchEvent(new Event('ended'));
+    expect(play).toHaveAccessibleName('Pause article audio');
+    expect(activeHolds()).toEqual(['audio']);
+  });
+
   it.each([
     ['pointercancel on the window', () => window.dispatchEvent(new Event('pointercancel'))],
     ['pointerup outside the slider', () => document.body.dispatchEvent(new Event('pointerup', { bubbles: true }))],
@@ -413,6 +438,31 @@ describe('player', () => {
     setMeta({ ...ARTICLE, 'listen-audio': '' });
     ctx.listen.default();
     expect(ctx.trigger()).toBeNull();
+  });
+
+  it('ignores a stale unregister callback after re-init', async () => {
+    const ctx = await setup();
+    const stale = ctx.unregister;
+    stale();
+    setMeta({ ...ARTICLE, 'listen-audio': '/media/new.mp3' });
+    const current = ctx.listen.default();
+    expect(current).not.toBe(stale);
+    const player = await open(ctx);
+    player.play.click();
+
+    stale();
+    stale();
+    expect(ctx.trigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(value('#listen-player')).toContainElement(player.audio);
+    expect(player.audio.getAttribute('src')).toBe(new URL('/media/new.mp3', window.location.href).href);
+    expect(player.audio.paused).toBe(false);
+    expect(activeHolds()).toEqual(['audio']);
+    expect(ctx.listen.default()).toBe(current);
+
+    current();
+    current();
+    expect(ctx.trigger()).toBeNull();
+    expect(activeHolds()).toEqual([]);
   });
 
   it('pauses on pagehide', async () => {
