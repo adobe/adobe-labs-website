@@ -191,10 +191,11 @@ export default function decorate(block) {
     submitting = true;
     requestToken += 1;
     const token = requestToken;
-    const focusWasInside = block.contains(document.activeElement);
     showMessage('');
     status.textContent = copy.sending;
-    input.disabled = true;
+    // readOnly (not disabled) so a focused field keeps focus while pending.
+    input.readOnly = true;
+    input.setAttribute('aria-readonly', 'true');
     button.setAttribute('aria-busy', 'true');
     button.setAttribute('aria-disabled', 'true');
 
@@ -202,7 +203,8 @@ export default function decorate(block) {
     if (token !== requestToken || !block.isConnected) return;
 
     submitting = false;
-    input.disabled = false;
+    input.readOnly = false;
+    input.removeAttribute('aria-readonly');
     button.removeAttribute('aria-busy');
     button.removeAttribute('aria-disabled');
 
@@ -220,9 +222,6 @@ export default function decorate(block) {
       showMessage(copy.error);
     }
 
-    // Disabling the field can drop focus to <body>; restore it only if it was ours.
-    const { activeElement } = document;
-    const focusLost = !activeElement || activeElement === document.body;
-    if (block.contains(activeElement) || (focusWasInside && focusLost)) input.focus();
+    if (block.contains(document.activeElement)) input.focus();
   });
 }

@@ -147,7 +147,8 @@ describe('topic-suggest block', () => {
     const button = within(block).getByRole('button', { name: 'Add' });
 
     expect(button).toHaveAttribute('aria-busy', 'true');
-    expect(input).toBeDisabled();
+    expect(input).toBeEnabled();
+    expect(input).toHaveAttribute('readonly');
     expect(within(block).getByRole('status')).toHaveTextContent('Sending your suggestion.');
     expect(block.querySelector('.topic-suggest__note')).not.toBeVisible();
 
@@ -255,6 +256,40 @@ describe('topic-suggest block', () => {
 
     await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Thanks'));
     expect(input).toHaveFocus();
+  });
+
+  it('keeps focus in the field while pending', async () => {
+    let resolve;
+    window.fetch = jest.fn(() => new Promise((r) => { resolve = r; }));
+    const block = createBlock();
+    decorate(block);
+    const input = within(block).getByRole('textbox');
+    input.focus();
+
+    submit(block, 'Sound design');
+
+    expect(input).toHaveFocus();
+    resolve(response());
+    await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Thanks'));
+    expect(input).toHaveFocus();
+    expect(input).not.toHaveAttribute('readonly');
+  });
+
+  it('does not pull focus back after the visitor moves it to the page body', async () => {
+    let resolve;
+    window.fetch = jest.fn(() => new Promise((r) => { resolve = r; }));
+    const block = createBlock();
+    decorate(block);
+    const input = within(block).getByRole('textbox');
+    input.focus();
+
+    submit(block, 'Sound design');
+    input.blur();
+    expect(document.activeElement).toBe(document.body);
+    resolve(response());
+
+    await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Thanks'));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('leaves focus alone when the visitor has moved elsewhere', async () => {
