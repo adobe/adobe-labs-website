@@ -1,0 +1,219 @@
+@property --before-after-position {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 50%;
+}
+
+.before-after {
+  --before-after-position: 50%;
+}
+
+.before-after__figure {
+  margin: 0;
+}
+
+.before-after__stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--s2a-border-radius-xs);
+  background: var(--s2a-color-background-subtle);
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.before-after__layer--before {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--before-after-position)) 0 0);
+}
+
+.before-after__layer img,
+.before-after__media img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+
+.before-after__layer--before picture {
+  display: block;
+  height: 100%;
+}
+
+.before-after__layer--before img {
+  height: 100%;
+  object-fit: cover;
+}
+
+.before-after__media img {
+  border-radius: var(--s2a-border-radius-xs);
+}
+
+.before-after__layer--broken {
+  min-block-size: 12rem;
+}
+
+/* Keep the img (and its alt) in the accessibility tree; hide the broken icon. */
+.before-after__layer--broken img {
+  opacity: 0;
+}
+
+.before-after__fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: var(--s2a-spacing-xl, 2rem);
+  color: var(--s2a-color-content-default);
+  background: var(--s2a-color-background-subtle);
+  overflow: hidden;
+  text-align: center;
+  font-size: var(--s2a-typography-font-size-caption);
+  line-height: var(--s2a-typography-line-height-caption);
+}
+
+/* Centre the before fallback within the part of the layer that is visible. */
+.before-after__layer--before .before-after__fallback {
+  inset-inline-end: calc(100% - var(--before-after-position));
+  padding-inline: var(--s2a-spacing-md, 1rem);
+  border-inline-end: var(--s2a-border-width-sm) solid var(--s2a-color-border-default);
+}
+
+.before-after__label {
+  position: absolute;
+  z-index: 1;
+  padding: var(--s2a-spacing-3xs, 0.25rem) var(--s2a-spacing-2xs, 0.5rem);
+  border-radius: var(--s2a-border-radius-xs);
+  color: var(--s2a-color-content-default);
+  background: color-mix(in srgb, var(--s2a-color-background-default) 85%, transparent);
+  font-family: var(--body-font-family);
+  font-size: var(--s2a-typography-font-size-caption);
+  font-weight: 700;
+  line-height: var(--s2a-typography-line-height-caption);
+  letter-spacing: var(--s2a-typography-letter-spacing-caption);
+}
+
+.before-after__label--before {
+  inset-block-start: var(--s2a-spacing-xs, 0.5rem);
+  inset-inline-start: var(--s2a-spacing-xs, 0.5rem);
+}
+
+.before-after__label--after {
+  inset-block-end: var(--s2a-spacing-xs, 0.5rem);
+  inset-inline-end: var(--s2a-spacing-xs, 0.5rem);
+}
+
+.before-after__divider {
+  position: absolute;
+  z-index: 2;
+  inset-block: 0;
+  inset-inline-start: var(--before-after-position);
+  inline-size: 0.125rem;
+  translate: -50% 0;
+  background: var(--s2a-color-background-default);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--s2a-color-content-default) 40%, transparent);
+  pointer-events: none;
+}
+
+.before-after__handle {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  translate: -50% -50%;
+  border: var(--s2a-border-width-md, 2px) solid var(--s2a-color-content-default);
+  border-radius: 50%;
+  background: var(--s2a-color-background-default);
+}
+
+.before-after__handle::before,
+.before-after__handle::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inline-size: 0;
+  block-size: 0;
+  border-block: 0.3125rem solid transparent;
+  translate: 0 -50%;
+}
+
+.before-after__handle::before {
+  inset-inline-start: 0.5rem;
+  border-inline-end: 0.375rem solid var(--s2a-color-content-default);
+}
+
+.before-after__handle::after {
+  inset-inline-end: 0.5rem;
+  border-inline-start: 0.375rem solid var(--s2a-color-content-default);
+}
+
+.before-after__figure:has(.before-after__range:focus-visible) .before-after__handle {
+  outline: var(--s2a-border-width-md, 2px) solid var(--s2a-color-focus-ring-default);
+  outline-offset: var(--s2a-border-width-md, 2px);
+}
+
+.before-after__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2a-spacing-2xs, 0.5rem) var(--s2a-spacing-md, 1rem);
+  margin-block-start: var(--s2a-spacing-xs, 0.5rem);
+}
+
+.before-after__range {
+  flex: 1 1 12rem;
+  min-block-size: 2.75rem;
+  margin: 0;
+  accent-color: var(--s2a-color-blue-900, var(--s2a-color-content-default));
+  cursor: pointer;
+}
+
+.before-after__range:focus-visible {
+  outline: var(--s2a-border-width-md, 2px) solid var(--s2a-color-focus-ring-default);
+  outline-offset: var(--s2a-border-width-md, 2px);
+}
+
+.before-after__status {
+  margin: 0;
+  color: var(--s2a-color-content-subtle);
+  font-size: var(--s2a-typography-font-size-caption);
+  line-height: var(--s2a-typography-line-height-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.before-after__caption {
+  margin-block-start: var(--s2a-spacing-2xs, 0.5rem);
+  color: var(--s2a-color-content-subtle);
+  font-family: var(--body-font-family);
+  font-size: var(--s2a-typography-font-size-caption);
+  font-weight: 700;
+  line-height: var(--s2a-typography-line-height-caption);
+  letter-spacing: var(--s2a-typography-letter-spacing-caption);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .before-after--intro .before-after__stage {
+    animation: before-after-intro 1.4s cubic-bezier(0.4, 0, 0.2, 1) 1;
+  }
+}
+
+@keyframes before-after-intro {
+  0%,
+  100% { --before-after-position: 50%; }
+  35% { --before-after-position: 62%; }
+  70% { --before-after-position: 40%; }
+}
+
+@media (forced-colors: active) {
+  .before-after__divider {
+    background: CanvasText;
+  }
+
+  .before-after__handle {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+}
