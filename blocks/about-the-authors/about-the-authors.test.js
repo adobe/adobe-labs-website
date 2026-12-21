@@ -126,18 +126,21 @@ describe('about-the-authors block', () => {
     expect(second).toBeEmptyDOMElement();
   });
 
-  it('shows initials until a photo loads', () => {
-    const block = createBlock();
+  it('uses only an authored portrait, otherwise initials', () => {
+    const block = createBlock([
+      ['Avery Cole', '', '', ''],
+      ['Jordan Finch', '', '', '<img src="/media/jordan.jpg" alt="Jordan">'],
+    ]);
 
     decorate(block);
 
-    const avatar = block.querySelector('#author-avery-cole .about-the-authors__avatar');
-    expect(avatar).toHaveAttribute('aria-hidden', 'true');
-    expect(avatar).toHaveTextContent('AC');
-    const img = avatar.querySelector('img');
-    expect(img).toHaveAttribute('src', '/media/authors/avery-cole.png');
-    img.dispatchEvent(new Event('load'));
-    expect(avatar).toHaveClass('about-the-authors__avatar--photo');
+    const avery = block.querySelector('#author-avery-cole .about-the-authors__avatar');
+    expect(avery).toHaveAttribute('aria-hidden', 'true');
+    expect(avery).toHaveTextContent('AC');
+    expect(avery.querySelector('img')).toBeNull();
+    const jordan = block.querySelector('#author-jordan-finch .about-the-authors__avatar img');
+    expect(jordan).toHaveAttribute('src', '/media/jordan.jpg');
+    expect(jordan).toHaveAttribute('alt', '');
   });
 
   it('focuses the entry from the byline and returns focus on Escape', () => {

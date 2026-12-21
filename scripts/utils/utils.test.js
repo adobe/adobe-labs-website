@@ -1083,7 +1083,23 @@ describe('buildAuthorByline', () => {
   it('prefers words-by metadata over author', () => {
     mockTemplate('article', { 'words-by': 'Avery Cole', author: 'Adobe Labs' });
 
-    expect(buildAuthorByline()).toHaveTextContent('Words by:Avery Cole');
+    expect(within(buildAuthorByline()).getByRole('link')).toHaveTextContent('Avery Cole');
+  });
+
+  it('shows only an authored portrait or initials for verified credits', () => {
+    mockTemplate('article', { 'words-by': 'Avery Cole, Jordan Finch' });
+    const block = document.createElement('div');
+    block.innerHTML = '<div><div>Avery Cole</div><div></div><div></div><div><img src="/media/avery.jpg"></div></div>';
+
+    const items = buildAuthorByline(block).querySelectorAll('.article-meta__author');
+
+    expect(items[0].querySelector('img')).toHaveAttribute('src', '/media/avery.jpg');
+    expect(items[1].querySelector('img')).toBeNull();
+    expect(items[1].querySelector('.article-meta__author-initials')).toHaveTextContent('JF');
+
+    mockTemplate('article', { author: 'Jordan Finch' });
+    expect(buildAuthorByline().querySelector('img'))
+      .toHaveAttribute('src', '/media/authors/jordan-finch.png');
   });
 
   it('links every verified credit and leaves legacy author names plain', () => {
@@ -1231,10 +1247,16 @@ describe('buildArticleAuthorMeta', () => {
     buildArticleAuthorMeta(main);
 
     const metas = main.querySelectorAll('.article-meta');
-    expect(metas).toHaveLength(1);
-    expect(metas[0]).toHaveClass('article-meta--top');
+    expect(metas).toHaveLength(2);
+    expect(main.querySelectorAll('.article-meta__authors')).toHaveLength(1);
     expect(within(metas[0]).getAllByRole('link')).toHaveLength(2);
-    expect(main.lastElementChild.firstElementChild).toHaveClass('about-the-authors');
+    expect(metas[1].querySelector('.article-meta__authors')).toBeNull();
+    const block = main.querySelector('.about-the-authors');
+    const order = [...main.querySelectorAll('.about-the-authors, .article-meta')];
+    expect(order).toEqual([metas[0], block, metas[1]]);
+
+    buildArticleMetaActions(main);
+    expect(metas[1].querySelector('.article-meta__actions')).not.toBeNull();
   });
 
   it('keeps an authored About the authors block and the legacy layout for author-only pages', () => {

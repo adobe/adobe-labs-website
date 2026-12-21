@@ -194,19 +194,49 @@ describe('addStructuredData', () => {
     ]);
   });
 
-  it('credits words-by over author and keeps distinct names apart', () => {
+  it('keeps legacy Person ids for author-only pages', () => {
     articlePage();
-    addMeta('name', 'words-by', 'Anne-Marie Lee, Anne Marie Lee, 李明');
+    document.head.querySelector('meta[name="author"]').content = 'José García, 李明';
+    addStructuredData();
+
+    const people = readGraph()['@graph'].filter((node) => node['@type'] === 'Person');
+
+    expect(people.map((person) => [person.name, person['@id']])).toEqual([
+      ['José García', 'https://labs.adobe.com/#person-jos-garc-a'],
+    ]);
+  });
+
+  it('credits words-by with stable ids from an authored ID cell or the legacy slug', () => {
+    articlePage();
+    addMeta('name', 'words-by', 'José García, Jose Garcia, 李明, Avery Cole');
+    document.body.innerHTML = `<main><div><div class="about-the-authors">
+      <div><div>Avery Cole</div><div></div><div></div><div></div><div>avery-cole-labs</div></div>
+    </div></div></main>`;
     addStructuredData();
 
     const { '@graph': graph } = readGraph();
     const people = graph.filter((node) => node['@type'] === 'Person');
+    const article = graph.find((node) => node['@type'] === 'Article');
 
     expect(people.map((person) => [person.name, person['@id']])).toEqual([
-      ['Anne-Marie Lee', 'https://labs.adobe.com/#person-anne-marie-lee'],
-      ['Anne Marie Lee', 'https://labs.adobe.com/#person-anne-marie-lee-2'],
+      ['José García', 'https://labs.adobe.com/#person-jos-garc-a'],
+      ['Jose Garcia', 'https://labs.adobe.com/#person-jose-garcia'],
       ['李明', 'https://labs.adobe.com/#person-李明'],
+      ['Avery Cole', 'https://labs.adobe.com/#person-avery-cole-labs'],
     ]);
+    expect(article.author).toHaveLength(4);
+  });
+
+  it('reuses one Person id when verified names share a slug', () => {
+    articlePage();
+    addMeta('name', 'words-by', 'Anne-Marie Lee, Anne Marie Lee');
+    addStructuredData();
+
+    const ids = readGraph()['@graph']
+      .filter((node) => node['@type'] === 'Person')
+      .map((person) => person['@id']);
+
+    expect(ids).toEqual(['https://labs.adobe.com/#person-anne-marie-lee']);
   });
 
   it('points Article author at the Organization when author metadata is empty', () => {

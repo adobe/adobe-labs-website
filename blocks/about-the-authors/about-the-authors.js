@@ -1,8 +1,8 @@
-import { toClassName } from '../../scripts/aem.js';
 import {
   AUTHOR_CREDITS_BLOCK,
   canShowAuthorCredits,
   getAuthorCreditRows,
+  getAuthorInitials,
   getCellMedia,
   getCellText,
 } from '../../scripts/utils/utils.js';
@@ -10,25 +10,9 @@ import {
 const ILLUSTRATIVE_NOTICE = 'Illustrative mock biographies, not factual author biographies.';
 
 /**
- * Up to two initials, ignoring parenthetical suffixes such as "(PhD)".
- *
- * @param {string} name
- * @returns {string}
- */
-function getInitials(name) {
-  return name
-    .replace(/\s*\(.*?\)/g, '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0].toUpperCase())
-    .join('');
-}
-
-/**
- * Decorative avatar: initials, covered by an authored portrait or, once it
- * loads, the byline's `/media/authors/<slug>.png` photo. The name sits next
- * to it, so the avatar is hidden from assistive tech.
+ * Decorative avatar: the explicitly authored portrait, else initials. Never
+ * guesses a photo from the name. The name sits next to it, so the avatar is
+ * hidden from assistive tech.
  *
  * @param {string} name
  * @param {Element} [photoCell] Optional authored portrait cell
@@ -41,7 +25,7 @@ function buildAvatar(name, photoCell) {
 
   const initials = document.createElement('span');
   initials.className = 'about-the-authors__initials';
-  initials.textContent = getInitials(name);
+  initials.textContent = getAuthorInitials(name);
   avatar.append(initials);
 
   const authored = getCellMedia(photoCell);
@@ -50,23 +34,7 @@ function buildAvatar(name, photoCell) {
     imgs.forEach((img) => { img.alt = ''; });
     avatar.append(authored);
     avatar.classList.add('about-the-authors__avatar--photo');
-    return avatar;
   }
-
-  const img = document.createElement('img');
-  img.alt = '';
-  img.loading = 'lazy';
-  img.decoding = 'async';
-  img.hidden = true;
-  img.addEventListener('load', () => {
-    img.hidden = false;
-    avatar.classList.add('about-the-authors__avatar--photo');
-  });
-  img.addEventListener('error', () => img.remove());
-  const slug = toClassName(name);
-  if (!slug) return avatar;
-  img.src = `/media/authors/${slug}.png`;
-  avatar.append(img);
   return avatar;
 }
 
@@ -177,8 +145,9 @@ function bindBylineNavigation(block) {
 /**
  * About the authors: one entry per verified article credit (page `words-by`
  * metadata), linked from the byline. Rows: name | role, affiliation | bio |
- * photo. A credit without a row gets a name-only entry; rows for names not
- * credited on the page are never shown. Without verified credits the block
+ * photo | ID (stable Person id for structured data). A credit without a row
+ * gets a name-only entry; rows for names not credited on the page are never
+ * shown. Without verified credits the block
  * renders nothing. The `illustrative` variant adds a notice that bios are
  * not factual.
  *
