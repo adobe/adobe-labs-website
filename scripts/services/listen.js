@@ -51,11 +51,22 @@ export function resolveListenUrl(value, loc = window.location) {
       url = new URL(raw, loc.origin);
       if (url.origin !== loc.origin) return '';
     } else if (ABSOLUTE.test(raw)) {
-      const site = toSiteFileUrl(raw);
+      // Validate the URL as authored, before any DA rewrite can hide parts of it.
+      const authored = new URL(raw);
+      if (authored.username || authored.password) return '';
+      const local = authored.protocol === 'http:' && LOCAL_HOST.test(authored.hostname);
+      if (authored.protocol !== 'https:' && !local) return '';
+      const site = toSiteFileUrl(authored.href);
       if (!site) return '';
       url = new URL(site);
-      const local = url.protocol === 'http:' && LOCAL_HOST.test(url.hostname);
-      if (url.protocol !== 'https:' && !local) return '';
+      if (url.href !== authored.href) {
+        // DA link rewritten to a site path: it must stay a plain root path on
+        // this origin (a decoded `//host` path would otherwise leave it).
+        const here = window.location.origin;
+        if (url.origin !== here || !isRootPath(url.pathname)) return '';
+        url = new URL(`${url.pathname}${url.search}`, loc.origin);
+        if (url.origin !== loc.origin) return '';
+      }
     } else {
       return '';
     }

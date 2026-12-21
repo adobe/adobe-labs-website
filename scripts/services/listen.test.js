@@ -38,10 +38,24 @@ describe('resolveListenUrl', () => {
     expect(resolveListenUrl(value, SITE)).toBe('');
   });
 
-  it('rewrites a DA media link for this site to a same-origin path', () => {
+  it('rewrites a DA media link for this site to a path on the page origin', () => {
     expect(resolveListenUrl('https://content.da.live/adobe/adobe-labs-website/media/a.mp3', SITE))
-      .toBe(new URL('/media/a.mp3', window.location.href).href);
+      .toBe('https://labs.adobe.com/media/a.mp3');
+    expect(resolveListenUrl('https://da.live/#/adobe/adobe-labs-website/media/a.mp3?v=1', SITE))
+      .toBe('https://labs.adobe.com/media/a.mp3?v=1');
     expect(resolveListenUrl('https://content.da.live/someone-else/site/a.mp3', SITE)).toBe('');
+  });
+
+  it.each([
+    'https://user:pass@content.da.live/adobe/adobe-labs-website/media/a.mp3',
+    'https://user@da.live/#/adobe/adobe-labs-website/media/a.mp3',
+    'https://content.da.live/adobe/adobe-labs-website//evil.example/a.mp3',
+    'https://content.da.live/adobe/adobe-labs-website/%2F%2Fevil.example/a.mp3',
+    'https://da.live/#/adobe/adobe-labs-website//evil.example/a.mp3',
+    'https://da.live/#/adobe/adobe-labs-website/%5Cevil.example/a.mp3',
+    'http://content.da.live/adobe/adobe-labs-website/media/a.mp3',
+  ])('rejects DA link %s before or after the rewrite', (value) => {
+    expect(resolveListenUrl(value, SITE)).toBe('');
   });
 });
 

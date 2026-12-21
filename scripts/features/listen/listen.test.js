@@ -23,7 +23,7 @@ const media = new WeakMap();
 const mediaState = (el) => {
   if (!media.has(el)) {
     media.set(el, {
-      paused: true, ended: false, duration: NaN, error: null, playResult: null,
+      paused: true, ended: false, duration: NaN, error: null, playResult: null, slow: false,
     });
   }
   return media.get(el);
@@ -48,6 +48,8 @@ beforeAll(() => {
     s.paused = false;
     s.ended = false;
     this.dispatchEvent(new Event('play'));
+    // A slow source: play() is pending until the test fires `playing`.
+    if (!s.slow) this.dispatchEvent(new Event('playing'));
     return Promise.resolve();
   });
   proto.pause = jest.fn(function pause() {
@@ -234,6 +236,50 @@ describe('player', () => {
     expect(ctx.trigger()).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('shows Pause and holds the bar only once a slow source is actually playing', async () => {
+    const ctx = await setup();
+    const { audio, play, state } = await open(ctx);
+    state.slow = true;
+    play.click();
+    expect(proto.play).toHaveBeenCalledTimes(1);
+    expect(play).toHaveAccessibleName('Cancel loading article audio');
+    expect(value('.listen')).toHaveClass('listen--loading');
+    expect(value('.listen')).not.toHaveClass('listen--playing');
+    expect(activeHolds()).toEqual([]);
+    audio.dispatchEvent(new Event('timeupdate'));
+    expect(activeHolds()).toEqual([]);
+
+    // Cancelling while it loads stops the request and returns to Play.
+    play.click();
+    expect(proto.pause).toHaveBeenCalledTimes(1);
+    expect(play).toHaveAccessibleName('Play article audio');
+    expect(value('.listen')).not.toHaveClass('listen--loading');
+
+    play.click();
+    audio.dispatchEvent(new Event('playing'));
+    expect(play).toHaveAccessibleName('Pause article audio');
+    expect(value('.listen')).toHaveClass('listen--playing');
+    expect(activeHolds()).toEqual(['audio']);
+  });
+
+  it.each([
+    ['pointercancel on the window', () => window.dispatchEvent(new Event('pointercancel'))],
+    ['pointerup outside the slider', () => document.body.dispatchEvent(new Event('pointerup', { bubbles: true }))],
+  ])('ends a scrubber drag on %s and resyncs', async (_, end) => {
+    const ctx = await setup();
+    const { audio, seek } = await open(ctx);
+    setDuration(audio, 100);
+    seek.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    audio.currentTime = 30;
+    audio.dispatchEvent(new Event('timeupdate'));
+    expect(seek.value).toBe('0');
+    end();
+    expect(seek.value).toBe('30');
+    audio.currentTime = 40;
+    audio.dispatchEvent(new Event('timeupdate'));
+    expect(seek.value).toBe('40');
+  });
+
   it('seeks by keyboard with an m:ss of m:ss value', async () => {
     const ctx = await setup();
     const { audio, seek, time } = await open(ctx);
@@ -343,6 +389,30 @@ describe('player', () => {
     expect(second.audio).toBe(first.audio);
     expect(second.seek).toHaveAttribute('aria-valuetext', '0:15 of 1:40');
     expect(second.rate).toHaveTextContent('1.25x');
+  });
+
+  it('drops the cached audio on unregister so a re-init uses the new source', async () => {
+    const ctx = await setup();
+    const first = await open(ctx);
+    setDuration(first.audio, 100);
+    key(first.seek, 'PageUp');
+    first.play.click();
+    ctx.unregister();
+    expect(first.audio.paused).toBe(true);
+    expect(first.audio).not.toHaveAttribute('src');
+    expect(first.audio.isConnected).toBe(false);
+    expect(value('[data-bottom-bar-action="listen"]')).toBeNull();
+
+    setMeta({ ...ARTICLE, 'listen-audio': '/media/other.mp3' });
+    ctx.listen.default();
+    const second = await open(ctx);
+    expect(second.audio).not.toBe(first.audio);
+    expect(second.audio.getAttribute('src')).toBe(new URL('/media/other.mp3', window.location.href).href);
+    expect(second.seek).toHaveAttribute('aria-valuetext', '0:00 of –:––');
+    ctx.listen.default()();
+    setMeta({ ...ARTICLE, 'listen-audio': '' });
+    ctx.listen.default();
+    expect(ctx.trigger()).toBeNull();
   });
 
   it('pauses on pagehide', async () => {

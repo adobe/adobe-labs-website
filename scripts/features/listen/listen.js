@@ -37,6 +37,7 @@ const COPY = Object.freeze({
   title: 'Listen',
   play: 'Play article audio',
   pause: 'Pause article audio',
+  loading: 'Cancel loading article audio',
   seek: 'Seek article audio',
   close: 'Close audio player',
   transcript: 'Read the transcript',
@@ -49,6 +50,7 @@ const STROKE = ' fill="none" stroke="currentColor" stroke-width="1.5" stroke-lin
 export const LISTEN_ICON = svg('<path d="M3.5 11v-1a6.5 6.5 0 0 1 13 0v1M3.5 11h2.75v5.5H3.5zM13.75 11h2.75v5.5h-2.75z"/>', STROKE);
 const PLAY_ICON = svg('<path d="M6.5 4.2v11.6L15.8 10z" fill="currentColor"/>');
 const PAUSE_ICON = svg('<path d="M5.8 4.5h2.8v11H5.8zM11.4 4.5h2.8v11h-2.8z" fill="currentColor"/>');
+const STOP_ICON = svg('<path d="M6 6h8v8H6z" fill="currentColor"/>');
 const CLOSE_ICON = svg('<path d="m5.5 5.5 9 9m0-9-9 9"/>', STROKE);
 
 /**
@@ -163,9 +165,14 @@ function buildPlayer(body, handle, signal) {
 
   let failed = false;
   let dragging = false;
-  let lastPlaying = null;
+  // `play()` only requests playback: Pause and the bar hold wait for the
+  // `playing` event, so a slow or broken source never looks like it plays.
+  let loading = false;
+  let started = false;
+  let lastState = null;
 
-  const isPlaying = () => !audio.paused && !audio.ended && !failed;
+  const isPlaying = () => started && !audio.paused && !audio.ended && !failed;
+  const isLoading = () => loading && !started && !audio.paused && !failed;
   const duration = () => {
     const d = audio.duration;
     return Number.isFinite(d) && d > 0 ? d : NaN;
@@ -186,11 +193,14 @@ function buildPlayer(body, handle, signal) {
 
   function sync() {
     const playing = isPlaying();
-    if (playing !== lastPlaying) {
-      lastPlaying = playing;
-      play.innerHTML = playing ? PAUSE_ICON : PLAY_ICON;
-      play.setAttribute('aria-label', playing ? COPY.pause : COPY.play);
+    const waiting = !playing && isLoading();
+    const state = (playing && 'playing') || (waiting && 'loading') || 'paused';
+    if (state !== lastState) {
+      lastState = state;
+      play.innerHTML = { playing: PAUSE_ICON, loading: STOP_ICON, paused: PLAY_ICON }[state];
+      play.setAttribute('aria-label', { playing: COPY.pause, loading: COPY.loading, paused: COPY.play }[state]);
       root.classList.toggle('listen--playing', playing);
+      root.classList.toggle('listen--loading', waiting);
     }
     syncHold(playing);
     const d = duration();
@@ -207,9 +217,15 @@ function buildPlayer(body, handle, signal) {
     syncRate();
   }
 
+  function stopped() {
+    loading = false;
+    started = false;
+  }
+
   function showError() {
     if (failed) return;
     failed = true;
+    stopped();
     root.classList.add('listen--error');
     message.textContent = COPY.error;
     retry.hidden = false;
@@ -224,6 +240,8 @@ function buildPlayer(body, handle, signal) {
   }
 
   function start() {
+    loading = true;
+    started = false;
     let result;
     try {
       result = audio.play();
@@ -235,8 +253,10 @@ function buildPlayer(body, handle, signal) {
       result.catch((error) => {
         if (signal.aborted || error?.name === 'AbortError') return;
         // A blocked play() is not a broken file: stay paused, honestly.
-        if (error?.name === 'NotAllowedError') sync();
-        else showError();
+        if (error?.name === 'NotAllowedError') {
+          stopped();
+          sync();
+        } else showError();
       });
     }
   }
@@ -264,8 +284,10 @@ function buildPlayer(body, handle, signal) {
       reload();
       return;
     }
-    if (isPlaying()) audio.pause();
-    else start();
+    if (isPlaying() || isLoading()) {
+      stopped();
+      audio.pause();
+    } else start();
     sync();
   });
   on(rate, 'click', () => {
@@ -278,8 +300,16 @@ function buildPlayer(body, handle, signal) {
   });
   on(close, 'click', () => handle.close({ restoreFocus: true }));
   on(retry, 'click', reload);
+  // Release anywhere (or a cancelled gesture) ends the drag, not just on the thumb.
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    sync();
+  };
   on(seek, 'pointerdown', () => { dragging = true; });
-  on(seek, 'pointerup', () => { dragging = false; sync(); });
+  ['pointerup', 'pointercancel'].forEach((type) => on(window, type, endDrag));
+  on(seek, 'lostpointercapture', endDrag);
+  on(seek, 'change', endDrag);
   on(seek, 'input', () => seekTo(Number(seek.value)));
   on(seek, 'keydown', (event) => {
     const d = duration();
@@ -305,6 +335,12 @@ function buildPlayer(body, handle, signal) {
     handle.close({ restoreFocus: true });
   });
 
+  on(audio, 'playing', () => {
+    loading = false;
+    started = true;
+  });
+  // Not `emptied`: `load()` on retry queues it after the new play() request.
+  ['pause', 'ended'].forEach((type) => on(audio, type, stopped));
   [
     'play', 'playing', 'pause', 'ended', 'timeupdate', 'durationchange',
     'loadedmetadata', 'ratechange', 'seeked', 'emptied',
@@ -315,6 +351,21 @@ function buildPlayer(body, handle, signal) {
   if (audio.preload === 'none') audio.preload = 'metadata';
   if (audio.error) showError();
   sync();
+}
+
+/**
+ * Drops the cached element and its source, so a later init (for example with
+ * changed metadata) starts from a fresh `<audio>`. Close/reopen keeps it.
+ */
+function resetAudio() {
+  const { audio } = listen;
+  listen.audio = null;
+  listen.src = '';
+  if (!audio) return;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  audio.remove();
 }
 
 /**
@@ -389,6 +440,7 @@ export default function initListen({ doc = document } = {}) {
   unregister = () => {
     window.removeEventListener('pagehide', onPageHide);
     closeListen({ restoreFocus: false });
+    resetAudio();
     result();
     unregister = null;
   };
