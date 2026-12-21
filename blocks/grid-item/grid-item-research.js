@@ -195,15 +195,54 @@ function buildComingSoon(block) {
 }
 
 /**
- * Move focus to an in-page anchor target after the browser jumps to it.
+ * Id of the same-page fragment `link` points to, or '' for any other URL.
  * @param {HTMLAnchorElement} link
+ * @returns {string}
  */
-function focusAnchorTarget(link) {
-  link.addEventListener('click', () => {
-    const url = new URL(link.href);
-    if (url.pathname !== window.location.pathname || !url.hash) return;
-    const target = document.getElementById(decodeURIComponent(url.hash.slice(1)));
-    if (!target) return;
+function getSamePageFragment(link) {
+  const url = new URL(link.href, window.location.href);
+  if (url.origin !== window.location.origin || url.pathname !== window.location.pathname) return '';
+  return url.hash ? decodeURIComponent(url.hash.slice(1)) : '';
+}
+
+/**
+ * Keep a same-page CTA honest: it shows only while its fragment target exists.
+ * Later sections (e.g. topic-vote setting `id="vote-on-topics"` on itself) can
+ * decorate after this card, so watch the DOM until the target appears, then stop.
+ * @param {HTMLAnchorElement} link
+ * @param {HTMLElement} action The element hidden while the target is missing
+ */
+function guardAnchorTarget(link, action) {
+  const id = getSamePageFragment(link);
+  if (!id) return;
+  const sync = () => {
+    const found = Boolean(document.getElementById(id));
+    action.hidden = !found;
+    return found;
+  };
+  if (sync()) return;
+  const observer = new MutationObserver(() => {
+    if (sync()) observer.disconnect();
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['id'] });
+}
+
+/**
+ * Move focus to an in-page anchor target after the browser jumps to it.
+ * A missing target cancels the jump and hides the action.
+ * @param {HTMLAnchorElement} link
+ * @param {HTMLElement} action
+ */
+function focusAnchorTarget(link, action) {
+  link.addEventListener('click', (event) => {
+    const id = getSamePageFragment(link);
+    if (!id) return;
+    const target = document.getElementById(id);
+    if (!target) {
+      event.preventDefault();
+      action.hidden = true;
+      return;
+    }
     if (!target.matches('a[href], button, input, select, textarea, [tabindex]')) target.tabIndex = -1;
     queueMicrotask(() => target.focus({ preventScroll: true }));
   });
@@ -252,7 +291,8 @@ function buildResearchNext(block) {
   icon.setAttribute('aria-hidden', 'true');
   cta.append(text, icon);
   if (cta.getAttribute('href').startsWith('#')) cta.classList.add('grid-item__research-cta--anchor');
-  focusAnchorTarget(cta);
+  focusAnchorTarget(cta, action);
+  guardAnchorTarget(cta, action);
   action.append(cta);
   content.append(action);
 

@@ -11,7 +11,9 @@ import {
   setGhostText,
   toSafeHttpUrl,
 } from '../../scripts/utils/utils.js';
-import decorateResearchCard from './grid-item-research.js';
+
+/** Opt-in Research landing variants, decorated by the lazily loaded grid-item-research.js. */
+const RESEARCH_VARIANTS = ['coming-soon', 'research-next'];
 
 /**
  * Cards top out near 462px CSS. One 2× source covers that at every viewport.
@@ -149,9 +151,15 @@ export function buildGridItem(data = {}, root = document.createElement('div')) {
  * Research landing cards instead (see grid-item-research.js).
  *
  * @param {Element} block The grid-item block element
+ * @returns {Promise<void>|undefined} A promise only for the research variants
  */
 export default function decorate(block) {
-  if (decorateResearchCard(block)) return;
-  if (block.querySelector('.grid-item__main')) return;
+  if (RESEARCH_VARIANTS.some((name) => block.classList.contains(name))) {
+    return import('./grid-item-research.js').then(({ default: decorateResearchCard }) => {
+      decorateResearchCard(block);
+    });
+  }
+  if (block.querySelector('.grid-item__main')) return undefined;
   buildGridItem(getGridItemData(block), block);
+  return undefined;
 }

@@ -410,8 +410,9 @@
         transition: inline-size 480ms var(--grid-item-research-ease);
       }
 
+      /* The CTA stays out of the fade so it is never focusable while invisible. */
       .grid-item__research-item,
-      .grid-item__research-body {
+      .grid-item__research-body > :not(.grid-item__research-action) {
         opacity: 0;
         transform: translateY(8px);
       }
@@ -422,10 +423,16 @@
         }
 
         .grid-item__research-item,
-        .grid-item__research-body {
+        .grid-item__research-body > :not(.grid-item__research-action) {
           animation: grid-item-research-in 240ms var(--grid-item-research-ease) forwards;
           animation-delay: calc(var(--grid-item-research-index, 0) * 40ms + 120ms);
         }
+      }
+
+      &:focus-within :is(.grid-item__research-item, .grid-item__research-body > *) {
+        opacity: 1;
+        transform: none;
+        animation: none;
       }
     }
 
@@ -441,6 +448,14 @@
       transform: translate(2px, -2px);
     }
   }
+}
+
+/* Empty research cards hide their wrapper and, when nothing else is left, their section.
+   `main > .section { display: flex }` would otherwise override the hidden attribute. */
+main > .section[hidden]:has(.grid-item:is(.coming-soon, .research-next)),
+.grid-item-wrapper[hidden]:has(.grid-item:is(.coming-soon, .research-next)),
+.grid-item.grid-item--research .grid-item__research-action[hidden] {
+  display: none;
 }
 
 /* Peer cards in one section: research-next sits below Coming soon with breathing room. */
