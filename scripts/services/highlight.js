@@ -26,6 +26,8 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 export function toServiceUrl(value) {
   const raw = String(value || '').trim();
   if (!raw || raw.toLowerCase() === 'off') return '';
+  // Require the literal scheme so forms like `https:example.com` are rejected.
+  if (!/^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/?#]|$))/i.test(raw)) return '';
   try {
     const url = new URL(raw);
     if (url.protocol === 'https:') return url.href;

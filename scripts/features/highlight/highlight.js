@@ -139,7 +139,7 @@ function selectedSegments(range) {
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : node.length;
     return { node, text: node.data.slice(start, end) };
-  }).filter(({ text }) => text.trim());
+  }).filter(({ text }) => text);
 }
 
 /**
@@ -153,8 +153,13 @@ function selectedSegments(range) {
  *   `parts` holds the selected text of each block, in order.
  */
 export function readPassage(range, root) {
-  const segments = selectedSegments(range);
-  if (!segments.length) return null;
+  // Whitespace-only nodes still join words ("Adobe <em>Labs</em> research"),
+  // but the passage's boundaries are its first and last visible characters.
+  const all = selectedSegments(range);
+  const firstIndex = all.findIndex(({ text }) => text.trim());
+  if (firstIndex < 0) return null;
+  const lastIndex = all.findLastIndex(({ text }) => text.trim());
+  const segments = all.slice(firstIndex, lastIndex + 1);
   const first = findPassageBlock(segments[0].node, root);
   const last = findPassageBlock(segments.at(-1).node, root);
   if (!first || !last) return null;
@@ -695,7 +700,16 @@ export default function initHighlight({ doc = document, force = false, debounce 
     }
   }
 
-  on(doc, 'selectionchange', schedule);
+  // A new selection retires pending work at once; the redraw can wait.
+  on(doc, 'selectionchange', () => {
+    const sel = window.getSelection();
+    const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+    if (current && !(range && sameRange(range, current.range))) {
+      session += 1;
+      if (pending) setPending(0);
+    }
+    schedule();
+  });
   on(doc, SHARE_CARD_READY_EVENT, () => {
     shareCardReady = true;
     if (current) cardButton.hidden = false;

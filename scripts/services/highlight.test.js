@@ -31,7 +31,8 @@ test('reads a safe endpoint from metadata', () => {
   expect(getReactionEndpoint()).toBe(ENDPOINT);
 });
 
-test.each(['TBD', 'off', 'OFF', '/api/react', 'react', 'http://api.example.com/react', 'ftp://x.test', ''])(
+test.each(['TBD', 'off', 'OFF', '/api/react', 'react', 'http://api.example.com/react', 'ftp://x.test', '',
+  'https:example.com', 'https:/example.com', 'http:localhost', 'http://localhost.evil.test', '//example.com/react'])(
   'treats %p as unavailable',
   (value) => {
     expect(toServiceUrl(value)).toBe('');

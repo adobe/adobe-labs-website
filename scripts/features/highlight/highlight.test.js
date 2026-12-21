@@ -109,6 +109,23 @@ describe('helpers', () => {
     expect(passage.block.id).toBe('two');
   });
 
+  test('readPassage keeps whitespace-only nodes between words', () => {
+    const main = document.querySelector('main');
+    const p = document.getElementById('one');
+    p.innerHTML = 'Adobe <em>Labs</em> research';
+    const range = document.createRange();
+    range.setStart(p.firstChild, 0);
+    range.setEnd(p.lastChild, 9);
+    expect(readPassage(range, main).text).toBe('Adobe Labs research');
+    p.innerHTML = '<em>Adobe</em> <strong>Labs</strong> research';
+    range.setStart(p.firstChild.firstChild, 0);
+    range.setEnd(p.lastChild, 9);
+    const passage = readPassage(range, main);
+    expect(passage.text).toBe('Adobe Labs research');
+    expect(fragmentUrl(passage, 'https://x.test/a'))
+      .toBe('https://x.test/a#:~:text=Adobe%20Labs%20research');
+  });
+
   test('readPassage rejects selections that start or end outside the article body', () => {
     const main = document.querySelector('main');
     const range = document.createRange();
@@ -215,6 +232,23 @@ describe('initHighlight', () => {
     await flush();
     await flush();
     expect(controller.toolbar).toBeVisible();
+    expect(window.getSelection().toString()).toBe('A list');
+    expect(controller.status).toHaveTextContent('');
+  });
+
+  test('a selection change retires a pending reaction before the redraw', async () => {
+    let resolve;
+    global.fetch = jest.fn(() => new Promise((r) => { resolve = r; }));
+    controller = initHighlight();
+    select(text('one'), 0, text('one'), 16);
+    controller.update();
+    controller.toolbar.querySelector('[data-reaction="love-it"]').click();
+    select(text('item'), 0, text('item'), 6);
+    document.dispatchEvent(new Event('selectionchange'));
+    controller.status.textContent = '';
+    resolve(jsonOk());
+    await flush();
+    await flush();
     expect(window.getSelection().toString()).toBe('A list');
     expect(controller.status).toHaveTextContent('');
   });
