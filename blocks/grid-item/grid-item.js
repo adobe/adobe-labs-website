@@ -2,6 +2,7 @@ import { createOptimizedPicture } from '../../scripts/aem.js';
 import initChromaticHover from '../../scripts/utils/chromatic-hover.js';
 import {
   buildPlayIcon,
+  createExternalArrow,
   getAuthoredCells,
   getCellLinkHref,
   getCellMedia,
@@ -33,7 +34,26 @@ export const GRID_ITEM_IMAGE_BREAKPOINTS = [{ width: '960' }];
  * @property {string} [imageUrl] Image URL from JSON (Content Grid)
  * @property {string} [imageAlt]
  * @property {boolean} [isVideo] True when authors set Is Video (Show Video Icon is an alias)
+ * @property {string} [tryNowHref] Launch URL for a live experiment; adds Learn more
+ *   and Try now actions to the card
+ * @property {string} [status] Experiment status; an upcoming or unavailable status
+ *   suppresses Try now
+ * @property {boolean} [peek] Show card actions (Learn more, plus Try now when
+ *   eligible) even without a Try now URL
  */
+
+/** Statuses that must never show Try now (PRD: no launch for unreleased projects). */
+const NO_LAUNCH_STATUS = /^(upcoming|planned|coming[\s-]soon|unavailable|unpublished)\b/i;
+
+/**
+ * Whether a card with this status may offer Try now.
+ *
+ * @param {string} [status]
+ * @returns {boolean}
+ */
+export function canLaunch(status) {
+  return !NO_LAUNCH_STATUS.test(String(status || '').trim());
+}
 
 /**
  * Reads authored key/value rows from a grid-item block.
@@ -51,7 +71,80 @@ export function getGridItemData(block) {
     contentType: getCellText(cells['content-type'] || cells.category),
     mediaElement: getCellMedia(cells.image),
     isVideo: isAuthoredVideo(cells),
+    tryNowHref: getCellLinkHref(cells['try-now']),
+    status: getCellText(cells.status),
+    peek: block.classList.contains('peek'),
   };
+}
+
+/**
+ * Appends a visually hidden hint so each action has a unique accessible name.
+ *
+ * @param {Element} link
+ * @param {string} text
+ */
+function appendHiddenText(link, text) {
+  const hint = document.createElement('span');
+  hint.className = 'visually-hidden';
+  hint.textContent = text;
+  link.append(hint);
+}
+
+/**
+ * Builds the Learn more / Try now actions. Both are real, separate links;
+ * neither is nested inside the card link.
+ *
+ * @param {{ title: string, learnMoreHref: string, tryNowHref: string }} options
+ * @returns {HTMLDivElement|null} Null when there is nothing to link to
+ */
+function buildActions({ title, learnMoreHref, tryNowHref }) {
+  if (!learnMoreHref && !tryNowHref) return null;
+  const actions = document.createElement('div');
+  actions.className = 'grid-item__actions';
+
+  if (learnMoreHref) {
+    const learnMore = document.createElement('a');
+    learnMore.className = 'grid-item__action grid-item__action--learn-more button button--outline';
+    learnMore.href = learnMoreHref;
+    learnMore.textContent = 'Learn more';
+    if (title) appendHiddenText(learnMore, `: ${title}`);
+    actions.append(learnMore);
+  }
+
+  if (tryNowHref) {
+    const tryNow = document.createElement('a');
+    tryNow.className = 'grid-item__action grid-item__action--try-now button';
+    tryNow.href = tryNowHref;
+    tryNow.target = '_blank';
+    tryNow.rel = 'noopener noreferrer';
+    tryNow.textContent = 'Try now';
+    if (title) appendHiddenText(tryNow, `: ${title}`);
+    const arrow = createExternalArrow();
+    arrow.classList.add('grid-item__action-arrow');
+    tryNow.append(arrow);
+    appendHiddenText(tryNow, ' (opens in a new tab)');
+    actions.append(tryNow);
+  }
+
+  return actions;
+}
+
+/**
+ * Keeps the Peek overlay aligned with the artwork. The image's offset depends
+ * on the optional content-type label, so it is measured, not assumed.
+ *
+ * @param {Element} root The grid-item
+ */
+function trackArtwork(root) {
+  const image = root.querySelector('.grid-item__image');
+  if (!image || typeof ResizeObserver !== 'function') return;
+  const observer = new ResizeObserver(() => {
+    const top = image.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    root.style.setProperty('--grid-item-art-top', `${top}px`);
+    root.style.setProperty('--grid-item-art-height', `${image.offsetHeight}px`);
+  });
+  observer.observe(image);
+  observer.observe(root);
 }
 
 /**
@@ -126,8 +219,16 @@ export function buildGridItem(data = {}, root = document.createElement('div')) {
   }
   if (subhead) fragment.querySelector('.grid-item__subhead').textContent = subhead;
 
+  const tryNowHref = canLaunch(data.status) ? toSafeHttpUrl(data.tryNowHref) : '';
+  const actions = (data.peek || data.tryNowHref)
+    ? buildActions({ title, learnMoreHref: href, tryNowHref })
+    : null;
+  if (actions) fragment.append(actions);
+
   root.classList.add('grid-item');
+  root.classList.toggle('grid-item--has-actions', Boolean(actions));
   root.replaceChildren(fragment);
+  if (actions) trackArtwork(root);
 
   if (mediaElement) {
     const img = root.querySelector('.grid-item__image img');
@@ -142,6 +243,10 @@ export function buildGridItem(data = {}, root = document.createElement('div')) {
  * Decorates a grid-item block: key/value rows become a card (content-type
  * label, image, title, optional subhead). The card links when the title is a
  * link. The content-type label sits inside that link and is not its own link.
+ * A `Try now` link row (or the `peek` variant) adds separate Learn more and
+ * Try now actions; on fine-pointer devices they peek over the artwork on
+ * hover or focus, elsewhere they are always shown below the card copy.
+ * `Status: Upcoming` (or Planned, Unavailable, Unpublished) suppresses Try now.
  * Already-built cards (`.grid-item__main` present) are left as-is so nested
  * `loadBlock` from content-grid does not wipe `buildGridItem` output.
  *

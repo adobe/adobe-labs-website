@@ -200,6 +200,91 @@
     margin: 0;
     color: var(--s2a-color-content-subtle);
   }
+
+  /* Card actions: Learn more and Try now. Shown in flow by default
+     (touch, keyboard-only, reduced motion); Peek is layered on below. */
+  &.grid-item--has-actions {
+    position: relative;
+  }
+
+  .grid-item__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2a-spacing-xs);
+    padding-block-start: var(--s2a-spacing-2xs);
+  }
+
+  .grid-item__action {
+    gap: var(--s2a-spacing-2xs);
+    padding-inline: var(--s2a-spacing-md);
+  }
+
+  .grid-item__action-arrow {
+    flex-shrink: 0;
+    inline-size: 0.625em;
+    block-size: 0.625em;
+  }
+}
+
+/* Peek: on a fine pointer the actions rise over the artwork on hover or focus.
+   Reduced motion keeps the in-flow, always-visible actions instead. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .grid-item.grid-item--has-actions {
+    --grid-item-peek-duration: 250ms;
+    --grid-item-peek-easing: cubic-bezier(0, 0, 0.4, 1);
+
+    .grid-item__actions {
+      position: absolute;
+      inset-block-start: var(--grid-item-art-top, 0);
+      inset-inline: 0;
+      align-items: flex-end;
+      align-content: flex-end;
+      block-size: var(--grid-item-art-height, auto);
+      padding: var(--s2a-spacing-md);
+      border-radius: var(--s2a-border-radius-xs);
+      background: linear-gradient(to top, var(--s2a-color-transparent-black-72), var(--s2a-color-transparent-black-00) 55%);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--grid-item-peek-duration) var(--grid-item-image-transform-easing);
+    }
+
+    .grid-item__action {
+      pointer-events: auto;
+      transform: translateY(var(--s2a-spacing-xs));
+      transition:
+        transform var(--grid-item-peek-duration) var(--grid-item-peek-easing),
+        background-color 0.13s var(--grid-item-image-transform-easing);
+
+      &:nth-child(2) {
+        transition-delay: 40ms, 0s;
+      }
+    }
+
+    /* Static colours: the overlay is always dark, in light and dark themes.
+       The doubled class outranks the dark-theme `.button--outline` rule. */
+    .grid-item__action.grid-item__action--learn-more {
+      --color-button-border: var(--s2a-color-gray-25);
+      --color-button-background-primary: var(--s2a-color-transparent-black-64);
+      --color-button-background-primary-hover: var(--s2a-color-transparent-black-88);
+      --color-button-text-primary: var(--s2a-color-gray-25);
+    }
+
+    .grid-item__action.grid-item__action--try-now {
+      --color-button-background-primary: var(--s2a-color-gray-25);
+      --color-button-background-primary-hover: var(--s2a-color-gray-75);
+      --color-button-text-primary: var(--s2a-color-gray-1000);
+    }
+
+    &:is(:hover, :focus-within) {
+      .grid-item__actions {
+        opacity: 1;
+      }
+
+      .grid-item__action {
+        transform: none;
+      }
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

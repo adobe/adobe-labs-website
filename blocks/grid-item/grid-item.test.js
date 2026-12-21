@@ -236,3 +236,116 @@ describe('decorate', () => {
     expect(title).toHaveTextContent('Lab project');
   });
 });
+
+describe('card actions (Peek)', () => {
+  const TITLE_LINK = '<a href="https://labs.adobe.com/playground/custom-filters">Project Custom Filters</a>';
+  const TRY_LINK = '<a href="https://custom-filters.adobe.com/">https://custom-filters.adobe.com/</a>';
+
+  it('adds separate Learn more and Try now links after the card link when Try now is authored', () => {
+    const block = createBlock({
+      Title: TITLE_LINK,
+      Subhead: 'Try a new way to explore creative possibilities.',
+      Image: PICTURE,
+      'Try now': TRY_LINK,
+    });
+
+    decorate(block);
+
+    const view = within(block);
+    const main = block.querySelector('.grid-item__main');
+    const learnMore = view.getByRole('link', { name: /^Learn more\s*: Project Custom Filters$/ });
+    const tryNow = view.getByRole('link', {
+      name: /^Try now\s*: Project Custom Filters \(opens in a new tab\)$/,
+    });
+
+    expect(block).toHaveClass('grid-item--has-actions');
+    expect(learnMore).toHaveAttribute('href', 'https://labs.adobe.com/playground/custom-filters');
+    expect(learnMore).not.toHaveAttribute('target');
+    expect(tryNow).toHaveAttribute('href', 'https://custom-filters.adobe.com/');
+    expect(tryNow).toHaveAttribute('target', '_blank');
+    expect(tryNow).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(tryNow.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    // Real links in DOM (= Tab) order, never nested inside the card link.
+    expect(view.getAllByRole('link')).toEqual([main, learnMore, tryNow]);
+    expect(main.contains(learnMore) || main.contains(tryNow)).toBe(false);
+  });
+
+  it('shows only Learn more for an upcoming card that has a public page', () => {
+    const block = createBlock({
+      Title: '<a href="https://labs.adobe.com/sneaks/sound-bender">Project Sound Bender</a>',
+      Subhead: 'Planned for FY27',
+      Status: 'Upcoming',
+      'Try now': TRY_LINK,
+    });
+
+    decorate(block);
+
+    const view = within(block);
+    expect(view.getByRole('link', { name: /^Learn more\s*: Project Sound Bender$/ })).toBeTruthy();
+    expect(view.queryByRole('link', { name: /Try now/ })).toBeNull();
+  });
+
+  it.each(['Planned', 'Coming soon', 'Unavailable', 'Unpublished'])('never shows Try now for status %s', (status) => {
+    const block = createBlock({ Title: TITLE_LINK, Status: status, 'Try now': TRY_LINK });
+
+    decorate(block);
+
+    expect(within(block).queryByRole('link', { name: /Try now/ })).toBeNull();
+  });
+
+  it('opts in with the peek variant and skips actions when there is nothing to link', () => {
+    const block = createBlock({ Title: 'Project Tonic', Status: 'Upcoming' });
+    block.classList.add('peek');
+
+    decorate(block);
+
+    expect(block.querySelector('.grid-item__actions')).toBeNull();
+    expect(block).not.toHaveClass('grid-item--has-actions');
+  });
+
+  it('drops an unsafe Try now URL', () => {
+    const block = createBlock({
+      Title: TITLE_LINK,
+      'Try now': '<a href="javascript:alert(1)">Launch</a>',
+    });
+
+    decorate(block);
+
+    expect(within(block).queryByRole('link', { name: /Try now/ })).toBeNull();
+    expect(within(block).getByRole('link', { name: /Learn more/ })).toBeTruthy();
+  });
+
+  it('leaves cards without Try now or the peek variant unchanged', () => {
+    const block = createBlock({ Title: TITLE_LINK, Status: 'Live' });
+
+    decorate(block);
+
+    expect(block.querySelector('.grid-item__actions')).toBeNull();
+    expect(within(block).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('aligns the Peek overlay with the measured artwork', () => {
+    const observers = [];
+    window.ResizeObserver = jest.fn((callback) => {
+      const observer = { observe: jest.fn(), callback };
+      observers.push(observer);
+      return observer;
+    });
+    try {
+      const block = createBlock({ Title: TITLE_LINK, Image: PICTURE, 'Try now': TRY_LINK });
+      decorate(block);
+      const image = block.querySelector('.grid-item__image');
+      block.getBoundingClientRect = () => ({ top: 100 });
+      image.getBoundingClientRect = () => ({ top: 124 });
+      Object.defineProperty(image, 'offsetHeight', { value: 300 });
+
+      observers[0].callback();
+
+      expect(observers[0].observe).toHaveBeenCalledWith(image);
+      expect(block.style.getPropertyValue('--grid-item-art-top')).toBe('24px');
+      expect(block.style.getPropertyValue('--grid-item-art-height')).toBe('300px');
+    } finally {
+      delete window.ResizeObserver;
+    }
+  });
+});

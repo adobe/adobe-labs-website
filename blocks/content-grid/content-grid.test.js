@@ -631,6 +631,30 @@ describe('content-grid block', () => {
     }
   });
 
+  it('passes Try now and status to grid-item only for the peek variant', async () => {
+    dataStore.getData.mockResolvedValue({
+      data: [{
+        path: '/playground/custom-filters',
+        title: 'Project Custom Filters',
+        tryNow: 'https://custom-filters.adobe.com/',
+        status: 'Live',
+      }],
+    });
+    const plain = createBlock({ 'Content Type:': 'All', 'Count:': '1' });
+    await decorate(plain);
+    const peek = createBlock({ 'Content Type:': 'All', 'Count:': '1' });
+    peek.classList.add('peek');
+    await decorate(peek);
+
+    expect(dataFromCall(0)).not.toHaveProperty('tryNowHref');
+    expect(dataFromCall(0)).not.toHaveProperty('peek');
+    expect(dataFromCall(1)).toEqual(expect.objectContaining({
+      peek: true,
+      tryNowHref: 'https://custom-filters.adobe.com/',
+      status: 'Live',
+    }));
+  });
+
   it('passes descriptions to grid-item when subhead-description is set', async () => {
     const block = createBlock({
       'Content Type:': 'All',
