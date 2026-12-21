@@ -76,7 +76,7 @@ function cellLines(cell) {
 }
 
 /**
- * Pull the opt-in `Filters` and `Topics` rows out of the config table.
+ * Pull the opt-in `Filters`, `Topics`, and `Filter Id` rows out of the config table.
  * Filters stay off (and the grid unchanged) when `Filters` is missing or names
  * neither `Topic` nor `Year`.
  * @param {Element} block
@@ -85,7 +85,14 @@ function cellLines(cell) {
 function takeFilterOptions(block) {
   const filters = takeConfigCell(block, 'filters');
   const topics = takeConfigCell(block, 'topics');
-  return parseFilterOptions(filters?.textContent || '', cellLines(topics));
+  const id = takeConfigCell(block, 'filter-id');
+  const options = parseFilterOptions(filters?.textContent || '', cellLines(topics), id?.textContent || '');
+  // Marks the grid synchronously so other grids can number their URL parameters.
+  if (options) {
+    block.dataset.filters = '';
+    if (options.id) block.dataset.filterId = options.id;
+  }
+  return options;
 }
 
 /**

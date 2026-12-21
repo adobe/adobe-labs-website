@@ -1,9 +1,5 @@
 import { toClassName } from '../../scripts/aem.js';
-import { parseCardDate } from '../../scripts/utils/utils.js';
 
-/** Query parameters that hold the filter state for direct links and history. */
-const TOPIC_PARAM = 'topic';
-const YEAR_PARAM = 'year';
 const NAV_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
 
 /**
@@ -12,6 +8,7 @@ const NAV_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'En
  * @property {boolean} topic
  * @property {boolean} year
  * @property {string[]|null} topics Governed topic list from the `Topics` row, in order
+ * @property {string} id URL namespace from the `Filter Id` row, or ''
  */
 
 /**
@@ -28,7 +25,16 @@ const NAV_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'En
  * @returns {string[]}
  */
 function splitNames(value) {
-  const list = Array.isArray(value) ? value : [value];
+  let list = Array.isArray(value) ? value : [value];
+  // Query indexes often serialise multi-value fields as a JSON array string.
+  if (typeof value === 'string' && value.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      // Not JSON; treat as a comma list.
+    }
+  }
   return list
     .flatMap((item) => String(item ?? '').split(','))
     .map((item) => item.trim())
@@ -58,41 +64,41 @@ export function topicSlug(name) {
  * author names at least one of `Topic` or `Year`.
  * @param {string} filtersText
  * @param {string} [topicsText]
+ * @param {string} [idText] Optional `Filter Id` row value
  * @returns {FilterOptions|null}
  */
-export function parseFilterOptions(filtersText, topicsText = '') {
+export function parseFilterOptions(filtersText, topicsText = '', idText = '') {
   const wanted = splitNames(String(filtersText || '').replace(/\band\b|[\s/&+]+/gi, ','))
     .map((name) => name.toLowerCase().replace(/s$/, ''));
   const topic = wanted.includes('topic');
   const year = wanted.includes('year');
   if (!topic && !year) return null;
   const topics = splitNames(String(topicsText || '').split(/\n/));
-  return { topic, year, topics: topics.length ? topics : null };
+  return {
+    topic, year, topics: topics.length ? topics : null, id: toClassName(String(idText || '')),
+  };
 }
 
 /**
- * Topic names for an index row: its `topics` field when the grid uses one,
- * otherwise its categories. `All` is a sentinel, not a topic.
+ * Governed topic names for an index row, read only from its `topics` field.
+ * Rows without topics create no options and match only All.
+ * `All` is a sentinel, not a topic.
  * @param {object} item
- * @param {boolean} useTopicsField
  * @returns {string[]}
  */
-function itemTopicNames(item, useTopicsField) {
-  const value = useTopicsField ? (item.topics ?? item.topic) : item.category;
-  return splitNames(value).filter((name) => topicKey(name) !== 'all');
+function itemTopicNames(item) {
+  return splitNames(item.topics).filter((name) => topicKey(name) !== 'all');
 }
 
 /**
- * Event year for an index row: an explicit year field, else the
- * publication date's year.
+ * Event year for an index row, read only from its `eventYear` field.
+ * Rows without one match only All years.
  * @param {object} item
  * @returns {string}
  */
 function itemYear(item) {
-  const explicit = String(item.eventYear || item['event-year'] || item.year || '').trim();
-  if (/^\d{4}$/.test(explicit)) return explicit;
-  const date = parseCardDate(item.publicationDate || item.date);
-  return date ? String(date.getFullYear()) : '';
+  const year = String(item.eventYear ?? '').trim();
+  return /^\d{4}$/.test(year) ? year : '';
 }
 
 /**
@@ -104,11 +110,10 @@ function itemYear(item) {
  * @returns {{ entries: FilterEntry[], topics: {key: string, label: string}[], years: string[] }}
  */
 export function buildFilterModel(listItems, rows, options) {
-  const useTopicsField = rows.some((row) => splitNames(row.topics ?? row.topic).length);
   const labels = new Map();
   const entries = listItems.map((item, i) => {
     const row = rows[i] || {};
-    const names = itemTopicNames(row, useTopicsField);
+    const names = itemTopicNames(row);
     names.forEach((name) => {
       if (!labels.has(topicKey(name))) labels.set(topicKey(name), name);
     });
@@ -117,8 +122,8 @@ export function buildFilterModel(listItems, rows, options) {
 
   let topics;
   if (options.topics) {
-    // A governed list sets the order and the allowed names; only topics
-    // present in this grid are offered.
+    // The authored list narrows and orders the governed index topics; only
+    // topics present in this grid are offered.
     topics = options.topics
       .map((name) => ({ key: topicKey(name), label: name }))
       .filter(({ key }, i, all) => key !== 'all' && labels.has(key)
@@ -136,6 +141,35 @@ export function buildFilterModel(listItems, rows, options) {
     topics: options.topic ? topics : [],
     years: options.year ? years : [],
   };
+}
+
+/**
+ * Whether a content grid shares the default `topic` / `year` parameters:
+ * it uses filters without a `Filter Id`. Works before and after decoration.
+ * @param {Element} grid
+ * @returns {boolean}
+ */
+function usesDefaultParams(grid) {
+  if (grid.dataset.filters !== undefined) return !grid.dataset.filterId;
+  const labels = [...grid.children].map((row) => toClassName(row.children[0]?.textContent || ''));
+  return labels.includes('filters') && !labels.includes('filter-id');
+}
+
+/**
+ * Query parameter names for a grid's filter state. The `Filter Id` row sets
+ * `<id>-topic` / `<id>-year`; otherwise the first filtered grid on the page
+ * uses `topic` / `year` and later ones `topic-2` / `year-2`, and so on.
+ * @param {Element} block
+ * @param {string} id
+ * @returns {{ topic: string, year: string }}
+ */
+export function filterParamNames(block, id) {
+  if (id) return { topic: `${id}-topic`, year: `${id}-year` };
+  const grids = [...document.querySelectorAll('.content-grid')]
+    .filter((grid) => grid === block || usesDefaultParams(grid));
+  const n = grids.indexOf(block) + 1;
+  const suffix = n > 1 ? `-${n}` : '';
+  return { topic: `topic${suffix}`, year: `year${suffix}` };
 }
 
 /**
@@ -169,9 +203,9 @@ function buildGroup(label, kind, choices, controls) {
  * Add topic and year filters to a rendered grid.
  *
  * Topic and year combine with AND. Only values present in the grid are offered,
- * so a URL cannot reveal cards the grid did not already render. When the grid
- * owns the page URL (the first filtered grid on the page), the selection is
- * written to `?topic=` / `?year=` with `pushState`, and Back/Forward restores it.
+ * so a URL cannot reveal cards the grid did not already render. Each grid keeps
+ * its selection in its own query parameters (see {@link filterParamNames}) with
+ * `pushState`, so direct links, reloads, and Back/Forward restore it.
  * @param {object} params
  * @param {Element} params.block
  * @param {HTMLElement} params.list The card list
@@ -229,8 +263,7 @@ export function attachFilters({
   reset.textContent = 'Show all';
   empty.append(message, reset);
 
-  const ownsUrl = !document.querySelector('.content-grid[data-filter-url]');
-  if (ownsUrl) block.dataset.filterUrl = '';
+  const params = filterParamNames(block, options.id);
 
   const topicKeys = new Set(topics.map(({ key }) => key));
   const slugToKey = new Map(topics.map(({ key }) => [topicSlug(key), key]));
@@ -238,19 +271,18 @@ export function attachFilters({
   const state = { topic: '', year: '' };
 
   const readUrl = () => {
-    const params = new URLSearchParams(window.location.search);
-    const topic = slugToKey.get(String(params.get(TOPIC_PARAM) || '').toLowerCase()) || '';
-    const year = String(params.get(YEAR_PARAM) || '');
+    const search = new URLSearchParams(window.location.search);
+    const topic = slugToKey.get(String(search.get(params.topic) || '').toLowerCase()) || '';
+    const year = String(search.get(params.year) || '');
     return { topic, year: yearSet.has(year) ? year : '' };
   };
 
   const writeUrl = () => {
-    if (!ownsUrl) return;
     const url = new URL(window.location.href);
-    if (state.topic) url.searchParams.set(TOPIC_PARAM, topicSlug(state.topic));
-    else url.searchParams.delete(TOPIC_PARAM);
-    if (state.year) url.searchParams.set(YEAR_PARAM, state.year);
-    else url.searchParams.delete(YEAR_PARAM);
+    if (state.topic) url.searchParams.set(params.topic, topicSlug(state.topic));
+    else url.searchParams.delete(params.topic);
+    if (state.year) url.searchParams.set(params.year, state.year);
+    else url.searchParams.delete(params.year);
     if (url.href === window.location.href) return;
     try {
       window.history.pushState({ contentGridFilters: { ...state } }, '', url);
@@ -328,16 +360,14 @@ export function attachFilters({
     filters.querySelector('.content-grid__filter-button')?.focus();
   });
 
-  if (ownsUrl) {
-    window.addEventListener('popstate', () => {
-      if (!block.isConnected) return;
-      const next = readUrl();
-      if (next.topic === state.topic && next.year === state.year) return;
-      Object.assign(state, next);
-      apply({ speak: true });
-    });
-    Object.assign(state, readUrl());
-  }
+  window.addEventListener('popstate', () => {
+    if (!block.isConnected) return;
+    const next = readUrl();
+    if (next.topic === state.topic && next.year === state.year) return;
+    Object.assign(state, next);
+    apply({ speak: true });
+  });
+  Object.assign(state, readUrl());
   // Unknown or unpublished values in the URL fall back to All.
   if (!topicKeys.has(state.topic)) state.topic = '';
 

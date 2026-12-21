@@ -2184,16 +2184,19 @@ describe('content-grid block', () => {
     const SNEAKS = {
       data: [
         {
-          path: '/sneaks/deep-brush', title: 'Deep Brush', category: 'Image', publicationDate: '2027-03-01',
+          path: '/sneaks/deep-brush', title: 'Deep Brush', category: 'Sneaks', topics: 'Image', eventYear: '2027', publicationDate: '2027-03-01',
         },
         {
-          path: '/sneaks/screen-test', title: 'Screen Test', category: 'Film', publicationDate: '2027-02-01',
+          path: '/sneaks/screen-test', title: 'Screen Test', category: 'Sneaks', topics: '["Film"]', eventYear: 2027, publicationDate: '2027-02-01',
         },
         {
-          path: '/sneaks/sound-bender', title: 'Sound Bender', category: 'Sound, Film', publicationDate: '2026-10-01',
+          path: '/sneaks/sound-bender', title: 'Sound Bender', category: 'Sneaks', topics: ['Sound', 'Film'], eventYear: '2026', publicationDate: '2026-10-01',
         },
         {
-          path: '/sneaks/live-set', title: 'Live Set', category: 'Film', publicationDate: '2026-09-01',
+          path: '/sneaks/live-set', title: 'Live Set', category: 'Sneaks', topics: 'Film', eventYear: '2026', publicationDate: '2026-09-01',
+        },
+        {
+          path: '/sneaks/untagged', title: 'Untagged', category: 'Sneaks', publicationDate: '2025-09-01',
         },
       ],
     };
@@ -2246,7 +2249,7 @@ describe('content-grid block', () => {
       expect(within(topics).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
       expect(within(years).getByRole('button', { name: 'All years' })).toHaveAttribute('aria-pressed', 'true');
       expect(block).not.toHaveTextContent('Filters:');
-      expect(visibleTitles(block)).toHaveLength(4);
+      expect(visibleTitles(block)).toHaveLength(5);
     });
 
     it('omits the year row when only Topic is authored', async () => {
@@ -2296,7 +2299,7 @@ describe('content-grid block', () => {
       within(block).getByRole('button', { name: 'Show all' }).click();
       expect(list.hidden).toBe(false);
       expect(empty.hidden).toBe(true);
-      expect(visibleTitles(block)).toHaveLength(4);
+      expect(visibleTitles(block)).toHaveLength(5);
       expect(document.activeElement).toBe(within(block).getByRole('button', { name: 'All' }));
       expect(window.location.search).toBe('');
     });
@@ -2320,7 +2323,7 @@ describe('content-grid block', () => {
 
       window.history.replaceState({}, '', '/sneaks');
       window.dispatchEvent(new PopStateEvent('popstate'));
-      expect(visibleTitles(block)).toHaveLength(4);
+      expect(visibleTitles(block)).toHaveLength(5);
       expect(within(block).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     });
 
@@ -2339,7 +2342,7 @@ describe('content-grid block', () => {
       expect(document.activeElement).toBe(all);
       // Moving focus does not change the selection.
       expect(all).toHaveAttribute('aria-pressed', 'true');
-      expect(visibleTitles(block)).toHaveLength(4);
+      expect(visibleTitles(block)).toHaveLength(5);
     });
 
     it('uses an authored Topics row as the governed list and order', async () => {
@@ -2358,6 +2361,67 @@ describe('content-grid block', () => {
       expect(block.querySelector('.content-grid__intro .content-grid__filters')).not.toBeNull();
       expect(block.querySelector('.content-grid__list').nextElementSibling)
         .toHaveClass('content-grid__empty');
+    });
+
+    it('never falls back to category or publication date', async () => {
+      dataStore.getData.mockResolvedValue({
+        data: SNEAKS.data.map(({ topics, eventYear, ...rest }) => ({ ...rest, category: 'Image' })),
+      });
+      const block = filterBlock();
+      await decorate(block);
+
+      expect(block.querySelector('.content-grid__filters')).toBeNull();
+      expect(block).not.toHaveClass('content-grid--filterable');
+      expect(visibleTitles(block)).toHaveLength(5);
+    });
+
+    it('keeps cards without topics or event year under All only', async () => {
+      const block = filterBlock();
+      await decorate(block);
+
+      expect(visibleTitles(block)).toContain('Untagged');
+      within(block).getByRole('button', { name: 'Film' }).click();
+      expect(visibleTitles(block)).not.toContain('Untagged');
+      within(block).getByRole('button', { name: 'All' }).click();
+      within(block).getByRole('button', { name: '2026' }).click();
+      expect(visibleTitles(block)).not.toContain('Untagged');
+      expect(within(within(block).getByRole('group', { name: 'Filter by year' }))
+        .getAllByRole('button').map((b) => b.textContent)).toEqual(['All years', '2027', '2026']);
+    });
+
+    it('drops only the row with no governed values', async () => {
+      dataStore.getData.mockResolvedValue({
+        data: SNEAKS.data.map(({ eventYear, ...rest }) => rest),
+      });
+      const block = filterBlock();
+      await decorate(block);
+
+      expect(within(block).getByRole('group', { name: 'Filter by topic' })).toBeInTheDocument();
+      expect(within(block).queryByRole('group', { name: 'Filter by year' })).toBeNull();
+    });
+
+    it('gives each filtered grid its own URL parameters', async () => {
+      window.history.replaceState({}, '', '/sneaks?topic-2=sound');
+      const first = filterBlock();
+      const second = filterBlock();
+      const named = filterBlock({ 'Filter Id:': 'MAX' });
+      await decorate(second);
+      await decorate(first);
+      await decorate(named);
+
+      expect(visibleTitles(first)).toHaveLength(5);
+      expect(visibleTitles(second)).toEqual(['Sound Bender']);
+
+      within(first).getByRole('button', { name: 'Film' }).click();
+      within(named).getByRole('button', { name: '2027' }).click();
+      expect(window.location.search).toBe('?topic-2=sound&topic=film&max-year=2027');
+      expect(visibleTitles(second)).toEqual(['Sound Bender']);
+
+      window.history.replaceState({}, '', '/sneaks?topic=image&topic-2=film');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(visibleTitles(first)).toEqual(['Deep Brush']);
+      expect(visibleTitles(second)).toEqual(['Screen Test', 'Sound Bender', 'Live Set']);
+      expect(visibleTitles(named)).toHaveLength(5);
     });
 
     it('ignores the Filters row on a related content grid', async () => {
