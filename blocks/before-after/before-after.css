@@ -12,7 +12,7 @@
   border-radius: var(--s2a-border-radius-xs);
   background: var(--s2a-color-background-subtle);
   cursor: ew-resize;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
 }
 

@@ -181,10 +181,13 @@ export default function decorate(block) {
   /**
    * Active pointer gesture. Mouse and pen drag immediately. Touch waits until
    * a horizontal drag is recognized (or a tap completes) so a vertical swipe
-   * scrolls the page without moving the divider.
+   * scrolls the page without moving the divider. A second pointer (pinch)
+   * abandons the gesture, and nothing moves until every pointer is lifted.
    * @type {{ id: number, x: number, y: number, start: string, dragging: boolean }|null}
    */
   let gesture = null;
+  const activePointers = new Set();
+  let multiTouch = false;
 
   const endGesture = (event) => {
     if (stage.hasPointerCapture?.(event.pointerId)) stage.releasePointerCapture(event.pointerId);
@@ -199,8 +202,22 @@ export default function decorate(block) {
     positionFromPointer(event);
   };
 
+  const releasePointer = (event) => {
+    activePointers.delete(event.pointerId);
+    if (!activePointers.size) multiTouch = false;
+  };
+
   stage.addEventListener('pointerdown', (event) => {
-    if (event.button > 0) return;
+    activePointers.add(event.pointerId);
+    if (activePointers.size > 1) {
+      multiTouch = true;
+      if (gesture) {
+        setPosition(Number(gesture.start));
+        endGesture(event);
+      }
+      return;
+    }
+    if (multiTouch || event.button > 0) return;
     gesture = {
       id: event.pointerId, x: event.clientX, y: event.clientY, start: range.value, dragging: false,
     };
@@ -220,6 +237,7 @@ export default function decorate(block) {
   });
 
   stage.addEventListener('pointerup', (event) => {
+    releasePointer(event);
     if (!gesture || event.pointerId !== gesture.id) return;
     // A touch that never became a drag or a vertical pan is a tap.
     if (!gesture.dragging) positionFromPointer(event);
@@ -227,6 +245,7 @@ export default function decorate(block) {
   });
 
   stage.addEventListener('pointercancel', (event) => {
+    releasePointer(event);
     if (!gesture || event.pointerId !== gesture.id) return;
     // The browser took over (e.g. a vertical pan): put the split back.
     setPosition(Number(gesture.start));

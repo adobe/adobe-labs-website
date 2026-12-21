@@ -116,7 +116,7 @@ describe('before-after block', () => {
       new MouseEvent(type, {
         bubbles: true, clientX: init.x, clientY: init.y ?? 0, button: 0,
       }),
-      { pointerId: 1, pointerType: init.type || 'mouse' },
+      { pointerId: init.id ?? 1, pointerType: init.type || 'mouse' },
     ));
 
     beforeEach(() => {
@@ -172,6 +172,32 @@ describe('before-after block', () => {
 
       expect(slider).toHaveValue('50');
       expect(slider).toHaveAttribute('aria-valuetext', '50% revealed');
+    });
+
+    it('never moves the divider during a two-finger pinch', () => {
+      pointer('pointerdown', { type: 'touch', x: 200, y: 100 });
+      pointer('pointermove', { type: 'touch', x: 260, y: 100 });
+      expect(slider).toHaveValue('80');
+      pointer('pointerdown', {
+        type: 'touch', id: 2, x: 140, y: 100,
+      });
+      expect(slider).toHaveValue('50');
+
+      pointer('pointermove', { type: 'touch', x: 290, y: 100 });
+      pointer('pointermove', {
+        type: 'touch', id: 2, x: 120, y: 100,
+      });
+      pointer('pointerup', { type: 'touch', x: 290, y: 100 });
+      pointer('pointerdown', { type: 'touch', x: 160, y: 100 });
+      pointer('pointerup', { type: 'touch', x: 160, y: 100 });
+      pointer('pointerup', {
+        type: 'touch', id: 2, x: 120, y: 100,
+      });
+      expect(slider).toHaveValue('50');
+
+      pointer('pointerdown', { type: 'touch', x: 140, y: 100 });
+      pointer('pointerup', { type: 'touch', x: 140, y: 100 });
+      expect(slider).toHaveValue('20');
     });
   });
 
