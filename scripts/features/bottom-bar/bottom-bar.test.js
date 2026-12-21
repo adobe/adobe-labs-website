@@ -1,3 +1,6 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
 const MODULE = './bottom-bar.js';
 
 /**
@@ -425,6 +428,91 @@ describe('panels', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it.each(['panel', 'expansion'])('%s: closing during render mounts nothing and tears down once', async (kind) => {
+    const { mod, trigger } = await setup();
+    const onClose = jest.fn();
+    const open = kind === 'panel' ? mod.openBottomBarPanel : mod.expandBottomBar;
+    const result = open({
+      trigger, label: 'X', onClose, content: (body, handle) => handle.close(),
+    });
+    expect(result).toBeNull();
+    expect(value('.bottom-bar__panel, .bottom-bar__expansion')).not.toBeInTheDocument();
+    expect(value('.bottom-bar')).not.toHaveClass('bottom-bar--expanded');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it.each(['panel', 'expansion'])('%s: a throwing builder rolls back, tears down once and rethrows', async (kind) => {
+    const { mod, trigger } = await setup();
+    const onClose = jest.fn();
+    const open = kind === 'panel' ? mod.openBottomBarPanel : mod.expandBottomBar;
+    expect(() => open({
+      trigger, label: 'X', onClose, content: () => { throw new Error('boom'); },
+    })).toThrow('boom');
+    expect(value('.bottom-bar__panel, .bottom-bar__expansion')).not.toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+    const next = open({ trigger, label: 'Y' });
+    expect(next.element).toBeInTheDocument();
+    next.close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back a throwing handoff and returns focus to the bar launcher', async () => {
+    const { mod, trigger } = await setup();
+    const first = mod.openBottomBarPanel({
+      trigger, label: 'Share', content: (body) => { body.innerHTML = '<button type="button">Cite</button>'; },
+    });
+    const cite = first.body.querySelector('button');
+    cite.focus();
+    expect(() => mod.openBottomBarPanel({ trigger: cite, label: 'Cite', content: () => { throw new Error('x'); } })).toThrow('x');
+    expect(value('.bottom-bar__panel')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('applies the panel focus policy', async () => {
+    const { mod, trigger } = await setup();
+    const content = (body) => { body.innerHTML = '<button type="button">Copy</button>'; };
+    const hover = mod.openBottomBarPanel({
+      trigger, label: 'Preview', content, focus: 'none',
+    });
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const link = value('main a');
+    link.focus();
+    expect(hover.element).not.toBeInTheDocument();
+
+    const quiet = mod.openBottomBarPanel({
+      trigger, label: 'Preview', content, focus: 'none',
+    });
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(quiet.element).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(link);
+
+    const first = mod.openBottomBarPanel({
+      trigger, label: 'Share', content, focus: 'first',
+    });
+    expect(document.activeElement).toBe(first.body.querySelector('button'));
+    const auto = mod.openBottomBarPanel({ trigger, label: 'Share', content });
+    expect(document.activeElement).toBe(auto.element);
+  });
+
+  it('sizes the panel from the dock top edge and updates it on expand', async () => {
+    const { mod, trigger } = await setup();
+    const panel = mod.openBottomBarPanel({ trigger, label: 'Share' });
+    const root = value('.bottom-bar');
+    panel.element.getBoundingClientRect = rect({ bottom: 640 });
+    mod.syncBottomBar();
+    expect(root.style.getPropertyValue('--bottom-bar-top')).toBe('640px');
+    panel.element.getBoundingClientRect = rect({ bottom: 480 });
+    mod.expandBottomBar({ trigger, label: 'Player', focus: false });
+    expect(root.style.getPropertyValue('--bottom-bar-top')).toBe('480px');
+    panel.close();
+    expect(root.style.getPropertyValue('--bottom-bar-top')).toBe('');
+  });
+
   it('announces outcomes politely', async () => {
     jest.useFakeTimers();
     const { mod } = await setup();
@@ -528,5 +616,64 @@ describe('scroll behaviour', () => {
     value('[data-bottom-bar-action="share"] button').focus();
     scrollTo(1200, mod);
     expect(root).toHaveClass('bottom-bar--visible');
+  });
+});
+
+describe('narrow layout', () => {
+  const read = (file) => readFileSync(join(process.cwd(), file), 'utf8');
+  const tokens = {};
+  [
+    'styles/lib/s2a-tokens-0.0.21/dev/tokens.primitives.css',
+    'styles/lib/s2a-tokens-0.0.21/dev/tokens.semantic.css',
+  ].forEach((file) => {
+    [...read(file).matchAll(/(--[\w-]+):\s*([^;]+);/g)].forEach(([, name, val]) => {
+      tokens[name] ??= val.trim();
+    });
+  });
+  const css = read('styles/features/bottom-bar.css');
+  const narrowAt = css.indexOf('@media (width < 22.5rem) {\n  .bottom-bar {');
+  const narrow = css.slice(narrowAt, css.indexOf('@media (prefers-reduced-motion', narrowAt));
+
+  /** Resolves a single length (px, rem or var()) to px. */
+  function px(expr) {
+    const v = expr.trim();
+    const ref = v.match(/^var\((--[\w-]+)(?:,\s*([^)]+))?\)$/);
+    if (ref) return px(tokens[ref[1]] ?? ref[2]);
+    if (v.endsWith('rem')) return parseFloat(v) * 16;
+    return parseFloat(v);
+  }
+  /** Value of `prop` inside the first `selector {` block of `source`. */
+  function decl(source, selector, prop) {
+    const at = source.indexOf(`${selector} {`);
+    const block = source.slice(at, source.indexOf('}', at));
+    return block.match(new RegExp(`\\s${prop}:\\s*([^;]+);`))[1];
+  }
+
+  it('fits React, Comment, Share, Listen and Try now at 320px with 44px targets', () => {
+    expect(narrowAt).toBeGreaterThan(-1);
+    const item = px(decl(css, ':root', '--bottom-bar-item-size'));
+    expect(item).toBe(44);
+    const rootPadding = px(decl(narrow, '.bottom-bar', 'padding-inline'));
+    const barPadding = px(css.match(/@media \(width < 22\.5rem\) \{\s*--bottom-bar-padding-inline:\s*([^;]+);/)[1]);
+    const gap = px(decl(narrow, '.bottom-bar__actions', 'gap'));
+    const separator = 1 + 2 * px(decl(narrow, '::after', 'margin-inline'));
+    const primaryPadding = px(decl(narrow, '.bottom-bar__action--primary', 'padding-inline'));
+    expect(decl(narrow, '.bottom-bar__icon', 'display')).toBe('none');
+    // "Try now" in bold at 16px, measured ~55px in Chromium; budget 0.62em per glyph.
+    const tryNow = Math.max(item, 2 * primaryPadding + 'Try now'.length * 0.62 * 16);
+    const actions = 4 * item + separator + tryNow + 4 * gap;
+    const total = 2 * rootPadding + 2 * barPadding + actions;
+    expect(total).toBeLessThanOrEqual(320);
+  });
+
+  it('keeps secondary labels as accessible names when icon-only', async () => {
+    const { mod } = await load({ meta: { ...ARTICLE, 'try-now-link': 'https://example.com/' }, path: '/playground/x' });
+    ['react', 'comment', 'share', 'listen'].forEach((id, i) => {
+      mod.registerBottomBarAction({ id, label: id[0].toUpperCase() + id.slice(1), order: 10 + i });
+    });
+    mod.default();
+    expect(actionIds()).toEqual(['react', 'comment', 'share', 'listen', 'try-now']);
+    expect(value('[data-bottom-bar-action="listen"] button')).toHaveAccessibleName('Listen');
+    expect(css).toMatch(/\.bottom-bar__action:not\(\.bottom-bar__action--primary\) \{\s*padding: 0;\s*\.bottom-bar__label \{\s*position: absolute;\s*clip-path: inset\(50%\)/);
   });
 });

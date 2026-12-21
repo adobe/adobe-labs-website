@@ -16,6 +16,10 @@
  * - `try-now`: Experiment and Sneak templates, only when `try-now-link`
  *   metadata is a safe http(s) URL. Omit it for unreleased work.
  *
+ * Below 22.5rem (360px) secondary actions stay icon-only at 44px and Try
+ * now drops its icon but keeps its label, so React, Comment, Share, Listen
+ * and Try now fit at 320px without overflow.
+ *
  * Other actions (React, Comment, Share, Listen, …) plug in from their own
  * feature modules through the public API below. Import it from
  * `/scripts/features/bottom-bar/bottom-bar.js`; registration can happen
@@ -59,13 +63,27 @@
  * unregistered or becomes unavailable. Its `onClose` teardown runs exactly
  * once however it closes (×, Escape, outside, replacement, owner removal).
  *
+ * Transactions: `openBottomBarPanel` and `expandBottomBar` build `content`
+ *   first and mount/focus only if that entry is still the current, open one
+ *   afterwards. If the builder closes it (or opens another panel), the call
+ *   returns `null`. If the builder throws, the entry is rolled back
+ *   (nothing mounted, launcher `aria-expanded="false"`), `onClose` runs
+ *   once, focus falls back to the launcher if it was lost, and the error is
+ *   rethrown.
+ *
  * `openBottomBarPanel({ trigger, owner, label, content, className,
- *   closeLabel, onClose })` → `{ element, body, close({ restoreFocus }) }`
+ *   closeLabel, focus, onClose })`
+ *   → `{ element, body, close({ restoreFocus }) }` | `null`
  *   Non-modal panel anchored above the bar (a low sheet on narrow screens).
- *   Moves focus into the panel and sets `aria-expanded` / `aria-controls`
- *   on its launcher. Closes on Escape or × (focus returns to the launcher),
- *   on outside pointer down or focus leaving the bar (focus stays put).
- *   Only one panel is open at a time.
+ *   Sets `aria-expanded` / `aria-controls` on its launcher. `focus`:
+ *   `'auto'` (default) focuses the panel; `'first'` focuses its first
+ *   control; `'none'` never moves focus (use for hover-opened previews).
+ *   Closes on × or Escape (focus returns to the launcher, except a `'none'`
+ *   panel, which restores focus only if focus was inside it), on outside
+ *   pointer down or focus leaving the bar (focus stays put). Its height is
+ *   capped by `--bottom-bar-top`, the live top edge of the bar stack
+ *   (expansion, toast, safe area, Back to top offset), updated on resize,
+ *   scroll and expand. Only one panel is open at a time.
  *   Handoff: opening a panel with a `trigger` inside the open panel (e.g.
  *   Share → Cite) replaces it; the launcher and owner are carried over, so
  *   closing the new panel returns focus to the original bar control. Any
@@ -73,7 +91,7 @@
  *   `content` is a Node or `(body, handle) => void`.
  *
  * `expandBottomBar({ trigger, owner, label, content, focus, onClose })`
- *   → `{ element, body, close({ restoreFocus }) }`
+ *   → `{ element, body, close({ restoreFocus }) }` | `null`
  *   Expands the bar itself with an inline region above the actions (e.g. the
  *   Listen player), so there is never a second floating bar. One at a time.
  *   `focus`: `'auto'` (default) moves focus to the first control in the
@@ -295,6 +313,22 @@ function isInside() {
     || state.root.contains(document.activeElement);
 }
 
+/**
+ * Publishes the dock's real top edge (below any open panel) as
+ * `--bottom-bar-top` so the panel's max height accounts for an expansion,
+ * the safe area and the Back to top offset. The root is never transformed,
+ * so the panel's bottom edge is the top of everything stacked under it.
+ */
+function syncPanelSpace() {
+  const element = state.panel?.element;
+  if (!element?.isConnected) {
+    state.root.style.removeProperty('--bottom-bar-top');
+    return;
+  }
+  const { bottom } = element.getBoundingClientRect();
+  if (bottom > 0) state.root.style.setProperty('--bottom-bar-top', `${Math.round(bottom)}px`);
+}
+
 /** Moves the bar up when the production Back to top control would overlap it. */
 function syncBackToTop() {
   const backToTop = document.querySelector('a.back-to-top');
@@ -342,6 +376,7 @@ export function syncBottomBar() {
   const revealed = inside || shortPage || (y > REVEAL_SCROLL && heroCleared);
   setVisible(revealed && !state.tucked);
   syncBackToTop();
+  syncPanelSpace();
 }
 
 function scheduleSync() {
@@ -440,6 +475,16 @@ function fillContent(body, content, handle) {
 }
 
 /**
+ * True when focus has been lost (it sits on `body` or a detached node).
+ *
+ * @returns {boolean}
+ */
+function focusLost() {
+  const active = document.activeElement;
+  return !active || active === document.body || !active.isConnected;
+}
+
+/**
  * @param {function} [onClose]
  * @param {string} kind
  */
@@ -483,7 +528,10 @@ function positionPanel(panel, launcher) {
 function closePanel(entry, { restoreFocus } = {}) {
   if (!entry || entry.closed) return;
   entry.closed = true;
-  if (state?.panel === entry) state.panel = null;
+  if (state?.panel === entry) {
+    state.panel = null;
+    state.root.style.removeProperty('--bottom-bar-top');
+  }
   const focusWasInside = entry.element.contains(document.activeElement);
   entry.element.remove();
   entry.launcher?.setAttribute('aria-expanded', 'false');
@@ -515,14 +563,18 @@ export function closeBottomBarPanel(options = {}) {
  *   content?: Node|function(HTMLElement, object): void,
  *   className?: string,
  *   closeLabel?: string,
+ *   focus?: 'auto'|'first'|'none',
  *   onClose?: function(): void,
- * }} options
+ * }} options `focus`: `'auto'` (default) focuses the panel, `'first'` its
+ *   first control, `'none'` leaves focus where it is (hover-opened panels).
  * @returns {{ element: HTMLElement, body: HTMLElement, close: function(object=): void }|null}
+ *   null when the bar is not ready or the panel was closed while rendering.
+ * @throws whatever `content` throws, after rolling the panel back.
  */
 export function openBottomBarPanel(options = {}) {
   if (!state) return null;
   const {
-    trigger, owner, label, content, className, closeLabel = 'Close', onClose,
+    trigger, owner, label, content, className, closeLabel = 'Close', onClose, focus = 'auto',
   } = options;
   const previous = state.panel;
   const handoff = Boolean(previous && trigger && previous.element.contains(trigger));
@@ -551,7 +603,7 @@ export function openBottomBarPanel(options = {}) {
   element.append(close, body);
 
   const entry = {
-    element, launcher, owner: ownerId, onClose, closed: false,
+    element, launcher, owner: ownerId, onClose, focus, closed: false,
   };
   const handle = { element, body, close: (opts) => closePanel(entry, opts) };
   close.addEventListener('click', () => closePanel(entry, { restoreFocus: true }));
@@ -560,8 +612,20 @@ export function openBottomBarPanel(options = {}) {
     closePanel(entry, { restoreFocus: false });
   };
 
+  // Transactional: mount only if the entry is still the open panel after
+  // its content renders. A throwing builder rolls back (teardown once).
   state.panel = entry;
-  fillContent(body, content, handle);
+  try {
+    fillContent(body, content, handle);
+  } catch (error) {
+    closePanel(entry, { restoreFocus: false });
+    if (focusLost()) focusFallback(launcher);
+    throw error;
+  }
+  if (entry.closed || state.panel !== entry) {
+    if (focusLost()) focusFallback(launcher);
+    return null;
+  }
   state.root.prepend(element);
   if (launcher) {
     launcher.setAttribute('aria-expanded', 'true');
@@ -571,7 +635,9 @@ export function openBottomBarPanel(options = {}) {
   state.tucked = false;
   syncBottomBar();
   positionPanel(element, launcher);
-  element.focus();
+  if (focus === 'first') (body.querySelector(FOCUSABLE) || element).focus();
+  else if (focus !== 'none') element.focus();
+  else if (focusLost()) focusFallback(launcher);
   return handle;
 }
 
@@ -611,6 +677,8 @@ function closeExpansion(entry, { restoreFocus } = {}) {
  * }} options `focus: 'auto'` (default) moves focus in only after keyboard
  *   activation.
  * @returns {{ element: HTMLElement, body: HTMLElement, close: function(object=): void }|null}
+ *   null when the bar is not ready or the expansion was closed while rendering.
+ * @throws whatever `content` throws, after rolling the expansion back.
  */
 export function expandBottomBar(options = {}) {
   if (!state) return null;
@@ -628,7 +696,17 @@ export function expandBottomBar(options = {}) {
   };
   const handle = { element, body: element, close: (opts) => closeExpansion(entry, opts) };
   state.expansion = entry;
-  fillContent(element, content, handle);
+  try {
+    fillContent(element, content, handle);
+  } catch (error) {
+    closeExpansion(entry, { restoreFocus: false });
+    if (focusLost()) focusFallback(trigger);
+    throw error;
+  }
+  if (entry.closed || state.expansion !== entry) {
+    if (focusLost()) focusFallback(trigger);
+    return null;
+  }
   state.bar.prepend(element);
   state.root.classList.add('bottom-bar--expanded');
   trigger?.setAttribute('aria-expanded', 'true');
@@ -974,13 +1052,15 @@ export default function initBottomBar({ doc = document } = {}) {
     }
   });
   root.addEventListener('focusout', () => window.setTimeout(scheduleSync, 0));
+  root.addEventListener('transitionend', scheduleSync);
   doc.addEventListener('focusin', onFocusIn);
   doc.addEventListener('pointerdown', () => { state.keyboard = false; }, true);
   doc.addEventListener('keydown', () => { state.keyboard = true; }, true);
   doc.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !state.panel || event.defaultPrevented) return;
+    const { panel } = state;
+    if (event.key !== 'Escape' || !panel || event.defaultPrevented) return;
     event.preventDefault();
-    closePanel(state.panel, { restoreFocus: true });
+    closePanel(panel, { restoreFocus: panel.focus === 'none' ? undefined : true });
   });
   window.addEventListener('scroll', scheduleSync, { passive: true });
   window.addEventListener('resize', scheduleSync);

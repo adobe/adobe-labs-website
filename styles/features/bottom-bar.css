@@ -20,6 +20,10 @@
     --bottom-bar-padding-inline: 0.375rem;
   }
 
+  @media (width < 22.5rem) {
+    --bottom-bar-padding-inline: var(--s2a-spacing-2xs);
+  }
+
   &[data-theme="dark"] {
     --bottom-bar-shadow: 0 0.25rem 1rem var(--s2a-color-transparent-black-48), 0 0 0 1px var(--s2a-color-transparent-white-16);
     --bottom-bar-hover-background: var(--s2a-color-transparent-white-12);
@@ -97,12 +101,19 @@ body.has-bottom-bar > footer::after {
   display: flex;
   align-items: center;
   gap: var(--s2a-spacing-2xs, 0.25rem);
+  min-inline-size: 0;
 }
 
 .bottom-bar__item {
   position: relative;
   display: flex;
   flex-shrink: 0;
+
+  /* Last-resort guard: only the labelled CTA may shrink (to a 44px target). */
+  &:has(> .bottom-bar__action--primary) {
+    flex-shrink: 1;
+    min-inline-size: var(--bottom-bar-item-size);
+  }
 }
 
 .bottom-bar__action {
@@ -143,9 +154,15 @@ body.has-bottom-bar > footer::after {
 }
 
 .bottom-bar__action--primary {
+  max-inline-size: 100%;
   background-color: var(--s2a-color-background-inverse);
   color: var(--s2a-color-content-inverse);
   font-weight: 700;
+
+  .bottom-bar__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
   &:hover {
     background-color: var(--color-button-background-primary-hover);
@@ -209,7 +226,9 @@ body.has-bottom-bar > footer::after {
   position: relative;
   box-sizing: border-box;
   inline-size: min(24rem, 100%);
-  max-block-size: min(32rem, calc(100dvh - var(--bottom-bar-reserve) - var(--nav-height)));
+
+  /* --bottom-bar-top: the dock's real top edge (expansion, safe area, Back to top), set by JS. */
+  max-block-size: min(32rem, calc(var(--bottom-bar-top, 100dvh - var(--bottom-bar-reserve)) - var(--nav-height, 0px) - var(--s2a-spacing-xs)));
   padding: var(--s2a-spacing-md);
   padding-inline-end: calc(var(--bottom-bar-item-size) + var(--s2a-spacing-xs));
   border-radius: var(--s2a-border-radius-xl, 1.5rem);
@@ -294,6 +313,33 @@ body.has-bottom-bar > footer::after {
 
   .bottom-bar__item--separator-after:not(:last-child)::after {
     margin-inline: var(--s2a-spacing-2xs, 0.25rem);
+  }
+}
+
+/*
+ * Narrow phones (320–359px): React, Comment, Share, Listen and Try now must
+ * fit with 44px targets. Secondary actions stay icon-only (accessible names
+ * unchanged), gaps collapse and Try now keeps its label but drops its icon.
+ */
+@media (width < 22.5rem) {
+  .bottom-bar {
+    padding-inline: var(--s2a-spacing-xs);
+  }
+
+  .bottom-bar__actions {
+    gap: 0;
+  }
+
+  .bottom-bar__item--separator-after:not(:last-child)::after {
+    margin-inline: 0.125rem;
+  }
+
+  .bottom-bar__action--primary {
+    padding-inline: var(--s2a-spacing-sm);
+
+    .bottom-bar__icon {
+      display: none;
+    }
   }
 }
 
