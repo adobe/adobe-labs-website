@@ -68,8 +68,10 @@
  *
  * Transactions: `openBottomBarPanel` and `expandBottomBar` reserve the slot
  *   for the incoming entry before the outgoing entry's `onClose` runs, then
- *   build `content`, then mount/focus only if the incoming entry still owns
- *   the slot. If the outgoing teardown or the builder closes it or opens
+ *   build `content`, then insert it and mount/focus only if the incoming
+ *   entry still owns the slot (rechecked after insertion, since custom
+ *   element callbacks can close it; listeners and `aria-expanded` are
+ *   wired only after that check). If the outgoing teardown or the builder closes it or opens
  *   another entry of the same kind, that newer entry wins and the call
  *   returns `null` (its `onClose` runs once; nothing is orphaned). If the
  *   builder throws, the entry is rolled back (nothing mounted, launcher
@@ -86,8 +88,12 @@
  *   control that can take focus (skipping hidden, disabled, inert,
  *   `display: none`, `visibility: hidden`, `tabindex="-1"`), else the
  *   panel; `'none'` never moves focus (use for hover-opened previews),
- *   unless the open itself removed the focused element (e.g. a handoff),
- *   in which case focus goes to the launcher.
+ *   unless the open detached the originally focused node (e.g. a handoff)
+ *   and focus is now on `body`, in which case it goes to the launcher.
+ *   `'first'` tries native targets too (summary, contenteditable, iframe,
+ *   media with controls, area) and keeps the first one where focus
+ *   actually lands. Only a mounted panel is dismissed when focus moves to
+ *   the page; a reserved incoming panel is not.
  *   Closes on × or Escape (focus returns to the launcher, except a `'none'`
  *   panel, which restores focus only if focus was inside it), on outside
  *   pointer down or focus leaving the bar (focus stays put). Its height is
@@ -460,17 +466,24 @@ export function holdBottomBarVisible(reason = 'hold') {
 
 /* ---------- Focus helpers ---------- */
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = [
+  'a[href]', 'area[href]', 'button', 'input:not([type="hidden"])', 'select', 'textarea',
+  'summary', 'iframe', 'audio[controls]', 'video[controls]',
+  '[contenteditable]:not([contenteditable="false"])', '[tabindex]',
+].join(', ');
 
 /**
- * True when `element` can take focus: not disabled, hidden, inert,
- * `display: none`, `visibility: hidden` or `tabindex="-1"`.
+ * True when `element` may take focus: not disabled, hidden, inert,
+ * `display: none`, `visibility: hidden` or an explicit negative tabindex.
+ * Native targets (summary, iframe, media controls …) are judged by the
+ * attribute, not `tabIndex`, which some engines under-report; `focusFirst`
+ * then verifies that focus actually landed.
  *
  * @param {HTMLElement} element
  * @returns {boolean}
  */
 function isFocusable(element) {
-  if (element.tabIndex < 0 || element.matches(':disabled')) return false;
+  if (Number(element.getAttribute('tabindex')) < 0 || element.matches(':disabled')) return false;
   if (element.closest('[inert], [hidden]')) return false;
   if (typeof element.checkVisibility === 'function') {
     return element.checkVisibility({ visibilityProperty: true });
@@ -483,13 +496,17 @@ function isFocusable(element) {
 }
 
 /**
- * First control inside `container` that can actually take focus.
+ * Focuses the first control inside `container` that actually takes focus:
+ * each candidate is focused and kept only if it became `activeElement`.
  *
  * @param {HTMLElement} container
- * @returns {HTMLElement|null}
+ * @returns {boolean} whether focus landed on a control
  */
-function firstFocusable(container) {
-  return [...container.querySelectorAll(FOCUSABLE)].find(isFocusable) || null;
+function focusFirst(container) {
+  return [...container.querySelectorAll(FOCUSABLE)].filter(isFocusable).some((candidate) => {
+    candidate.focus();
+    return document.activeElement === candidate;
+  });
 }
 
 /**
@@ -515,11 +532,7 @@ function focusFallback(preferred) {
     preferred.focus();
     return;
   }
-  const control = state.root.hidden ? null : firstFocusable(state.actions);
-  if (control) {
-    control.focus();
-    return;
-  }
+  if (!state.root.hidden && focusFirst(state.actions)) return;
   if (!state.main.hasAttribute('tabindex')) state.main.setAttribute('tabindex', '-1');
   state.main.focus({ preventScroll: true });
 }
@@ -537,27 +550,20 @@ function fillContent(body, content, handle) {
 }
 
 /**
- * True when focus has been lost (it sits on `body` or a detached node).
- *
- * @returns {boolean}
- */
-function focusLost() {
-  const active = document.activeElement;
-  return !active || active === document.body || !active.isConnected;
-}
-
-/**
  * Snapshot of focus at the start of an open. The returned function moves
- * focus to `preferred` (or a fallback) only if focus was somewhere real
- * before and has since been lost, i.e. the bar displaced it.
+ * focus to `preferred` (or a fallback) only if the originally focused node
+ * has since been detached and focus is now lost (on `body` or nowhere).
  *
  * @param {HTMLElement} [preferred]
  * @returns {function(): void}
  */
 function displacedFocusRestorer(preferred) {
-  const hadFocus = !focusLost();
+  const original = document.activeElement;
+  const real = Boolean(original) && original !== document.body;
   return () => {
-    if (hadFocus && focusLost()) focusFallback(preferred);
+    if (!real || original.isConnected) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === original) focusFallback(preferred);
   };
 }
 
@@ -712,7 +718,14 @@ export function openBottomBarPanel(options = {}) {
     restore();
     return null;
   }
+  // Inserting can run custom element callbacks that close or replace the
+  // panel; recheck before wiring listeners or launcher state.
   state.root.prepend(element);
+  if (!owns()) {
+    closePanel(entry, { restoreFocus: false });
+    restore();
+    return null;
+  }
   if (launcher) {
     launcher.setAttribute('aria-expanded', 'true');
     launcher.setAttribute('aria-controls', element.id);
@@ -721,9 +734,13 @@ export function openBottomBarPanel(options = {}) {
   state.tucked = false;
   syncBottomBar();
   positionPanel(element, launcher);
-  if (focus === 'first') (firstFocusable(body) || element).focus();
-  else if (focus !== 'none') element.focus();
-  else restore();
+  if (focus === 'first') {
+    if (!focusFirst(body)) element.focus();
+  } else if (focus !== 'none') {
+    element.focus();
+  } else {
+    restore();
+  }
   return handle;
 }
 
@@ -805,16 +822,18 @@ export function expandBottomBar(options = {}) {
     return null;
   }
   state.bar.prepend(element);
+  if (!owns()) {
+    closeExpansion(entry, { restoreFocus: false });
+    restore();
+    return null;
+  }
   state.root.classList.add('bottom-bar--expanded');
   trigger?.setAttribute('aria-expanded', 'true');
   state.tucked = false;
   syncBottomBar();
 
   if (focus === true || (focus === 'auto' && state.keyboard)) {
-    const first = firstFocusable(element);
-    if (first) {
-      first.focus();
-    } else {
+    if (!focusFirst(element)) {
       element.tabIndex = -1;
       element.focus();
     }
@@ -841,7 +860,8 @@ function onFocusIn(event) {
     scheduleSync();
     return;
   }
-  if (state.panel) closePanel(state.panel, { restoreFocus: false });
+  // Only a mounted panel is dismissed; a reserved incoming one is not.
+  if (state.panel?.element.isConnected) closePanel(state.panel, { restoreFocus: false });
   if (!state.visible || typeof target?.getBoundingClientRect !== 'function') return;
   const bar = state.bar.getBoundingClientRect();
   const box = target.getBoundingClientRect();

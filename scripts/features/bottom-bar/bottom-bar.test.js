@@ -1,7 +1,13 @@
+/* eslint-disable max-classes-per-file */
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
 const MODULE = './bottom-bar.js';
+
+let onConnected = () => {};
+customElements.define('bb-close-on-connect', class extends HTMLElement {
+  connectedCallback() { onConnected(this); }
+});
 
 /**
  * @param {Object<string, string>} meta
@@ -596,6 +602,70 @@ describe('panels', () => {
       trigger, label: 'Share', focus: 'first', content: (body) => { body.innerHTML = skipped; },
     });
     expect(document.activeElement).toBe(none.element);
+  });
+
+  it('does not dismiss a reserved panel when the outgoing teardown focuses the page', async () => {
+    const { mod, trigger } = await setup();
+    const link = value('main a');
+    mod.openBottomBarPanel({ trigger, label: 'A', onClose: () => link.focus() });
+    const next = mod.openBottomBarPanel({ trigger, label: 'B', focus: 'none' });
+    expect(next).not.toBeNull();
+    expect(next.element).toBeInTheDocument();
+    expect(document.activeElement).toBe(link);
+  });
+
+  it.each(['panel', 'expansion'])('%s: closing on insertion (connectedCallback) returns null without wiring', async (kind) => {
+    const { mod, trigger } = await setup();
+    const open = kind === 'panel' ? mod.openBottomBarPanel : mod.expandBottomBar;
+    const add = jest.spyOn(document, 'addEventListener');
+    const onClose = jest.fn();
+    const result = open({
+      trigger,
+      label: 'X',
+      onClose,
+      content: (body, handle) => {
+        onConnected = () => handle.close();
+        body.append(document.createElement('bb-close-on-connect'));
+      },
+    });
+    onConnected = () => {};
+    expect(result).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(value('.bottom-bar__panel, .bottom-bar__expansion')).not.toBeInTheDocument();
+    expect(value('.bottom-bar')).not.toHaveClass('bottom-bar--expanded');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(add.mock.calls.filter(([type]) => type === 'pointerdown')).toHaveLength(0);
+    add.mockRestore();
+  });
+
+  it("'none' restores focus only when the open detached the focused node", async () => {
+    const { mod, trigger } = await setup();
+    const link = value('main a');
+    link.focus();
+    mod.openBottomBarPanel({
+      trigger, label: 'A', focus: 'none', onClose: () => document.activeElement.blur(),
+    });
+    mod.openBottomBarPanel({ trigger, label: 'B', focus: 'none' });
+    expect(link).toBeInTheDocument();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("'first' includes native targets and keeps the first where focus lands", async () => {
+    const { mod, trigger } = await setup();
+    const panel = mod.openBottomBarPanel({
+      trigger,
+      label: 'Share',
+      focus: 'first',
+      content: (body) => {
+        body.innerHTML = '<button type="button">Stub</button><audio controls></audio><details><summary>More</summary></details>';
+        body.querySelector('button').focus = () => {};
+      },
+    });
+    expect(document.activeElement).toBe(panel.body.querySelector('summary'));
+    const editable = mod.openBottomBarPanel({
+      trigger, label: 'Note', focus: 'first', content: (body) => { body.innerHTML = '<div contenteditable="true">Edit</div>'; },
+    });
+    expect(document.activeElement).toBe(editable.body.querySelector('[contenteditable]'));
   });
 
   it('announces outcomes politely', async () => {
