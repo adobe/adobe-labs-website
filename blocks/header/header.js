@@ -60,15 +60,29 @@ let assistantModule;
  */
 const ASSISTANT_ENDPOINT_PREFIX = /^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
 
+/** Endpoint hostnames that are placeholders, not services. */
+const ASSISTANT_PLACEHOLDER_HOST = /^(?:tbd|todo|tbc|none|off|placeholder|endpoint|host|example)$/i;
+
 /**
- * `labs-assistant-endpoint` metadata when it has an allowed literal prefix,
- * else empty. Kept inline so the header never loads the assistant service.
+ * `labs-assistant-endpoint` metadata when it has an allowed literal prefix and
+ * parses to a URL with a real hostname, else empty. Kept inline so the header
+ * never loads the assistant service.
  *
  * @returns {string}
  */
 function getAssistantEndpointMeta() {
   const value = (getMetadata('labs-assistant-endpoint') || '').trim();
-  return ASSISTANT_ENDPOINT_PREFIX.test(value) ? value : '';
+  if (!ASSISTANT_ENDPOINT_PREFIX.test(value)) return '';
+  try {
+    const { hostname, username, password } = new URL(value);
+    if (username || password) return '';
+    if (['localhost', '127.0.0.1'].includes(hostname)) return value;
+    const labels = hostname.split('.');
+    if (labels.length < 2 || !labels.every(Boolean)) return '';
+    return ASSISTANT_PLACEHOLDER_HOST.test(labels[0]) ? '' : value;
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -585,8 +599,7 @@ function buildHeaderBar(data, icons) {
       <nav class="header__nav" id="header-nav" aria-label="Main">
         <ul class="header__list">${items}</ul>
       </nav>
-      ${data.assistantEndpoint ? `<button type="button" class="header__assistant" aria-haspopup="dialog" aria-expanded="false" aria-controls="ask-labs">${ASSISTANT_ICON}<span class="header__assistant-label">Ask Adobe Labs</span></button>` : ''}
-      ${cta}
+      ${data.assistantEndpoint ? `<button type="button" class="header__assistant" aria-haspopup="dialog" aria-expanded="false" aria-controls="ask-labs">${ASSISTANT_ICON}<span class="header__assistant-label">Ask Adobe Labs</span></button>\n      ` : ''}${cta}
     </div>
   `);
 }
@@ -908,12 +921,25 @@ function bindHeader(block) {
   }, { signal });
 
   const assistant = block.querySelector('.header__assistant');
+  let openRequest = 0;
+  // A later click, or focus moving elsewhere, cancels a pending open.
+  if (assistant) {
+    document.addEventListener('focusin', (event) => {
+      if (event.target !== assistant) openRequest += 1;
+    }, { signal });
+  }
   assistant?.addEventListener('click', async () => {
     closeDrawer(block);
     closePanels(block);
+    openRequest += 1;
+    const request = openRequest;
     try {
       assistantModule ??= import('../../scripts/features/ask-labs/ask-labs.js');
       const { openAskLabs } = await assistantModule;
+      // Don't open or steal focus if the header was replaced or the user moved on.
+      if (request !== openRequest || signal.aborted || !assistant.isConnected) return;
+      const active = document.activeElement;
+      if (active && active !== assistant && active !== document.body) return;
       openAskLabs({ launcher: assistant, endpoint: getAssistantEndpointMeta() });
     } catch {
       // Panel code failed to load; let the next click try again.

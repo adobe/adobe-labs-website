@@ -25,8 +25,11 @@ export const DEFAULT_TIMEOUT = 8000;
 /** Longest question sent to the service, matching the field's `maxlength`. */
 export const MAX_QUESTION_LENGTH = 200;
 
-/** Published page index used to verify citations. */
-export const INDEX_PATH = '/query-index.json';
+/**
+ * Published production page index used to verify citations. Always the
+ * production index, so preview-only pages never verify as published.
+ */
+export const INDEX_URL = 'https://labs.adobe.com/query-index.json';
 
 /** Most sources shown with one answer. */
 const MAX_SOURCES = 5;
@@ -38,11 +41,30 @@ const MAX_ANSWER_LENGTH = 4000;
 const INDEX_PAGE_SIZE = 500;
 const INDEX_MAX_PAGES = 20;
 
+/** Index load timeout, shorter than the request's so a slow index reads as unverified. */
+export const INDEX_TIMEOUT = 5000;
+
 /** The only origin citations may point at. */
 export const CANONICAL_ORIGIN = 'https://labs.adobe.com';
 
 /** Literal prefixes an endpoint must start with before it is parsed. */
 const ENDPOINT_PREFIX = /^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1)(?:[:/]|$))/;
+
+/** Hostnames that are placeholders, not services. */
+const PLACEHOLDER_HOST = /^(?:tbd|todo|tbc|none|off|placeholder|endpoint|host|example)$/i;
+
+/**
+ * Whether a parsed endpoint names a real host: a dotted hostname that isn't
+ * a placeholder word, or localhost / 127.0.0.1.
+ *
+ * @param {URL} url Parsed endpoint
+ * @returns {boolean}
+ */
+function hasRealHost({ hostname }) {
+  if (['localhost', '127.0.0.1'].includes(hostname)) return true;
+  const labels = hostname.split('.');
+  return labels.length > 1 && labels.every(Boolean) && !PLACEHOLDER_HOST.test(labels[0]);
+}
 
 /**
  * Failure from the assistant service.
@@ -73,7 +95,7 @@ export function getAssistantEndpoint(value = getMetadata(ENDPOINT_META)) {
   if (!ENDPOINT_PREFIX.test(raw)) return '';
   try {
     const url = new URL(raw);
-    if (url.username || url.password) return '';
+    if (url.username || url.password || !hasRealHost(url)) return '';
     if (url.protocol === 'https:') return url.href;
     if (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)) return url.href;
   } catch { /* not an absolute URL */ }
@@ -224,34 +246,41 @@ async function fetchJson(url, init) {
 let indexPromise;
 
 /**
- * Paths of published, indexable pages from `/query-index.json`. Drafts and
- * `noindex` pages are left out. A failed load isn't cached, so the next
- * answer tries again.
+ * Paths of published, indexable pages from the production
+ * `https://labs.adobe.com/query-index.json`. Drafts and `noindex` pages are
+ * left out. A failed load (including CORS on preview hosts) isn't cached, so
+ * the next answer tries again.
  *
- * @param {AbortSignal} [signal] Abort signal
+ * @param {number} [timeout] Load timeout in milliseconds
  * @returns {Promise<Set<string>>}
  */
-export function loadPublishedPaths(signal) {
+export function loadPublishedPaths(timeout = INDEX_TIMEOUT) {
   indexPromise ??= (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
     const paths = new Set();
     let offset = 0;
-    for (let page = 0; page < INDEX_MAX_PAGES; page += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      const json = await fetchJson(
-        `${INDEX_PATH}?offset=${offset}&limit=${INDEX_PAGE_SIZE}`,
-        { method: 'GET', signal },
-      );
-      const rows = Array.isArray(json?.data) ? json.data : null;
-      if (!rows) throw new AssistantError('invalid', 'Index has no data');
-      rows.forEach((row) => {
-        const path = typeof row?.path === 'string' ? row.path : '';
-        if (!path.startsWith('/') || /^\/drafts(\/|$)/.test(path)) return;
-        if (/noindex/i.test(String(row.robots || ''))) return;
-        paths.add(pathKey(path));
-      });
-      offset += rows.length;
-      const total = Number(json.total) || 0;
-      if (!rows.length || offset >= total) break;
+    try {
+      for (let page = 0; page < INDEX_MAX_PAGES; page += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        const json = await fetchJson(
+          `${INDEX_URL}?offset=${offset}&limit=${INDEX_PAGE_SIZE}`,
+          { method: 'GET', signal: controller.signal },
+        );
+        const rows = Array.isArray(json?.data) ? json.data : null;
+        if (!rows) throw new AssistantError('invalid', 'Index has no data');
+        rows.forEach((row) => {
+          const path = typeof row?.path === 'string' ? row.path : '';
+          if (!path.startsWith('/') || /^\/drafts(\/|$)/.test(path)) return;
+          if (/noindex/i.test(String(row.robots || ''))) return;
+          paths.add(pathKey(path));
+        });
+        offset += rows.length;
+        const total = Number(json.total) || 0;
+        if (!rows.length || offset >= total) break;
+      }
+    } finally {
+      clearTimeout(timer);
     }
     return paths;
   })();
@@ -275,7 +304,12 @@ export function resetPublishedPaths() {
 export async function verifySources(sources, signal) {
   let paths;
   try {
-    paths = await loadPublishedPaths(signal);
+    // The shared index load isn't tied to one request; Stop still ends this one.
+    paths = await new Promise((resolve, reject) => {
+      if (signal?.aborted) reject(new AssistantError('aborted'));
+      signal?.addEventListener('abort', () => reject(new AssistantError('aborted')), { once: true });
+      loadPublishedPaths().then(resolve, reject);
+    });
   } catch (error) {
     if (signal?.aborted) throw error;
     return [];

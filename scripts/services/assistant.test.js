@@ -5,6 +5,7 @@ import { getMetadata } from '../aem.js';
 import {
   AssistantError,
   DEFAULT_TIMEOUT,
+  INDEX_TIMEOUT,
   askAssistant,
   getAssistantEndpoint,
   normalizeResponse,
@@ -55,7 +56,7 @@ const INDEX = {
  */
 function serviceFetch(payload, index = INDEX) {
   return jest.fn(async (url) => {
-    if (String(url).startsWith('/query-index.json')) {
+    if (String(url).startsWith(`${LABS}/query-index.json?`)) {
       return typeof index === 'function' ? index() : jsonResponse(index);
     }
     return jsonResponse(payload);
@@ -102,6 +103,10 @@ describe('getAssistantEndpoint', () => {
     ['http://localhost.evil.example/ask', ''],
     ['http://127.0.0.1.evil.example/ask', ''],
     ['https://', ''],
+    ['https://tbd/ask', ''],
+    ['https://TBD', ''],
+    ['https://example/ask', ''],
+    ['https://placeholder.', ''],
     ['/api/ask', ''],
     ['api/ask', ''],
     ['TBD', ''],
@@ -220,7 +225,7 @@ describe('askAssistant', () => {
     expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' });
     expect(JSON.parse(init.body)).toEqual({ question: 'What is a Sneak?', scope: 'all', page: '/sneaks' });
     const [indexUrl, indexInit] = global.fetch.mock.calls[1];
-    expect(indexUrl).toMatch(/^\/query-index\.json\?/);
+    expect(indexUrl).toMatch(/^https:\/\/labs\.adobe\.com\/query-index\.json\?offset=0&limit=\d+$/);
     expect(indexInit).toMatchObject({ redirect: 'error', credentials: 'omit' });
   });
 
@@ -236,11 +241,27 @@ describe('askAssistant', () => {
     await expect(ask()).resolves.toEqual({ status: 'no-answer' });
   });
 
+  test('never uses the relative (preview) index', async () => {
+    global.fetch = serviceFetch(answered('/sneaks'));
+    await ask();
+    expect(global.fetch.mock.calls.some(([url]) => String(url).startsWith('/'))).toBe(false);
+  });
+
+  test('times out a hanging index load → no-answer', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn((url, init) => (String(url).startsWith(`${LABS}/query-index.json`)
+      ? hangingFetch()(url, init)
+      : Promise.resolve(jsonResponse(answered('/sneaks')))));
+    const pending = ask();
+    await jest.advanceTimersByTimeAsync(INDEX_TIMEOUT);
+    await expect(pending).resolves.toEqual({ status: 'no-answer' });
+  });
+
   test('loads the index once and reuses it', async () => {
     global.fetch = serviceFetch(answered('/sneaks'));
     await ask();
     await ask();
-    const indexCalls = global.fetch.mock.calls.filter(([url]) => url.startsWith('/query-index.json'));
+    const indexCalls = global.fetch.mock.calls.filter(([url]) => url.startsWith(`${LABS}/query-index.json`));
     expect(indexCalls).toHaveLength(1);
   });
 
@@ -257,6 +278,7 @@ describe('askAssistant', () => {
     ['fails', () => jsonResponse({}, { status: 500 })],
     ['is HTML', () => jsonResponse({}, { type: 'text/html' })],
     ['redirects', () => jsonResponse(INDEX, { redirected: true })],
+    ['is blocked by CORS', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['has no rows', () => jsonResponse({ total: 0 })],
   ])('when the index %s, citations are unverified → no-answer, and it retries later', async (label, index) => {
     global.fetch = serviceFetch(answered('/sneaks'), index);
