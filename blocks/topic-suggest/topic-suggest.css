@@ -7,10 +7,15 @@
 }
 
 .topic-suggest__form {
-  display: grid;
-  gap: var(--s2a-spacing-xs);
+  display: flex;
+  position: relative;
+  flex-direction: column;
   max-inline-size: 36rem;
   margin: 0;
+}
+
+.topic-suggest__form > * + * {
+  margin-block-start: var(--s2a-spacing-xs);
 }
 
 .topic-suggest__label {
@@ -78,15 +83,15 @@
   line-height: var(--s2a-typography-line-height-body-sm);
 }
 
-.topic-suggest__message:empty {
-  display: none;
+/* Live region stays mounted while empty; only its spacing collapses. */
+.topic-suggest__form > .topic-suggest__message:empty {
+  margin: 0;
 }
 
 .topic-suggest__message--error {
   color: var(--s2a-color-content-utility-error);
 }
 
-.topic-suggest__message--info,
 .topic-suggest__note {
   color: var(--s2a-color-content-subtle);
 }

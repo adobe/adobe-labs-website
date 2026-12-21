@@ -9,6 +9,18 @@ jest.mock('../../scripts/aem.js', () => ({
 
 const ENDPOINT = 'https://example.com/topic-suggestions';
 
+function response(body = { ok: true }, {
+  ok = true, redirected = false, type = 'basic', contentType = 'application/json',
+} = {}) {
+  return {
+    ok,
+    redirected,
+    type,
+    headers: new Headers({ 'content-type': contentType }),
+    json: async () => (typeof body === 'string' ? JSON.parse(body) : body),
+  };
+}
+
 function createBlock(rows = [['Endpoint', ENDPOINT]]) {
   const block = document.createElement('div');
   block.className = 'topic-suggest';
@@ -29,7 +41,7 @@ function submit(block, value) {
 beforeEach(() => {
   document.body.innerHTML = '';
   getMetadata.mockReturnValue('');
-  window.fetch = jest.fn(async () => ({ ok: true }));
+  window.fetch = jest.fn(async () => response());
 });
 
 describe('topic-suggest block', () => {
@@ -135,14 +147,16 @@ describe('topic-suggest block', () => {
     const button = within(block).getByRole('button', { name: 'Add' });
 
     expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(input).toBeDisabled();
     expect(within(block).getByRole('status')).toHaveTextContent('Sending your suggestion.');
     expect(block.querySelector('.topic-suggest__note')).not.toBeVisible();
 
     const [url, options] = window.fetch.mock.calls[0];
     expect(url).toBe(ENDPOINT);
+    expect(options).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' });
     expect(JSON.parse(options.body)).toEqual({ topic: 'How sound designers use AI', page: '/' });
 
-    resolve({ ok: true });
+    resolve(response());
     await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Thanks for suggesting a research topic.'));
     expect(input).toHaveValue('');
     expect(button).not.toHaveAttribute('aria-busy');
@@ -162,7 +176,7 @@ describe('topic-suggest block', () => {
   });
 
   it('keeps the text and shows a recoverable error when the service fails', async () => {
-    window.fetch = jest.fn(async () => ({ ok: false }));
+    window.fetch = jest.fn(async () => response({ error: 'down' }, { ok: false }));
     const block = createBlock();
     decorate(block);
 
@@ -171,11 +185,11 @@ describe('topic-suggest block', () => {
     await waitFor(() => expect(within(block).getByRole('alert')).toHaveTextContent('We couldn’t send your suggestion.'));
     expect(input).toHaveValue('Sound design');
     expect(input).not.toHaveAttribute('aria-invalid');
-    expect(input.readOnly).toBe(false);
+    expect(input).toBeEnabled();
     expect(within(block).getByRole('status')).toBeEmptyDOMElement();
     expect(block.querySelector('.topic-suggest__note')).not.toBeVisible();
 
-    window.fetch = jest.fn(async () => ({ ok: true }));
+    window.fetch = jest.fn(async () => response());
     within(block).getByRole('button', { name: 'Add' }).click();
     await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Thanks for suggesting a research topic.'));
     expect(within(block).getByRole('alert')).toBeEmptyDOMElement();
@@ -190,6 +204,74 @@ describe('topic-suggest block', () => {
 
     await waitFor(() => expect(within(block).getByRole('alert')).toHaveTextContent('We couldn’t send your suggestion.'));
   });
+  it.each(['TBD', 'off', '/api/topics', 'example.com/topics'])('treats the placeholder endpoint "%s" as unavailable', (value) => {
+    const block = createBlock([['Endpoint', value]]);
+    decorate(block);
+
+    expect(within(block).getByRole('textbox')).toBeDisabled();
+    expect(within(block).getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(block.dataset.state).toBe('unavailable');
+  });
+
+  it('keeps the alert and status regions mounted and exposed while empty', () => {
+    const block = createBlock();
+    decorate(block);
+
+    const alert = within(block).getByRole('alert');
+    const status = within(block).getByRole('status');
+    expect(alert).toBeEmptyDOMElement();
+    expect(alert).toBeVisible();
+    expect(alert).not.toHaveAttribute('hidden');
+    expect(status).not.toHaveAttribute('hidden');
+  });
+
+  it.each([
+    ['a redirect', () => response({ ok: true }, { redirected: true })],
+    ['an opaque redirect', () => response({ ok: true }, { ok: false, type: 'opaqueredirect' })],
+    ['an HTML 200', () => response('<html></html>', { contentType: 'text/html' })],
+    ['a JSON body with ok: false', () => response({ ok: false })],
+    ['a JSON body with an error', () => response({ error: 'rejected' })],
+    ['an unparseable JSON body', () => response('not json')],
+  ])('announces failure and keeps the text for %s', async (_, makeResponse) => {
+    window.fetch = jest.fn(async () => makeResponse());
+    const block = createBlock();
+    decorate(block);
+
+    const input = submit(block, 'Sound design');
+
+    await waitFor(() => expect(within(block).getByRole('alert')).toHaveTextContent('We couldn’t send your suggestion.'));
+    expect(input).toHaveValue('Sound design');
+    expect(input).toBeEnabled();
+    expect(block.querySelector('.topic-suggest__note')).not.toBeVisible();
+  });
+
+  it('returns focus to the field after a submit started from inside the block', async () => {
+    const block = createBlock();
+    decorate(block);
+    const input = within(block).getByRole('textbox');
+    input.focus();
+
+    submit(block, 'Sound design');
+
+    await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Thanks'));
+    expect(input).toHaveFocus();
+  });
+
+  it('leaves focus alone when the visitor has moved elsewhere', async () => {
+    let resolve;
+    window.fetch = jest.fn(() => new Promise((r) => { resolve = r; }));
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    const block = createBlock();
+    decorate(block);
+
+    submit(block, 'Sound design');
+    outside.focus();
+    resolve(response());
+
+    await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Thanks'));
+    expect(outside).toHaveFocus();
+  });
 });
 
 describe('topic-suggest service', () => {
@@ -198,6 +280,9 @@ describe('topic-suggest service', () => {
     expect(resolveEndpoint('http://example.com/x')).toBe('');
     expect(resolveEndpoint('http://localhost:3000/x')).toBe('http://localhost:3000/x');
     expect(resolveEndpoint('')).toBe('');
+    expect(resolveEndpoint('TBD')).toBe('');
+    expect(resolveEndpoint('OFF')).toBe('');
+    expect(resolveEndpoint('//example.com/x')).toBe('');
   });
 
   it('aborts and reports failure after the timeout', async () => {

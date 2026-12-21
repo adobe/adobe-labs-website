@@ -142,10 +142,10 @@ export default function decorate(block) {
     block.dataset.state = 'unavailable';
     input.disabled = true;
     button.disabled = true;
-    message.removeAttribute('role');
-    message.classList.add('topic-suggest__message--info');
-    message.textContent = copy.unavailable;
-    input.setAttribute('aria-describedby', message.id);
+    note.id = `${id}-note`;
+    note.textContent = copy.unavailable;
+    note.hidden = false;
+    input.setAttribute('aria-describedby', note.id);
     return;
   }
 
@@ -175,6 +175,7 @@ export default function decorate(block) {
   });
 
   let submitting = false;
+  let requestToken = 0;
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (submitting) return;
@@ -188,16 +189,20 @@ export default function decorate(block) {
     }
 
     submitting = true;
+    requestToken += 1;
+    const token = requestToken;
+    const focusWasInside = block.contains(document.activeElement);
     showMessage('');
     status.textContent = copy.sending;
-    input.readOnly = true;
+    input.disabled = true;
     button.setAttribute('aria-busy', 'true');
     button.setAttribute('aria-disabled', 'true');
 
     const ok = await submitTopic(endpoint, topic);
+    if (token !== requestToken || !block.isConnected) return;
 
     submitting = false;
-    input.readOnly = false;
+    input.disabled = false;
     button.removeAttribute('aria-busy');
     button.removeAttribute('aria-disabled');
 
@@ -214,5 +219,10 @@ export default function decorate(block) {
       status.textContent = '';
       showMessage(copy.error);
     }
+
+    // Disabling the field can drop focus to <body>; restore it only if it was ours.
+    const { activeElement } = document;
+    const focusLost = !activeElement || activeElement === document.body;
+    if (block.contains(activeElement) || (focusWasInside && focusLost)) input.focus();
   });
 }

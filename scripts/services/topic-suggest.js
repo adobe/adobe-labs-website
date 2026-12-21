@@ -10,15 +10,17 @@ export const SUBMIT_TIMEOUT_MS = 8000;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 /**
- * Accepts https URLs, plus http on localhost for local testing.
+ * Requires an explicit absolute https URL (http only on localhost). Relative
+ * strings are never resolved against the page, so placeholders such as `TBD`
+ * or `off` leave the feature unavailable.
  * @param {string} value Authored endpoint
- * @returns {string} Absolute URL, or `''` when missing or unsafe
+ * @returns {string} Absolute URL, or `''` when missing, a placeholder or unsafe
  */
 export function resolveEndpoint(value) {
   const raw = String(value || '').trim();
-  if (!raw) return '';
+  if (!raw || raw.toLowerCase() === 'off' || !/^https?:\/\//i.test(raw)) return '';
   try {
-    const url = new URL(raw, window.location.href);
+    const url = new URL(raw);
     if (url.protocol === 'https:') return url.href;
     if (url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname)) return url.href;
   } catch {
@@ -36,7 +38,24 @@ export function normalizeTopic(value) {
 }
 
 /**
- * Posts a topic. Resolves true only when the service answers with a 2xx.
+ * Proposed contract, to be confirmed with the service owner: delivery is
+ * confirmed only by a non-redirected 2xx JSON response whose body parses and
+ * does not report `ok: false` or an `error`.
+ * @param {Response} resp
+ * @returns {Promise<boolean>}
+ */
+async function confirmsDelivery(resp) {
+  if (!resp?.ok || resp.redirected || resp.type === 'opaqueredirect') return false;
+  const type = resp.headers?.get?.('content-type') || '';
+  if (!type.toLowerCase().includes('application/json')) return false;
+  const body = await resp.json();
+  if (!body || typeof body !== 'object') return false;
+  return body.ok !== false && !body.error;
+}
+
+/**
+ * Posts a topic. Resolves true only when the service confirms delivery.
+ * Redirects, non-JSON bodies, network errors and timeouts resolve false.
  * @param {string} endpoint Resolved endpoint URL
  * @param {string} topic Normalized topic
  * @param {{ timeout?: number }} [options]
@@ -50,11 +69,12 @@ export async function submitTopic(endpoint, topic, { timeout = SUBMIT_TIMEOUT_MS
     const resp = await fetch(endpoint, {
       method: 'POST',
       credentials: 'omit',
-      headers: { 'Content-Type': 'application/json' },
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ topic, page: window.location.pathname }),
       signal: controller.signal,
     });
-    return Boolean(resp?.ok);
+    return await confirmsDelivery(resp);
   } catch {
     return false;
   } finally {
