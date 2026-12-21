@@ -66,8 +66,9 @@
     font-size: var(--s2a-typography-font-size-body-sm);
     line-height: var(--s2a-typography-line-height-body-sm);
 
+    /* Live region: stays mounted and exposed while empty. */
     &:empty {
-      display: none;
+      margin: 0;
     }
   }
 
@@ -287,8 +288,9 @@
     color: var(--s2a-color-content-default);
     font-size: var(--s2a-typography-font-size-body-sm);
 
+    /* Alert stays mounted while empty; cancel the grid gap it would add. */
     &:empty {
-      display: none;
+      margin-block-start: calc(-1 * var(--s2a-spacing-xs));
     }
   }
 

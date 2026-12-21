@@ -45,6 +45,20 @@ export function searchWords(value) {
     .filter((word) => word.length > 2 && !STOP_WORDS.has(word));
 }
 
+/**
+ * Terms to match. Falls back to the whole trimmed query when every word is
+ * short or a stop word (for example "AI"), so a nonempty search always filters.
+ *
+ * @param {string} value Raw search text
+ * @returns {string[]} Empty only when the field is empty
+ */
+export function searchTerms(value) {
+  const words = searchWords(value);
+  if (words.length) return words;
+  const query = value.trim().toLowerCase();
+  return query ? [query] : [];
+}
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -176,31 +190,57 @@ function setupAsk({
   const error = dialog.querySelector('.faq__error');
   const formStatus = dialog.querySelector('.faq__form-status');
   const send = dialog.querySelector('.faq__send');
-  let submitting = false;
+  // Each open or search change starts a new session; responses from an
+  // older session are ignored so they cannot clobber the current draft.
+  let session = 0;
+  let pendingSession = -1;
   let failedDraft = '';
 
+  const focusInside = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || block.contains(active);
+  };
+  const setPending = (pending) => {
+    field.readOnly = pending;
+    if (pending) {
+      field.setAttribute('aria-disabled', 'true');
+      send.setAttribute('aria-busy', 'true');
+      send.setAttribute('aria-disabled', 'true');
+    } else {
+      field.removeAttribute('aria-disabled');
+      send.removeAttribute('aria-busy');
+      send.removeAttribute('aria-disabled');
+    }
+  };
   const clearError = () => {
     error.textContent = '';
     field.removeAttribute('aria-invalid');
   };
-  const showError = (message) => {
+  const showError = (message, moveFocus = true) => {
     error.textContent = message;
     field.setAttribute('aria-invalid', 'true');
-    field.focus();
+    if (moveFocus) field.focus();
+  };
+  const newSession = () => {
+    session += 1;
+    pendingSession = -1;
+    setPending(false);
+    formStatus.textContent = '';
   };
 
   askButton.addEventListener('click', () => {
+    newSession();
     confirmation.textContent = '';
     clearError();
-    formStatus.textContent = '';
     field.value = failedDraft || input.value.trim();
+    send.textContent = failedDraft ? COPY.retry : COPY.send;
     dialog.showModal();
     field.focus();
   });
 
   dialog.querySelector('.faq__dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
-    if (!askButton.hidden) askButton.focus();
+    if (!askButton.hidden && focusInside()) askButton.focus();
   });
   field.addEventListener('input', () => {
     if (field.value.trim()) clearError();
@@ -208,37 +248,39 @@ function setupAsk({
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (submitting) return;
+    if (pendingSession === session) return;
     const question = field.value.trim();
     if (!question) {
       showError(COPY.empty);
       return;
     }
-    submitting = true;
+    const token = session;
+    pendingSession = token;
     clearError();
+    setPending(true);
     formStatus.textContent = COPY.sending;
-    send.setAttribute('aria-busy', 'true');
-    send.setAttribute('aria-disabled', 'true');
     const ok = await sendFaqQuestion(endpoint, question);
-    submitting = false;
-    send.removeAttribute('aria-busy');
-    send.removeAttribute('aria-disabled');
+    if (token !== session) return;
+    pendingSession = -1;
+    setPending(false);
     formStatus.textContent = '';
     if (!ok) {
       failedDraft = question;
       send.textContent = COPY.retry;
-      showError(COPY.failed);
+      if (dialog.open) showError(COPY.failed, focusInside());
+      else confirmation.textContent = COPY.failed;
       return;
     }
     failedDraft = '';
     send.textContent = COPY.send;
     field.value = '';
-    dialog.close();
+    if (dialog.open) dialog.close();
     confirmation.textContent = COPY.thanks;
   });
 
   return {
     reset: () => {
+      newSession();
       confirmation.textContent = '';
       failedDraft = '';
       send.textContent = COPY.send;
@@ -313,7 +355,7 @@ export default function decorate(block) {
 
   let lastKey = '';
   input.addEventListener('input', () => {
-    const words = searchWords(input.value);
+    const words = searchTerms(input.value);
     const key = words.join(' ');
     ask?.reset();
     if (key === lastKey) return;
