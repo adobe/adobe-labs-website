@@ -6,6 +6,7 @@ import {
   buildArticlePreFooter,
   buildAuthorByline,
   buildPlayIcon,
+  canShowAuthorCredits,
   ensureSkipLink,
   ensureArticleBackToTop,
   decorateArticleSections,
@@ -13,6 +14,7 @@ import {
   decorateVisuallyHiddenHeadings,
   formatCardDate,
   getAuthoredCells,
+  getAuthorCreditRows,
   getSection,
   getSectionFromPath,
   isArticleDetailPage,
@@ -1077,6 +1079,77 @@ describe('buildAuthorByline', () => {
 
     expect(buildAuthorByline()).not.toBe(buildAuthorByline());
   });
+
+  it('prefers words-by metadata over author', () => {
+    mockTemplate('article', { 'words-by': 'Avery Cole', author: 'Adobe Labs' });
+
+    expect(buildAuthorByline()).toHaveTextContent('Words by:Avery Cole');
+  });
+
+  it('links only names that have an approved author entry', () => {
+    getMetadata.mockReturnValue('Avery Cole, Jordan Finch');
+
+    const byline = buildAuthorByline(new Set(['Avery Cole']));
+
+    const links = within(byline).getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent('Avery Cole');
+    expect(links[0]).toHaveAttribute('href', '#author-avery-cole');
+    expect(byline).toHaveTextContent('Jordan Finch');
+  });
+});
+
+describe('getAuthorCreditRows', () => {
+  function createCreditsBlock(rows) {
+    const block = document.createElement('div');
+    block.className = 'about-the-authors';
+    block.innerHTML = rows.map((cells) => `<div>${cells.map((c) => `<div>${c}</div>`).join('')}</div>`).join('');
+    return block;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('keeps only credited rows, in credit order, with the approved spelling', () => {
+    mockTemplate('article', { 'words-by': 'Jordan Finch, Avery Cole' });
+    const block = createCreditsBlock([
+      ['avery cole', 'Researcher'],
+      ['Unverified Person', 'Co-author'],
+      ['Jordan Finch', 'Design researcher'],
+    ]);
+
+    const rows = getAuthorCreditRows(block);
+
+    expect(rows.map(({ name, id }) => [name, id])).toEqual([
+      ['Jordan Finch', 'author-jordan-finch'],
+      ['Avery Cole', 'author-avery-cole'],
+    ]);
+  });
+
+  it('returns nothing without approved credits or a block', () => {
+    mockTemplate('article');
+
+    expect(getAuthorCreditRows(createCreditsBlock([['Avery Cole']]))).toEqual([]);
+    expect(getAuthorCreditRows(null)).toEqual([]);
+  });
+});
+
+describe('canShowAuthorCredits', () => {
+  afterEach(() => window.history.replaceState({}, '', '/'));
+
+  it('allows article pages outside Sneaks and Playground', () => {
+    mockTemplate('article');
+    window.history.replaceState({}, '', '/research/sample');
+    expect(canShowAuthorCredits()).toBe(true);
+
+    window.history.replaceState({}, '', '/sneaks/sample');
+    expect(canShowAuthorCredits()).toBe(false);
+
+    mockTemplate('');
+    window.history.replaceState({}, '', '/research/sample');
+    expect(canShowAuthorCredits()).toBe(false);
+  });
 });
 
 describe('buildArticleAuthorMeta', () => {
@@ -1129,6 +1202,22 @@ describe('buildArticleAuthorMeta', () => {
     expect(body.firstElementChild).not.toHaveClass('article-meta');
     expect(body.firstElementChild.className).toBe('');
     expect(body.querySelector('.article-meta').tagName).toBe('ASIDE');
+  });
+
+  it('links byline names to approved About the authors entries', () => {
+    mockTemplate('article', { 'words-by': 'Avery Cole, Jordan Finch' });
+    const only = createSection();
+    only.innerHTML = '<div class="about-the-authors"><div><div>Avery Cole</div><div>Researcher</div></div></div>';
+    const main = document.createElement('main');
+    main.append(only);
+    document.body.append(main);
+
+    buildArticleAuthorMeta(main);
+
+    main.querySelectorAll('.article-meta').forEach((meta) => {
+      const links = within(meta).getAllByRole('link');
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(['#author-avery-cole']);
+    });
   });
 
   it('places both the top and bottom meta in the only section when there is no hero', () => {

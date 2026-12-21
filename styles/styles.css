@@ -844,6 +844,18 @@ main:focus-visible::after {
   color: var(--s2a-color-content-default);
 }
 
+/* Names link to their About the authors entry only when one is approved. */
+.article-meta__author-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+
+  &:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
 .article-meta__author-list {
   display: flex;
   flex-wrap: wrap;

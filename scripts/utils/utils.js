@@ -640,16 +640,68 @@ function hiddenArticleMetaPositions() {
 }
 
 /**
- * Author names from page `author` metadata (comma-separated for multiple
- * authors). An empty field yields no names, so the byline is omitted.
+ * Approved article credits: page `words-by` metadata, falling back to
+ * `author` (comma-separated for multiple authors). An empty field yields no
+ * names, so the byline and author credits are omitted.
  *
  * @returns {string[]}
  */
-function getAuthorNames() {
-  return getMetadata('author')
+export function getAuthorNames() {
+  return (getMetadata('words-by') || getMetadata('author'))
     .split(',')
     .map((name) => name.trim())
     .filter(Boolean);
+}
+
+export const AUTHOR_CREDITS_BLOCK = 'about-the-authors';
+
+// Section detail pages that never show an author credits block.
+const NO_AUTHOR_CREDITS_SECTIONS = ['sneaks', 'playground'];
+
+/**
+ * Fragment id of a credited author's entry in the About the authors block.
+ *
+ * @param {string} name Author name
+ * @returns {string}
+ */
+export function getAuthorCreditId(name) {
+  return `author-${toClassName(name)}`;
+}
+
+/**
+ * Whether this page may show the About the authors block: article detail
+ * pages only, never Sneaks or Playground (experiment) detail pages.
+ *
+ * @returns {boolean}
+ */
+export function canShowAuthorCredits() {
+  if (!isArticleDetailPage()) return false;
+  const section = getSectionFromPath(window.location.pathname);
+  return !NO_AUTHOR_CREDITS_SECTIONS.includes(section?.slug);
+}
+
+/**
+ * Authored About the authors rows that match an approved credit, in credit
+ * order. Each row is `name | role, affiliation | bio | photo`; a row whose
+ * name is not credited in page metadata is dropped, and the approved
+ * spelling from metadata is used. Reads the raw authored table, so it works
+ * both before and at block decoration.
+ *
+ * @param {Element} [block] Raw `.about-the-authors` block
+ * @returns {{ name: string, id: string, cells: Element[] }[]}
+ */
+export function getAuthorCreditRows(block) {
+  if (!block) return [];
+  const rows = new Map();
+  [...block.children].forEach((row) => {
+    const cells = [...row.children];
+    const key = toClassName(getCellText(cells[0]));
+    if (key && !rows.has(key)) rows.set(key, cells);
+  });
+
+  return getAuthorNames()
+    .filter((name) => rows.has(toClassName(name)))
+    .map((name) => ({ name, id: getAuthorCreditId(name), cells: rows.get(toClassName(name)) }));
 }
 
 /**
@@ -675,21 +727,31 @@ function buildAuthorImage(name) {
 }
 
 /**
- * One author entry: an optional photo followed by the author's name.
- * Author information is not a link.
+ * One author entry: an optional photo followed by the author's name. The
+ * name links to the author's About the authors entry only when that entry
+ * exists; otherwise it is plain text.
  *
  * @param {string} name Author name
  * @param {string} tagName `li` inside a list, `div` for a lone author
+ * @param {Set<string>} linkedNames Names with an About the authors entry
  * @returns {HTMLElement}
  */
-function buildAuthorItem(name, tagName) {
+function buildAuthorItem(name, tagName, linkedNames) {
   const item = document.createElement(tagName);
   item.className = 'article-meta__author';
   item.append(buildAuthorImage(name));
 
   const label = document.createElement('span');
   label.className = 'article-meta__author-name';
-  label.textContent = name;
+  if (linkedNames.has(name)) {
+    const link = document.createElement('a');
+    link.className = 'article-meta__author-link';
+    link.href = `#${getAuthorCreditId(name)}`;
+    link.textContent = name;
+    label.append(link);
+  } else {
+    label.textContent = name;
+  }
   item.append(label);
 
   return item;
@@ -700,9 +762,11 @@ function buildAuthorItem(name, tagName) {
  * Returns null when no author is authored, and a new element on every
  * other call so it can be placed in both meta sections of an article.
  *
+ * @param {Set<string>} [linkedNames] Names to link to their About the
+ * authors entry (see `getAuthorCreditRows`)
  * @returns {HTMLDivElement|null}
  */
-export function buildAuthorByline() {
+export function buildAuthorByline(linkedNames = new Set()) {
   const names = getAuthorNames();
   if (!names.length) return null;
 
@@ -718,7 +782,7 @@ export function buildAuthorByline() {
   const isList = names.length > 1;
   const list = document.createElement(isList ? 'ul' : 'div');
   list.className = 'article-meta__author-list';
-  names.forEach((name) => list.append(buildAuthorItem(name, isList ? 'li' : 'div')));
+  names.forEach((name) => list.append(buildAuthorItem(name, isList ? 'li' : 'div', linkedNames)));
   byline.append(list);
 
   return byline;
@@ -766,11 +830,12 @@ function createArticleMetaElement(position) {
  * `article-meta--top`/`article-meta--bottom` so CSS can target just one
  * (e.g. the narrow-viewport two-line byline applies to the top instance
  * only).
+ * @param {Set<string>} [linkedNames] Names to link to their author entry
  * @returns {HTMLDivElement}
  */
-function buildArticleMeta(position) {
+function buildArticleMeta(position, linkedNames) {
   const meta = createArticleMetaElement(position);
-  const byline = buildAuthorByline();
+  const byline = buildAuthorByline(linkedNames);
   if (byline) meta.append(byline);
 
   const wrapper = document.createElement('div');
@@ -787,9 +852,10 @@ function buildArticleMeta(position) {
  * element instead, so it still renders rather than being silently dropped.
  *
  * @param {Element[]} sections `main`'s direct children
+ * @param {Set<string>} linkedNames Names to link to their author entry
  */
-function insertTopArticleMeta(sections) {
-  const node = buildArticleMeta('top');
+function insertTopArticleMeta(sections, linkedNames) {
+  const node = buildArticleMeta('top', linkedNames);
   const hero = sections.flatMap((section) => [...section.querySelectorAll('.hero')])[0];
   if (!hero) {
     sections[0]?.prepend(node);
@@ -807,6 +873,7 @@ function insertTopArticleMeta(sections) {
 
 /**
  * Adds the author byline to the top and bottom of an article's content.
+ * Names with an approved About the authors entry link to it.
  * No-op when `main` is detached or the page is not an article detail.
  *
  * @param {Element} main The page's main element
@@ -818,12 +885,17 @@ export function buildArticleAuthorMeta(main) {
   const sections = [...main.children];
   if (!sections.length) return;
 
+  const creditsBlock = canShowAuthorCredits()
+    ? main.querySelector(`.${AUTHOR_CREDITS_BLOCK}`)
+    : null;
+  const linkedNames = new Set(getAuthorCreditRows(creditsBlock).map(({ name }) => name));
+
   const hidden = hiddenArticleMetaPositions();
   if (!hidden.has('top')) {
-    insertTopArticleMeta(sections);
+    insertTopArticleMeta(sections, linkedNames);
   }
   if (!hidden.has('bottom')) {
-    sections[sections.length - 1].append(buildArticleMeta('bottom'));
+    sections[sections.length - 1].append(buildArticleMeta('bottom', linkedNames));
   }
 }
 
