@@ -7,9 +7,12 @@
  * template; otherwise nothing is shown. The production Back to top control
  * stays outside the bar; the bar moves up when the two would overlap.
  *
- * Built-in actions (this module):
+ * Built-in actions (this module; ids reserved in `BOTTOM_BAR_RESERVED_IDS`):
  * - `download`: Research template, only when `download-link` metadata
- *   resolves to a real file.
+ *   resolves (after DA links are normalized) to a same-origin file with an
+ *   extension, and only when the page has no in-flow download control
+ *   (e.g. the article meta Download). The bar never hides page content, so
+ *   it causes no layout shift.
  * - `try-now`: Experiment and Sneak templates, only when `try-now-link`
  *   metadata is a safe http(s) URL. Omit it for unreleased work.
  *
@@ -20,7 +23,11 @@
  *
  * ## Public API
  *
- * `registerBottomBarAction(action)` → `unregister()`
+ * `registerBottomBarAction(action)` → `unregister()` | `false`
+ *   Ids are first come, first served. A reserved id or an id that is already
+ *   registered is rejected the same way before and after ready:
+ *   `console.warn` and return `false`. To replace an action, call its
+ *   `unregister()` first. An invalid shape (no `id` or `label`) throws.
  *   - `id` (string, required): stable id, also `data-bottom-bar-action`.
  *   - `label` (string, required): visible text and accessible name. Labels
  *     are visually hidden below 48rem, except `variant: 'primary'`.
@@ -30,7 +37,7 @@
  *     `BOTTOM_BAR_TEMPLATES` where the action may appear.
  *   - `isAvailable({ template })` → boolean: hide the action when it has no
  *     real destination (no audio, no PDF, no service endpoint …). Never
- *     render a disabled action.
+ *     render a disabled action. Re-evaluated on `refreshBottomBar()`.
  *   - `href` (string) + `external` (boolean): render a link instead of a
  *     button. External links open in a new tab and say so.
  *   - `variant` ('default' | 'primary'): primary is the filled CTA.
@@ -38,26 +45,51 @@
  *   - `render(ctx)` → Element: own the control markup (e.g. reaction
  *     launcher + fan). The bar wraps it in a positioned item element.
  *   - `onActivate(event, ctx)`: click handler for the default control.
- *   `ctx` = `{ template, item, bar, openPanel, expand, announce, hold }`.
+ *   `ctx` = `{ id, template, item, bar, openPanel, expand, announce, hold }`.
+ *   `ctx.openPanel` / `ctx.expand` set `owner` to the action id.
  *
- * `openBottomBarPanel({ trigger, label, content, className, closeLabel,
- *   onClose })` → `{ element, body, close }`
+ * Reconciliation: `refreshBottomBar()` diffs the actions by id. Rendered
+ * nodes for unchanged actions are kept (focus and local state survive);
+ * only added, removed or now-unavailable actions change. If focus was on a
+ * removed node, it moves to the first bar control, else `main`.
+ *
+ * Ownership: every panel and expansion has an `owner` action id (from
+ * `ctx`, the `owner` option, or the bar item containing `trigger`). It
+ * stays open across refreshes and closes only when its owner is
+ * unregistered or becomes unavailable. Its `onClose` teardown runs exactly
+ * once however it closes (×, Escape, outside, replacement, owner removal).
+ *
+ * `openBottomBarPanel({ trigger, owner, label, content, className,
+ *   closeLabel, onClose })` → `{ element, body, close({ restoreFocus }) }`
  *   Non-modal panel anchored above the bar (a low sheet on narrow screens).
- *   Moves focus into the panel, sets `aria-expanded` on the trigger, closes
- *   on Escape, the visible × button, outside pointer down or focus leaving
- *   the bar, and returns focus to the trigger when focus was inside. Only one
- *   panel is open at a time. `content` is a Node or `(body, handle) => void`.
+ *   Moves focus into the panel and sets `aria-expanded` / `aria-controls`
+ *   on its launcher. Closes on Escape or × (focus returns to the launcher),
+ *   on outside pointer down or focus leaving the bar (focus stays put).
+ *   Only one panel is open at a time.
+ *   Handoff: opening a panel with a `trigger` inside the open panel (e.g.
+ *   Share → Cite) replaces it; the launcher and owner are carried over, so
+ *   closing the new panel returns focus to the original bar control. Any
+ *   other open replaces the old panel without moving focus to it.
+ *   `content` is a Node or `(body, handle) => void`.
  *
- * `expandBottomBar({ trigger, label, content, onClose })`
- *   → `{ element, body, close }`
+ * `expandBottomBar({ trigger, owner, label, content, focus, onClose })`
+ *   → `{ element, body, close({ restoreFocus }) }`
  *   Expands the bar itself with an inline region above the actions (e.g. the
- *   Listen player), so there is never a second floating bar. `close()`
- *   restores focus to the trigger.
+ *   Listen player), so there is never a second floating bar. One at a time.
+ *   `focus`: `'auto'` (default) moves focus to the first control in the
+ *   region (or the region) only after keyboard activation; `true` always;
+ *   `false` never. `close()` returns focus to the trigger only when focus
+ *   was inside the expansion, or when called with `{ restoreFocus: true }`.
  *
- * `closeBottomBarPanel()`, `holdBottomBarVisible(reason)` → `release()`,
- * `announceBottomBar(message)`, `refreshBottomBar()`,
+ * `closeBottomBarPanel({ restoreFocus })`, `holdBottomBarVisible(reason)`
+ * → `release()`, `announceBottomBar(message)`, `refreshBottomBar()`,
+ * `unregisterBottomBarAction(id)` (no-op for reserved ids),
  * `getBottomBarTemplate()`, `whenBottomBarReady()` → Promise of the ready
- * detail.
+ * detail, `syncBottomBar()`.
+ *
+ * Constants: `BOTTOM_BAR_ORDER`, `BOTTOM_BAR_TEMPLATES`,
+ * `BOTTOM_BAR_RESERVED_IDS`, `BOTTOM_BAR_READY_EVENT`,
+ * `BOTTOM_BAR_VISIBILITY_EVENT`.
  *
  * Events, dispatched on `document`:
  * - `labs:bottom-bar-ready` once, detail `{ element, template }`.
@@ -87,6 +119,9 @@ export const BOTTOM_BAR_ORDER = Object.freeze({
   listen: 50,
   tryNow: 100,
 });
+
+/** Ids owned by the built-in actions; registering them is rejected. */
+export const BOTTOM_BAR_RESERVED_IDS = Object.freeze(['download', 'try-now']);
 
 /** Scroll rules from the PRD preview reference. */
 export const REVEAL_SCROLL = 240;
@@ -356,6 +391,42 @@ export function holdBottomBarVisible(reason = 'hold') {
   };
 }
 
+/* ---------- Focus helpers ---------- */
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Id of the bar action that contains `element`, if any.
+ *
+ * @param {Element} [element]
+ * @returns {string}
+ */
+function ownerOf(element) {
+  if (!state || !element || !state.actions.contains(element)) return '';
+  return element.closest('[data-bottom-bar-action]')?.dataset.bottomBarAction || '';
+}
+
+/**
+ * Moves focus somewhere connected when its target has gone: the preferred
+ * element, else the first bar control, else `main`.
+ *
+ * @param {HTMLElement} [preferred]
+ */
+function focusFallback(preferred) {
+  if (!state) return;
+  if (preferred?.isConnected) {
+    preferred.focus();
+    return;
+  }
+  const control = state.root.hidden ? null : state.actions.querySelector(FOCUSABLE);
+  if (control) {
+    control.focus();
+    return;
+  }
+  if (!state.main.hasAttribute('tabindex')) state.main.setAttribute('tabindex', '-1');
+  state.main.focus({ preventScroll: true });
+}
+
 /* ---------- Panels ---------- */
 
 /**
@@ -369,16 +440,31 @@ function fillContent(body, content, handle) {
 }
 
 /**
- * Centers a desktop panel on its trigger, clamped to the viewport.
+ * @param {function} [onClose]
+ * @param {string} kind
+ */
+function runTeardown(onClose, kind) {
+  try {
+    onClose?.();
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error(`Bottom bar ${kind} onClose failed:`, error);
+  } finally {
+    scheduleSync();
+  }
+}
+
+/**
+ * Centers a desktop panel on its launcher, clamped to the viewport.
  *
  * @param {HTMLElement} panel
- * @param {HTMLElement} [trigger]
+ * @param {HTMLElement} [launcher]
  */
-function positionPanel(panel, trigger) {
+function positionPanel(panel, launcher) {
   panel.style.removeProperty('--bottom-bar-panel-shift');
-  if (!trigger || window.matchMedia?.('(width < 48rem)').matches) return;
+  if (!launcher || window.matchMedia?.('(width < 48rem)').matches) return;
   const p = panel.getBoundingClientRect();
-  const t = trigger.getBoundingClientRect();
+  const t = launcher.getBoundingClientRect();
   if (!p.width) return;
   const desired = t.left + t.width / 2 - p.width / 2;
   const clamped = Math.min(
@@ -389,47 +475,60 @@ function positionPanel(panel, trigger) {
 }
 
 /**
- * Closes the open panel, if any.
+ * Closes one panel entry. Teardown runs exactly once.
  *
- * @param {{ restoreFocus?: boolean }} [options] Defaults to returning focus
- *   to the trigger when focus is inside the panel.
+ * @param {object} entry
+ * @param {{ restoreFocus?: boolean }} [options]
  */
-export function closeBottomBarPanel({ restoreFocus } = {}) {
-  const panel = state?.panel;
-  if (!panel) return;
-  state.panel = null;
-  const focusWasInside = panel.element.contains(document.activeElement);
-  panel.element.remove();
-  panel.trigger?.setAttribute('aria-expanded', 'false');
-  panel.trigger?.removeAttribute('aria-controls');
-  document.removeEventListener('pointerdown', panel.onPointerDown, true);
-  if (restoreFocus ?? focusWasInside) panel.trigger?.focus();
-  try {
-    panel.onClose?.();
-  } finally {
-    scheduleSync();
-  }
+function closePanel(entry, { restoreFocus } = {}) {
+  if (!entry || entry.closed) return;
+  entry.closed = true;
+  if (state?.panel === entry) state.panel = null;
+  const focusWasInside = entry.element.contains(document.activeElement);
+  entry.element.remove();
+  entry.launcher?.setAttribute('aria-expanded', 'false');
+  entry.launcher?.removeAttribute('aria-controls');
+  document.removeEventListener('pointerdown', entry.onPointerDown, true);
+  if (restoreFocus ?? focusWasInside) focusFallback(entry.launcher);
+  runTeardown(entry.onClose, 'panel');
 }
 
 /**
- * Opens a non-modal panel anchored above the bar.
+ * Closes the open panel, if any.
+ *
+ * @param {{ restoreFocus?: boolean }} [options] Defaults to returning focus
+ *   to the launcher only when focus is inside the panel.
+ */
+export function closeBottomBarPanel(options = {}) {
+  closePanel(state?.panel, options);
+}
+
+/**
+ * Opens a non-modal panel anchored above the bar. Opening from a control
+ * inside the open panel hands off: the new panel replaces it and keeps the
+ * original bar launcher (and owner) for focus return.
  *
  * @param {{
  *   trigger?: HTMLElement,
+ *   owner?: string,
  *   label: string,
  *   content?: Node|function(HTMLElement, object): void,
  *   className?: string,
  *   closeLabel?: string,
  *   onClose?: function(): void,
  * }} options
- * @returns {{ element: HTMLElement, body: HTMLElement, close: function(): void }|null}
+ * @returns {{ element: HTMLElement, body: HTMLElement, close: function(object=): void }|null}
  */
 export function openBottomBarPanel(options = {}) {
   if (!state) return null;
   const {
-    trigger, label, content, className, closeLabel = 'Close', onClose,
+    trigger, owner, label, content, className, closeLabel = 'Close', onClose,
   } = options;
-  closeBottomBarPanel({ restoreFocus: false });
+  const previous = state.panel;
+  const handoff = Boolean(previous && trigger && previous.element.contains(trigger));
+  const launcher = handoff ? previous.launcher : trigger;
+  const ownerId = owner || (handoff ? previous.owner : ownerOf(trigger));
+  closePanel(previous, { restoreFocus: false });
 
   state.panelCount += 1;
   const element = document.createElement('div');
@@ -451,83 +550,100 @@ export function openBottomBarPanel(options = {}) {
   body.className = 'bottom-bar__panel-body';
   element.append(close, body);
 
-  const handle = {
-    element,
-    body,
-    close: (opts) => {
-      if (state?.panel?.element === element) closeBottomBarPanel(opts);
-    },
+  const entry = {
+    element, launcher, owner: ownerId, onClose, closed: false,
   };
-  close.addEventListener('click', () => handle.close({ restoreFocus: true }));
-
-  const onPointerDown = (event) => {
-    if (element.contains(event.target) || trigger?.contains(event.target)) return;
-    handle.close({ restoreFocus: false });
+  const handle = { element, body, close: (opts) => closePanel(entry, opts) };
+  close.addEventListener('click', () => closePanel(entry, { restoreFocus: true }));
+  entry.onPointerDown = (event) => {
+    if (element.contains(event.target) || launcher?.contains(event.target)) return;
+    closePanel(entry, { restoreFocus: false });
   };
 
-  state.panel = {
-    element, trigger, onClose, onPointerDown,
-  };
+  state.panel = entry;
   fillContent(body, content, handle);
   state.root.prepend(element);
-  if (trigger) {
-    trigger.setAttribute('aria-expanded', 'true');
-    trigger.setAttribute('aria-controls', element.id);
+  if (launcher) {
+    launcher.setAttribute('aria-expanded', 'true');
+    launcher.setAttribute('aria-controls', element.id);
   }
-  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('pointerdown', entry.onPointerDown, true);
   state.tucked = false;
   syncBottomBar();
-  positionPanel(element, trigger);
+  positionPanel(element, launcher);
   element.focus();
   return handle;
 }
 
+/* ---------- Expansion ---------- */
+
 /**
- * Expands the bar with an inline region above its actions.
+ * Closes one expansion entry. Teardown runs exactly once.
+ *
+ * @param {object} entry
+ * @param {{ restoreFocus?: boolean }} [options] Defaults to returning focus
+ *   to the trigger only when focus is inside the expansion.
+ */
+function closeExpansion(entry, { restoreFocus } = {}) {
+  if (!entry || entry.closed) return;
+  entry.closed = true;
+  if (state?.expansion === entry) {
+    state.expansion = null;
+    state.root.classList.remove('bottom-bar--expanded');
+  }
+  const focusWasInside = entry.element.contains(document.activeElement);
+  entry.element.remove();
+  entry.trigger?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus ?? focusWasInside) focusFallback(entry.trigger);
+  runTeardown(entry.onClose, 'expansion');
+}
+
+/**
+ * Expands the bar with an inline region above its actions. One at a time.
  *
  * @param {{
  *   trigger?: HTMLElement,
+ *   owner?: string,
  *   label: string,
  *   content?: Node|function(HTMLElement, object): void,
+ *   focus?: boolean|'auto',
  *   onClose?: function(): void,
- * }} options
- * @returns {{ element: HTMLElement, body: HTMLElement, close: function(): void }|null}
+ * }} options `focus: 'auto'` (default) moves focus in only after keyboard
+ *   activation.
+ * @returns {{ element: HTMLElement, body: HTMLElement, close: function(object=): void }|null}
  */
 export function expandBottomBar(options = {}) {
   if (!state) return null;
   const {
-    trigger, label, content, onClose,
+    trigger, owner, label, content, onClose, focus = 'auto',
   } = options;
-  state.expansion?.close({ restoreFocus: false });
+  closeExpansion(state.expansion, { restoreFocus: false });
 
   const element = document.createElement('div');
   element.className = 'bottom-bar__expansion';
   element.setAttribute('role', 'region');
   element.setAttribute('aria-label', label || 'Expanded actions');
-  const handle = {
-    element,
-    body: element,
-    close: ({ restoreFocus = true } = {}) => {
-      if (state?.expansion !== handle) return;
-      state.expansion = null;
-      element.remove();
-      state.root.classList.remove('bottom-bar--expanded');
-      trigger?.setAttribute('aria-expanded', 'false');
-      if (restoreFocus) trigger?.focus();
-      try {
-        onClose?.();
-      } finally {
-        scheduleSync();
-      }
-    },
+  const entry = {
+    element, trigger, owner: owner || ownerOf(trigger), onClose, closed: false,
   };
-  state.expansion = handle;
+  const handle = { element, body: element, close: (opts) => closeExpansion(entry, opts) };
+  state.expansion = entry;
   fillContent(element, content, handle);
   state.bar.prepend(element);
   state.root.classList.add('bottom-bar--expanded');
   trigger?.setAttribute('aria-expanded', 'true');
   state.tucked = false;
   syncBottomBar();
+
+  if (focus === true || (focus === 'auto' && state.keyboard)) {
+    const first = element.querySelector(FOCUSABLE);
+    if (first) {
+      first.focus();
+    } else {
+      element.tabIndex = -1;
+      element.focus();
+    }
+  }
   return handle;
 }
 
@@ -548,7 +664,7 @@ function onFocusIn(event) {
     scheduleSync();
     return;
   }
-  if (state.panel) closeBottomBarPanel({ restoreFocus: false });
+  if (state.panel) closePanel(state.panel, { restoreFocus: false });
   if (!state.visible || typeof target?.getBoundingClientRect !== 'function') return;
   const bar = state.bar.getBoundingClientRect();
   const box = target.getBoundingClientRect();
@@ -561,63 +677,97 @@ function onFocusIn(event) {
 
 /* ---------- Rendering ---------- */
 
-function actionContext(item) {
+/**
+ * @param {object} action normalized action
+ * @param {HTMLElement} item
+ * @returns {object}
+ */
+function actionContext(action, item) {
   return {
+    id: action.id,
     template: state.template,
     item,
     bar: state.bar,
-    openPanel: openBottomBarPanel,
-    expand: expandBottomBar,
+    openPanel: (opts = {}) => openBottomBarPanel({ owner: action.id, ...opts }),
+    expand: (opts = {}) => expandBottomBar({ owner: action.id, ...opts }),
     announce: announceBottomBar,
     hold: holdBottomBarVisible,
   };
 }
 
 /**
- * Re-renders the actions for the current template. Hides the bar entirely
- * when no action applies.
+ * @param {object} action normalized action
+ * @returns {HTMLElement|null} item, or null when rendering failed
+ */
+function renderItem(action) {
+  const item = document.createElement('div');
+  item.className = 'bottom-bar__item';
+  item.dataset.bottomBarAction = action.id;
+  const ctx = actionContext(action, item);
+  try {
+    const control = typeof action.render === 'function'
+      ? action.render(ctx)
+      : createControl(action, ctx);
+    if (!(control instanceof Node)) return null;
+    item.append(control);
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error(`Bottom bar action "${action.id}" failed to render:`, error);
+    return null;
+  }
+  return item;
+}
+
+/**
+ * Reconciles the rendered actions with the registry by id. Unchanged actions
+ * keep their nodes (and focus). A panel or expansion closes, with its
+ * teardown, only when its owner action is removed, replaced or unavailable.
+ * Hides the bar entirely when no action applies.
  */
 export function refreshBottomBar() {
   if (!state) return;
   const { actions, template, root } = state;
-  if (state.panel && !state.root.contains(state.panel.trigger)) closeBottomBarPanel();
   const list = [...registry.values()]
     .filter((action) => appliesTo(action, template))
     .sort((a, b) => a.order - b.order || a.sequence - b.sequence);
 
-  const items = [];
+  const next = new Map();
   list.forEach((action) => {
-    const item = document.createElement('div');
-    item.className = 'bottom-bar__item';
-    item.dataset.bottomBarAction = action.id;
-    const ctx = actionContext(item);
-    try {
-      const control = typeof action.render === 'function'
-        ? action.render(ctx)
-        : createControl(action, ctx);
-      if (!(control instanceof Node)) return;
-      item.append(control);
-    } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error(`Bottom bar action "${action.id}" failed to render:`, error);
+    const current = state.items.get(action.id);
+    if (current?.action === action) {
+      next.set(action.id, current);
       return;
     }
-    items.push({ action, item });
+    const item = renderItem(action);
+    if (item) next.set(action.id, { action, item });
   });
 
-  actions.replaceChildren();
-  items.forEach(({ action, item }, index) => {
-    actions.append(item);
-    if (action.separatorAfter && index < items.length - 1) {
-      const sep = document.createElement('span');
-      sep.className = 'bottom-bar__separator';
-      sep.setAttribute('aria-hidden', 'true');
-      actions.append(sep);
-    }
-  });
-  if (state.panel && !state.root.contains(state.panel.trigger)) closeBottomBarPanel();
+  const removed = [...state.items.entries()]
+    .filter(([id, entry]) => next.get(id) !== entry)
+    .map(([id, entry]) => ({ id, item: entry.item }));
+  const gone = new Set(removed.map(({ id }) => id));
+  const active = document.activeElement;
+  let lostFocus = removed.some(({ item }) => item.contains(active));
+  const { panel, expansion } = state;
+  if (panel?.owner && gone.has(panel.owner)) {
+    lostFocus = lostFocus || panel.element.contains(active);
+    closePanel(panel, { restoreFocus: false });
+  }
+  if (expansion?.owner && gone.has(expansion.owner)) {
+    lostFocus = lostFocus || expansion.element.contains(active);
+    closeExpansion(expansion, { restoreFocus: false });
+  }
+  removed.forEach(({ item }) => item.remove());
 
-  const empty = items.length === 0;
+  let cursor = actions.firstElementChild;
+  next.forEach(({ action, item }) => {
+    item.classList.toggle('bottom-bar__item--separator-after', Boolean(action.separatorAfter));
+    if (item === cursor) cursor = cursor.nextElementSibling;
+    else actions.insertBefore(item, cursor);
+  });
+  state.items = next;
+
+  const empty = next.size === 0;
   root.hidden = empty;
   document.body.classList.toggle('has-bottom-bar', !empty);
   document.documentElement.classList.toggle('has-bottom-bar', !empty);
@@ -625,19 +775,17 @@ export function refreshBottomBar() {
     delete document.body.dataset.bottomBarActions;
     setVisible(false);
   } else {
-    document.body.dataset.bottomBarActions = items.map(({ action }) => action.id).join(' ');
+    document.body.dataset.bottomBarActions = [...next.keys()].join(' ');
     syncBottomBar();
   }
+  if (lostFocus) focusFallback();
 }
 
 /**
- * Adds or replaces an action. Safe to call before the bar initializes.
- *
- * @param {object} action See the module header.
+ * @param {object} normalized
  * @returns {function(): void} unregister
  */
-export function registerBottomBarAction(action) {
-  const normalized = normalizeAction(action);
+function addAction(normalized) {
   registry.set(normalized.id, normalized);
   refreshBottomBar();
   return () => {
@@ -648,8 +796,28 @@ export function registerBottomBarAction(action) {
   };
 }
 
+/**
+ * Adds an action. Safe to call before or after the bar initializes. Ids are
+ * first come, first served: a reserved built-in id or an id that is already
+ * registered is rejected with a console warning, before and after ready.
+ * Unregister first to replace an action.
+ *
+ * @param {object} action See the module header.
+ * @returns {function(): void|false} unregister, or false when rejected
+ */
+export function registerBottomBarAction(action) {
+  const normalized = normalizeAction(action);
+  if (BOTTOM_BAR_RESERVED_IDS.includes(normalized.id) || registry.has(normalized.id)) {
+    // eslint-disable-next-line no-console
+    console.warn(`Bottom bar action "${normalized.id}" is reserved or already registered; ignored.`);
+    return false;
+  }
+  return addAction(normalized);
+}
+
 /** @param {string} id */
 export function unregisterBottomBarAction(id) {
+  if (BOTTOM_BAR_RESERVED_IDS.includes(id)) return;
   if (registry.delete(id)) refreshBottomBar();
 }
 
@@ -662,9 +830,34 @@ export function whenBottomBarReady() {
   return readyPromise;
 }
 
-/** @returns {string} Download href from `download-link`, or empty */
+/**
+ * Download href from `download-link`: a same-origin file (after DA links are
+ * normalized to this site) with a file extension. Empty otherwise.
+ *
+ * @returns {string}
+ */
 function getDownloadHref() {
-  return toSiteFileUrl(getMetadata('download-link').trim());
+  const href = toSiteFileUrl(getMetadata('download-link').trim());
+  if (!href) return '';
+  try {
+    const url = new URL(href);
+    if (url.origin !== window.location.origin) return '';
+    const last = url.pathname.split('/').filter(Boolean).pop() || '';
+    return /\.[a-z0-9]{1,8}$/i.test(last) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Whether the page already renders a download control in flow (the article
+ * meta Download). The bar never duplicates or hides it, so there is no
+ * layout shift.
+ *
+ * @returns {boolean}
+ */
+function hasInPageDownload() {
+  return Boolean(document.querySelector('main [data-meta-action="download"], main a[download]'));
 }
 
 /** @returns {string} Safe Try now href from `try-now-link`, or empty */
@@ -673,12 +866,13 @@ function getTryNowHref() {
 }
 
 function registerBuiltInActions() {
-  registerBottomBarAction({
+  if (registry.has('download')) return;
+  addAction(normalizeAction({
     id: 'download',
     label: 'Download',
     order: BOTTOM_BAR_ORDER.download,
     templates: ['research'],
-    isAvailable: () => Boolean(getDownloadHref()),
+    isAvailable: () => Boolean(getDownloadHref()) && !hasInPageDownload(),
     render: (ctx) => {
       const href = getDownloadHref();
       const { pathname } = new URL(href);
@@ -693,9 +887,9 @@ function registerBuiltInActions() {
         hint: isPdf ? 'PDF (opens in a new tab)' : '',
       }, ctx);
     },
-  });
+  }));
 
-  registerBottomBarAction({
+  addAction(normalizeAction({
     id: 'try-now',
     label: 'Try now',
     order: BOTTOM_BAR_ORDER.tryNow,
@@ -708,7 +902,7 @@ function registerBuiltInActions() {
       href: getTryNowHref(),
       external: true,
     }, ctx),
-  });
+  }));
 }
 
 /**
@@ -769,6 +963,8 @@ export default function initBottomBar({ doc = document } = {}) {
     expansion: null,
     panelCount: 0,
     toastTimer: 0,
+    items: new Map(),
+    keyboard: false,
   };
 
   root.addEventListener('click', (event) => {
@@ -779,10 +975,12 @@ export default function initBottomBar({ doc = document } = {}) {
   });
   root.addEventListener('focusout', () => window.setTimeout(scheduleSync, 0));
   doc.addEventListener('focusin', onFocusIn);
+  doc.addEventListener('pointerdown', () => { state.keyboard = false; }, true);
+  doc.addEventListener('keydown', () => { state.keyboard = true; }, true);
   doc.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !state?.panel) return;
+    if (event.key !== 'Escape' || !state.panel || event.defaultPrevented) return;
     event.preventDefault();
-    closeBottomBarPanel({ restoreFocus: true });
+    closePanel(state.panel, { restoreFocus: true });
   });
   window.addEventListener('scroll', scheduleSync, { passive: true });
   window.addEventListener('resize', scheduleSync);

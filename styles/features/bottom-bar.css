@@ -38,11 +38,6 @@ body.has-bottom-bar > footer::after {
   block-size: var(--bottom-bar-reserve);
 }
 
-/* The meta Download moves into the bar; never show two. */
-body[data-bottom-bar-actions~="download"] .article-meta__actions [data-meta-action="download"] {
-  display: none;
-}
-
 .bottom-bar {
   position: fixed;
   z-index: 9;
@@ -170,12 +165,18 @@ body[data-bottom-bar-actions~="download"] .article-meta__actions [data-meta-acti
   }
 }
 
-.bottom-bar__separator {
-  flex-shrink: 0;
-  inline-size: 1px;
-  block-size: 1.5rem;
-  margin-inline: var(--s2a-spacing-xs);
-  background-color: var(--s2a-color-border-subtle);
+/* Decorative divider; CSS-only so reconciliation never touches it. */
+.bottom-bar__item--separator-after:not(:last-child) {
+  align-items: center;
+
+  &::after {
+    content: "";
+    flex-shrink: 0;
+    inline-size: 1px;
+    block-size: 1.5rem;
+    margin-inline: var(--s2a-spacing-xs);
+    background-color: var(--s2a-color-border-subtle);
+  }
 }
 
 /* Reading progress for main content. Decorative; never announced. */
@@ -291,7 +292,7 @@ body[data-bottom-bar-actions~="download"] .article-meta__actions [data-meta-acti
     }
   }
 
-  .bottom-bar__separator {
+  .bottom-bar__item--separator-after:not(:last-child)::after {
     margin-inline: var(--s2a-spacing-2xs, 0.25rem);
   }
 }

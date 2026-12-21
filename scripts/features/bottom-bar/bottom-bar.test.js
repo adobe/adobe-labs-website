@@ -129,6 +129,27 @@ describe('built-in actions', () => {
     expect(tryNow).toHaveAttribute('rel', 'noopener');
   });
 
+  it('keeps an in-page Download in flow and does not duplicate it', async () => {
+    const { mod, main } = await load({ meta: { ...ARTICLE, 'download-link': '/docs/paper.pdf' }, path: '/research/p' });
+    main.insertAdjacentHTML('afterbegin', '<div class="article-meta__actions"><a data-meta-action="download" href="/docs/paper.pdf">Download</a></div>');
+    mod.default();
+    expect(actionIds()).toEqual([]);
+    expect(value('[data-meta-action="download"]')).toBeVisible();
+  });
+
+  it.each([
+    ['https://example.com/paper.pdf', ''],
+    ['/research/paper', ''],
+    ['https://da.live/#/adobe/adobe-labs-website/docs/paper.pdf', 'http://localhost/docs/paper.pdf'],
+    ['https://content.da.live/adobe/adobe-labs-website/docs/paper.pdf', 'http://localhost/docs/paper.pdf'],
+    ['https://content.da.live/other/site/docs/paper.pdf', ''],
+  ])('Download link %s → %j', async (link, expected) => {
+    const { mod } = await load({ meta: { ...ARTICLE, 'download-link': link }, path: '/research/p' });
+    mod.default();
+    const href = value('[data-bottom-bar-action="download"] a')?.getAttribute('href') || '';
+    expect(href).toBe(expected);
+  });
+
   it('rejects unsafe Try now links', async () => {
     // eslint-disable-next-line no-script-url
     const { mod } = await load({ meta: { ...ARTICLE, 'try-now-link': 'javascript:alert(1)' }, path: '/sneaks/x' });
@@ -149,14 +170,13 @@ describe('registration API', () => {
     mod.registerBottomBarAction({ id: 'no-audio', label: 'Listen', isAvailable: () => false });
     mod.default();
     expect(actionIds()).toEqual(['react', 'share', 'try-now']);
-    expect(value('.bottom-bar__separator')).toBeInTheDocument();
+    expect(value('[data-bottom-bar-action="react"]')).toHaveClass('bottom-bar__item--separator-after');
 
     const unregister = mod.registerBottomBarAction({ id: 'comment', label: 'Comment', order: mod.BOTTOM_BAR_ORDER.comment });
     expect(actionIds()).toEqual(['react', 'comment', 'share', 'try-now']);
     unregister();
     mod.unregisterBottomBarAction('react');
     expect(actionIds()).toEqual(['share', 'try-now']);
-    expect(value('.bottom-bar__separator')).not.toBeInTheDocument();
   });
 
   it('isolates failing actions and validates input', async () => {
@@ -183,9 +203,104 @@ describe('registration API', () => {
     expect(value('.bottom-bar__icon')).toHaveAttribute('aria-hidden', 'true');
     button.click();
     expect(onActivate).toHaveBeenCalledWith(expect.any(Event), expect.objectContaining({
-      template: 'page', openPanel: mod.openBottomBarPanel,
+      id: 'share', template: 'page', openPanel: expect.any(Function), expand: expect.any(Function),
     }));
     expect(value('.bottom-bar__bar')).toHaveAttribute('aria-label', 'Page actions');
+  });
+});
+
+describe('reserved and duplicate ids', () => {
+  it.each([['before', false], ['after', true]])('rejects collisions %s ready', async (_, ready) => {
+    const { mod } = await load();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    if (ready) mod.default();
+    expect(mod.BOTTOM_BAR_RESERVED_IDS).toEqual(['download', 'try-now']);
+    expect(mod.registerBottomBarAction({ id: 'download', label: 'Mine' })).toBe(false);
+    expect(mod.registerBottomBarAction({ id: 'try-now', label: 'Mine' })).toBe(false);
+    const first = mod.registerBottomBarAction({ id: 'share', label: 'Share' });
+    expect(typeof first).toBe('function');
+    expect(mod.registerBottomBarAction({ id: 'share', label: 'Other' })).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(3);
+    if (!ready) mod.default();
+    expect(value('[data-bottom-bar-action="share"]')).toHaveTextContent('Share');
+    first();
+    expect(typeof mod.registerBottomBarAction({ id: 'share', label: 'Again' })).toBe('function');
+    warn.mockRestore();
+  });
+});
+
+describe('reconciliation and ownership', () => {
+  async function setup() {
+    const { mod } = await load();
+    mod.default();
+    let available = true;
+    const unregister = mod.registerBottomBarAction({
+      id: 'share', label: 'Share', isAvailable: () => available,
+    });
+    mod.registerBottomBarAction({ id: 'react', label: 'React', order: 10 });
+    return {
+      mod, unregister, setAvailable: (v) => { available = v; }, item: (id) => value(`[data-bottom-bar-action="${id}"]`),
+    };
+  }
+
+  it('keeps unchanged nodes and focus across refreshes and registrations', async () => {
+    const { mod, item } = await setup();
+    const share = item('share');
+    const button = share.querySelector('button');
+    button.focus();
+    mod.registerBottomBarAction({ id: 'comment', label: 'Comment', order: 20 });
+    mod.refreshBottomBar();
+    expect(actionIds()).toEqual(['react', 'comment', 'share']);
+    expect(item('share')).toBe(share);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('keeps a panel open across refreshes and closes it once when its owner goes away', async () => {
+    const { mod, setAvailable, item } = await setup();
+    const onClose = jest.fn();
+    const trigger = item('share').querySelector('button');
+    trigger.focus();
+    const panel = mod.openBottomBarPanel({ trigger, label: 'Share', onClose });
+    mod.registerBottomBarAction({ id: 'other', label: 'Other' });
+    expect(panel.element).toBeInTheDocument();
+    expect(document.activeElement).toBe(panel.element);
+
+    setAvailable(false);
+    mod.refreshBottomBar();
+    expect(panel.element).not.toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.activeElement.isConnected).toBe(true);
+    expect(document.activeElement).toBe(item('react').querySelector('button'));
+    panel.close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('tears down an owned expansion once when its owner unregisters', async () => {
+    const { mod, unregister, item } = await setup();
+    const onClose = jest.fn();
+    let ctx;
+    mod.unregisterBottomBarAction('react');
+    mod.registerBottomBarAction({
+      id: 'listen',
+      label: 'Listen',
+      onActivate: (event, c) => { ctx = c; },
+    });
+    item('listen').querySelector('button').click();
+    const expansion = ctx.expand({
+      label: 'Player',
+      focus: true,
+      onClose,
+      content: (body) => { body.innerHTML = '<button type="button">Play</button>'; },
+    });
+    unregister();
+    expect(expansion.element).toBeInTheDocument();
+    mod.unregisterBottomBarAction('listen');
+    expect(expansion.element).not.toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(value('.bottom-bar').hidden).toBe(true);
+    expect(document.activeElement).toBe(value('main'));
+    expansion.close();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -240,14 +355,73 @@ describe('panels', () => {
     expect(document.activeElement).toBe(value('main a'));
   });
 
-  it('expands the bar inline and restores focus on close', async () => {
+  it('expands the bar inline; close restores focus only from inside or on request', async () => {
     const { mod, trigger } = await setup();
-    const expansion = mod.expandBottomBar({ trigger, label: 'Audio player', content: (body) => body.append('Player') });
+    const onClose = jest.fn();
+    const expansion = mod.expandBottomBar({
+      trigger, label: 'Audio player', content: (body) => body.append('Player'), onClose,
+    });
     expect(value('.bottom-bar__bar .bottom-bar__expansion')).toHaveTextContent('Player');
     expect(value('.bottom-bar')).toHaveClass('bottom-bar--expanded');
-    value('main a').focus();
+    const link = value('main a');
+    link.focus();
+    expansion.close();
     expansion.close();
     expect(value('.bottom-bar__expansion')).not.toBeInTheDocument();
+    expect(value('.bottom-bar')).not.toHaveClass('bottom-bar--expanded');
+    expect(document.activeElement).toBe(link);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const forced = mod.expandBottomBar({ trigger, label: 'Audio player' });
+    forced.close({ restoreFocus: true });
+    expect(document.activeElement).toBe(trigger);
+
+    const inside = mod.expandBottomBar({
+      trigger,
+      label: 'Audio player',
+      focus: true,
+      content: (body) => { body.innerHTML = '<button type="button">Play</button>'; },
+    });
+    expect(document.activeElement).toHaveTextContent('Play');
+    inside.close();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('moves focus into an expansion only after keyboard activation', async () => {
+    const { mod, trigger } = await setup();
+    const content = (body) => { body.innerHTML = '<button type="button">Play</button>'; };
+    trigger.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    mod.expandBottomBar({ trigger, label: 'Player', content });
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    mod.expandBottomBar({ trigger, label: 'Player', content });
+    expect(document.activeElement).toHaveTextContent('Play');
+
+    mod.expandBottomBar({ trigger, label: 'Empty' });
+    expect(document.activeElement).toBe(value('.bottom-bar__expansion'));
+  });
+
+  it('hands off from a panel to a nested panel and returns focus to the bar launcher', async () => {
+    const { mod, trigger } = await setup();
+    const firstClose = jest.fn();
+    const first = mod.openBottomBarPanel({
+      trigger,
+      label: 'Share',
+      onClose: firstClose,
+      content: (body) => { body.innerHTML = '<button type="button" class="cite">Cite</button>'; },
+    });
+    const cite = first.body.querySelector('.cite');
+    cite.focus();
+    const second = mod.openBottomBarPanel({ trigger: cite, label: 'Cite' });
+    expect(first.element).not.toBeInTheDocument();
+    expect(firstClose).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(trigger).toHaveAttribute('aria-controls', second.element.id);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(second.element).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(document.activeElement).toBe(trigger);
   });
 
