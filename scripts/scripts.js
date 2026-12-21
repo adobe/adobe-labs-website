@@ -341,7 +341,17 @@ async function loadLazy(doc) {
       loadCSS(`${window.hlx.codeBasePath}/styles/features/bottom-bar.css`),
       import('./features/bottom-bar/bottom-bar.js'),
     ])
-      .then(([, mod]) => mod.default())
+      .then(([, mod]) => {
+        mod.default();
+        // Share and cite (PRD spec-share): opt-in per page.
+        if (getMetadata('labs-share').trim().toLowerCase() === 'on') {
+          loadCSS(`${window.hlx.codeBasePath}/styles/features/share.css`);
+          import('./features/share/share.js')
+            .then((share) => share.default())
+            // eslint-disable-next-line no-console
+            .catch((error) => console.error('Share failed to load:', error));
+        }
+      })
       // eslint-disable-next-line no-console
       .catch((error) => console.error('Bottom bar failed to load:', error));
   }

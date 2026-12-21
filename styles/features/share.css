@@ -1,0 +1,278 @@
+/*
+ * Share and cite (PRD spec-share). Loaded only when page metadata
+ * `labs-share` is `on`, inside the bottom bar. See
+ * scripts/features/share/share.js.
+ */
+
+.share-panel {
+  --share-panel-gap: var(--s2a-spacing-xs, 0.5rem);
+  --share-panel-target: 2.75rem;
+  --share-panel-radius: var(--s2a-border-radius-round, 999px);
+  --share-panel-border: var(--s2a-color-border-subtle);
+  --share-panel-hover: var(--s2a-color-transparent-black-08);
+
+  :root[data-theme="dark"] & {
+    --share-panel-hover: var(--s2a-color-transparent-white-12);
+  }
+
+  & .bottom-bar__panel-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--share-panel-gap);
+    min-inline-size: 0;
+  }
+
+  & button,
+  & a {
+    font: inherit;
+    color: inherit;
+  }
+
+  & :is(button, a, textarea):focus-visible {
+    outline: 2px solid var(--s2a-color-focus-ring-default);
+    outline-offset: 2px;
+  }
+}
+
+.share-panel__pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--share-panel-gap);
+  min-inline-size: 0;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.share-panel__icon {
+  display: inline-flex;
+  flex: none;
+
+  & svg {
+    display: block;
+  }
+}
+
+/* Tabs: pill segmented control; the selected tab is filled. */
+.share-panel__tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: var(--share-panel-radius);
+  background-color: var(--share-panel-hover);
+}
+
+.share-panel__tab {
+  min-inline-size: var(--share-panel-target);
+  min-block-size: var(--share-panel-target);
+  padding-inline: var(--s2a-spacing-sm, 0.75rem);
+  border: 0;
+  border-radius: var(--share-panel-radius);
+  background: transparent;
+  font-weight: 700;
+  cursor: pointer;
+
+  &[aria-selected="true"] {
+    background-color: var(--s2a-color-content-default);
+    color: var(--s2a-color-background-default);
+  }
+
+  &[aria-selected="false"]:hover {
+    background-color: var(--share-panel-hover);
+  }
+}
+
+/* Shared pill shape for every control in the panel. */
+.share-panel__copy-link,
+.share-panel__secondary,
+.share-panel__target,
+.share-panel__device,
+.share-panel__format,
+.share-panel__primary,
+.share-panel__download {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2a-spacing-xs, 0.5rem);
+  box-sizing: border-box;
+  min-block-size: var(--share-panel-target);
+  padding-inline: var(--s2a-spacing-md, 1rem);
+  border: 1px solid var(--share-panel-border);
+  border-radius: var(--share-panel-radius);
+  background-color: transparent;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--share-panel-hover);
+  }
+}
+
+/* Primary: high contrast, full width. */
+.share-panel__copy-link,
+.share-panel__primary {
+  border-color: var(--s2a-color-content-default);
+  background-color: var(--s2a-color-content-default);
+  color: var(--s2a-color-background-default);
+
+  &:hover {
+    border-color: var(--s2a-color-content-subtle, var(--s2a-color-content-default));
+    background-color: var(--s2a-color-content-subtle, var(--s2a-color-content-default));
+  }
+}
+
+.share-panel__copy-link {
+  inline-size: 100%;
+  min-block-size: 3.25rem;
+}
+
+.share-panel__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--share-panel-gap);
+}
+
+.share-panel__more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--share-panel-gap);
+  padding-block-start: var(--share-panel-gap);
+  border-block-start: 1px solid var(--share-panel-border);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.share-panel__eyebrow {
+  margin: 0;
+  font-size: var(--s2a-font-size-sm, 0.875rem);
+  color: var(--s2a-color-content-subtle, inherit);
+}
+
+.share-panel__targets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--share-panel-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-panel__target {
+  inline-size: 100%;
+  justify-content: space-between;
+  font-weight: 400;
+}
+
+.share-panel__device-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--share-panel-gap);
+}
+
+.share-panel__device {
+  border-color: transparent;
+  padding-inline: var(--s2a-spacing-xs, 0.5rem);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.share-panel__recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+
+  &[hidden] {
+    display: none;
+  }
+
+  & label {
+    font-size: var(--s2a-font-size-sm, 0.875rem);
+    font-weight: 700;
+  }
+}
+
+.share-panel__recovery-field {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: var(--s2a-spacing-xs, 0.5rem);
+  border: 1px solid var(--s2a-color-content-default);
+  border-radius: var(--s2a-border-radius-md, 0.5rem);
+  background-color: var(--s2a-color-background-default);
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+/* Status text stays mounted so it is announced; empty takes no room. */
+.share-panel__status {
+  margin: 0;
+  font-size: var(--s2a-font-size-sm, 0.875rem);
+  overflow-wrap: anywhere;
+
+  &:empty {
+    margin: 0;
+  }
+}
+
+.share-panel__formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+  align-self: flex-start;
+  padding: 0.1875rem;
+  border-radius: var(--share-panel-radius);
+  background-color: var(--share-panel-hover);
+}
+
+.share-panel__format {
+  border-color: transparent;
+
+  &[aria-pressed="true"] {
+    background-color: var(--s2a-color-content-default);
+    color: var(--s2a-color-background-default);
+  }
+}
+
+.share-panel__citation {
+  margin: 0;
+  padding: var(--s2a-spacing-sm, 0.75rem);
+  border: 1px solid var(--s2a-color-content-default);
+  border-radius: var(--s2a-border-radius-md, 0.75rem);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.share-panel__citation--code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--s2a-font-size-sm, 0.875rem);
+}
+
+.share-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--share-panel-gap);
+}
+
+.share-panel__offscreen {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: -9999px;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-panel * {
+    transition: none;
+    animation: none;
+  }
+}
