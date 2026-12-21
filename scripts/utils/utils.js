@@ -2158,7 +2158,8 @@ function buildOrganization() {
 /**
  * Person id slug for a verified credit: the authored ID cell (column 5 of
  * its About the authors row) when present, else the legacy `toClassName`
- * slug, else a Unicode slug for names with no ASCII letters. Page-independent,
+ * slug of the NFC name (so precomposed and combining accents agree), else a
+ * Unicode slug for names with no ASCII letters. Page-independent,
  * so two names that share a slug share one Person id.
  *
  * @param {string} name
@@ -2167,7 +2168,8 @@ function buildOrganization() {
  */
 function getPersonSlug(name, cells) {
   const authored = getAuthorSlug(getCellText(cells?.[4]));
-  return authored || toClassName(name) || getAuthorSlug(name);
+  const nfc = name.normalize('NFC');
+  return authored || toClassName(nfc) || getAuthorSlug(nfc);
 }
 
 /**

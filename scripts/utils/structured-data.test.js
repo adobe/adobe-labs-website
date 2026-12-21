@@ -227,6 +227,18 @@ describe('addStructuredData', () => {
     expect(article.author).toHaveLength(4);
   });
 
+  it('gives precomposed and combining-accent verified names one Person id', () => {
+    articlePage();
+    addMeta('name', 'words-by', 'Jos\u00e9, Jose\u0301');
+    addStructuredData();
+
+    const ids = readGraph()['@graph']
+      .filter((node) => node['@type'] === 'Person')
+      .map((person) => person['@id']);
+
+    expect(ids).toEqual(['https://labs.adobe.com/#person-jos']);
+  });
+
   it('reuses one Person id when verified names share a slug', () => {
     articlePage();
     addMeta('name', 'words-by', 'Anne-Marie Lee, Anne Marie Lee');
