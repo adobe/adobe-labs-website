@@ -44,6 +44,13 @@ function authoredBlock({ endpoint = 'https://vote.example.com/api', extra = [] }
   return createBlock(rows);
 }
 
+const jsonOk = (body = { ok: true }) => ({
+  ok: true,
+  status: 200,
+  headers: { get: () => 'application/json; charset=utf-8' },
+  json: async () => body,
+});
+
 const voteButton = (block, topic) => within(block).getByRole('button', { name: new RegExp(`for ${topic}`) });
 const status = (block) => block.querySelector('[role="status"]');
 
@@ -130,7 +137,7 @@ describe('topic-vote block', () => {
   });
 
   it('shows success only after an OK response and locks the selection', async () => {
-    global.fetch.mockResolvedValue({ ok: true });
+    global.fetch.mockResolvedValue(jsonOk());
     const block = authoredBlock();
     decorate(block);
     voteButton(block, TOPICS[1]).click();
@@ -175,7 +182,7 @@ describe('topic-vote block', () => {
   });
 
   it('gives distinct labels with the same slug separate ids, or uses authored ids', async () => {
-    global.fetch.mockResolvedValue({ ok: true });
+    global.fetch.mockResolvedValue(jsonOk());
     const block = createBlock([
       ['<p>AI &amp; Work</p>'],
       ['<p>AI + Work</p>'],
@@ -214,7 +221,7 @@ describe('topic-vote block', () => {
     expect(submit).not.toHaveAttribute('aria-disabled');
     expect(trackInteraction).not.toHaveBeenCalled();
 
-    global.fetch.mockResolvedValueOnce({ ok: true });
+    global.fetch.mockResolvedValueOnce(jsonOk());
     submit.click();
     await waitFor(() => expect(result).not.toHaveClass('topic-vote__result--error'));
     expect(result).toHaveTextContent('Thanks for voting.');
@@ -246,13 +253,50 @@ describe('topic-vote block', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('rejects a non-https endpoint and falls back to page metadata', () => {
+  it('keeps voting off for an invalid or placeholder endpoint', () => {
     getMetadata.mockReturnValue('https://meta.example.com/vote');
-    const block = authoredBlock({ endpoint: 'http://insecure.example.com/vote' });
+    ['http://insecure.example.com/vote', 'TBD', '/api/vote', 'off'].forEach((endpoint) => {
+      const block = createBlock([['<p>One</p>'], ['endpoint', endpoint]]);
+      decorate(block);
+      expect(block).toHaveClass('topic-vote--unavailable');
+    });
+  });
+
+  it('falls back to page metadata when the block has no endpoint', () => {
+    getMetadata.mockReturnValue('https://meta.example.com/vote');
+    const block = authoredBlock({ endpoint: '' });
     decorate(block);
 
     expect(getMetadata).toHaveBeenCalledWith('topic-vote-endpoint');
     expect(block).not.toHaveClass('topic-vote--unavailable');
+  });
+
+  it('treats an HTML 200 as a recoverable error', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true, status: 200, headers: { get: () => 'text/html' }, json: async () => ({}),
+    });
+    const block = authoredBlock();
+    decorate(block);
+    const button = voteButton(block, TOPICS[0]);
+    button.click();
+    within(block).getByRole('button', { name: 'Submit votes' }).click();
+
+    const result = block.querySelector('.topic-vote__result');
+    await waitFor(() => expect(result).toBeVisible());
+    expect(result).toHaveClass('topic-vote__result--error');
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(trackInteraction).not.toHaveBeenCalled();
+  });
+
+  it('sets a stable vote-on-topics anchor on the first block only', () => {
+    const first = authoredBlock();
+    const second = authoredBlock();
+    decorate(first);
+    decorate(second);
+
+    expect(first.id).toBe('vote-on-topics');
+    expect(second.id).toBe('');
+    expect(document.querySelectorAll('#vote-on-topics')).toHaveLength(1);
   });
 
   it('uses authored success and unavailable copy', () => {

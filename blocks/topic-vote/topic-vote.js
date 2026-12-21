@@ -12,6 +12,7 @@ import { resolveEndpoint, submitTopicVote } from '../../scripts/services/topic-v
 import { trackInteraction } from '../../scripts/utils/utils.js';
 
 export const MAX_VOTES = 3;
+export const ANCHOR_ID = 'vote-on-topics';
 
 const CONFIG_KEYS = ['endpoint', 'success', 'error', 'unavailable'];
 
@@ -152,10 +153,14 @@ export default function decorate(block) {
     unavailable: config.unavailable || COPY.unavailable,
   };
 
+  // Stable anchor for links such as the Research grid's "research next" card.
+  if (!block.id && !document.getElementById(ANCHOR_ID)) block.id = ANCHOR_ID;
+
   blockSeq += 1;
   const uid = `topic-vote-${blockSeq}`;
   const selected = new Set();
   let state = endpoint ? 'idle' : 'unavailable';
+  let requestToken = 0;
 
   const introEl = el('topic-vote__intro');
   introEl.append(...intro);
@@ -297,8 +302,11 @@ export default function decorate(block) {
     sync();
     announce(copy.submitting);
 
+    requestToken += 1;
+    const token = requestToken;
     const vote = topics.filter(({ id }) => selected.has(id));
     const ok = await submitTopicVote(endpoint, { topics: vote });
+    if (token !== requestToken || state !== 'submitting') return;
     submit.removeAttribute('aria-busy');
     // Only pull focus back if the visitor is still in this block; otherwise
     // the live region alone tells them how it went.

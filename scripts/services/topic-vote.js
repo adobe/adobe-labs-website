@@ -7,16 +7,20 @@ import { getMetadata } from '../aem.js';
 
 export const TIMEOUT_MS = 8000;
 
+const OFF_VALUES = ['', 'off', 'none', 'false', 'disabled'];
+
 /**
- * Accepts https URLs, same-origin paths, and http on localhost for local testing.
+ * Accepts only explicit absolute https URLs, plus http on localhost for local
+ * testing. Relative strings are never resolved against the page, so
+ * placeholders such as "TBD" leave voting off.
  * @param {string} value
  * @returns {string} Absolute endpoint URL, or `''` when unusable
  */
 export function normalizeEndpoint(value) {
   const raw = String(value || '').trim();
-  if (!raw) return '';
+  if (OFF_VALUES.includes(raw.toLowerCase())) return '';
   try {
-    const url = new URL(raw, window.location.href);
+    const url = new URL(raw);
     const local = ['localhost', '127.0.0.1'].includes(url.hostname);
     if (url.protocol === 'https:' || (url.protocol === 'http:' && local)) return url.href;
     return '';
@@ -26,16 +30,22 @@ export function normalizeEndpoint(value) {
 }
 
 /**
+ * The block endpoint wins; an explicit "off" in the block keeps voting off
+ * even if page metadata has an endpoint.
  * @param {string} [blockEndpoint] Endpoint authored in the block
  * @returns {string}
  */
 export function resolveEndpoint(blockEndpoint) {
-  return normalizeEndpoint(blockEndpoint) || normalizeEndpoint(getMetadata('topic-vote-endpoint'));
+  const authored = String(blockEndpoint || '').trim();
+  if (authored) return normalizeEndpoint(authored);
+  return normalizeEndpoint(getMetadata('topic-vote-endpoint'));
 }
 
 /**
- * Posts the selected topics. Resolves true only for a 2xx response from the
- * configured endpoint itself; redirects are treated as failures.
+ * Posts the selected topics. Proposed contract (to be confirmed with the
+ * service owner): success only for a non-redirected 2xx JSON response whose
+ * body parses and doesn't carry `ok: false` or an `error`. Everything else,
+ * including an HTML 200, is a failure.
  * @param {string} endpoint
  * @param {{ topics: { id: string, label: string }[], page?: string }} vote
  * @param {{ timeout?: number }} [options]
@@ -59,7 +69,12 @@ export async function submitTopicVote(endpoint, vote, { timeout = TIMEOUT_MS } =
       }),
       signal: controller.signal,
     });
-    return resp.ok && !resp.redirected && resp.type !== 'opaqueredirect';
+    if (!resp.ok || resp.redirected || resp.type === 'opaqueredirect') return false;
+    const type = resp.headers?.get?.('content-type') || '';
+    if (!type.toLowerCase().includes('application/json')) return false;
+    const body = await resp.json();
+    if (body && typeof body === 'object' && (body.ok === false || body.error)) return false;
+    return true;
   } catch {
     return false;
   } finally {
