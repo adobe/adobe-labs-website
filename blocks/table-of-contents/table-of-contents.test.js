@@ -413,6 +413,74 @@ describe('table of contents block, sticky variant', () => {
     expect(document.activeElement).toBe(links[0]);
   });
 
+  /** Scrolls the block above the dock line while the article continues below. */
+  function scrollIntoDock(block, sections) {
+    block.getBoundingClientRect = () => ({
+      top: -400, bottom: -360, left: 16, right: 300, width: 284, height: 40,
+    });
+    sections[sections.length - 1].getBoundingClientRect = () => ({
+      top: 2000, bottom: 5000, left: 0, right: 0, width: 0, height: 3000,
+    });
+  }
+
+  it('docks the nav in a page-level layer after the header, outside any transformed section', async () => {
+    const { block, sections } = setup();
+    const header = document.createElement('header');
+    document.body.prepend(header);
+    decorate(block);
+    const nav = block.querySelector('nav');
+    const toggle = nav.querySelector('.table-of-contents__toggle');
+
+    scrollIntoDock(block, sections);
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    const layer = document.querySelector('body > .table-of-contents-layer');
+    expect(header.nextElementSibling).toBe(layer);
+    expect(layer.contains(nav)).toBe(true);
+    expect(layer.dataset.dock).toBe('docked');
+    expect(block.dataset.dock).toBe('docked');
+    expect(document.getElementById(toggle.getAttribute('aria-controls'))).toBe(nav.querySelector('ul, ol'));
+
+    block.getBoundingClientRect = () => ({
+      top: 400, bottom: 440, left: 16, right: 300, width: 284, height: 40,
+    });
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    expect(block.contains(nav)).toBe(true);
+  });
+
+  it('keeps focus on the control when the nav moves into the docked layer', async () => {
+    const { block, sections } = setup();
+    decorate(block);
+    const toggle = block.querySelector('.table-of-contents__toggle');
+    toggle.focus();
+
+    scrollIntoDock(block, sections);
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    expect(document.querySelector('.table-of-contents-layer').contains(toggle)).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('removes the docked layer when the block is removed', async () => {
+    const { block, sections } = setup();
+    decorate(block);
+    scrollIntoDock(block, sections);
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+    expect(document.querySelector('.table-of-contents-layer')).not.toBeNull();
+
+    block.closest('.section').remove();
+    window.dispatchEvent(new Event('scroll'));
+    await nextFrame();
+
+    expect(document.querySelector('.table-of-contents-layer')).toBeNull();
+    expect(document.querySelector('.table-of-contents__toggle')).toBeNull();
+  });
+
   it('uses the compact disclosure when the viewport is narrower than the rail breakpoint', () => {
     const original = window.matchMedia;
     window.matchMedia = () => ({ matches: false });

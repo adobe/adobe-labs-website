@@ -171,8 +171,19 @@ function setupInReach(block, sections) {
   toggle.append(toggleLabel, ' ', current);
   nav.prepend(toggle);
 
-  block.dataset.mode = 'compact';
-  block.dataset.dock = 'start';
+  // While docked, the nav is position: fixed. A transformed or will-change
+  // ancestor (section-scroll sets will-change on touch) would make it scroll
+  // away with its section, so the docked nav lives in a body-level layer. The
+  // layer mirrors the block's classes, state and geometry so the same CSS
+  // applies; the nav moves back into the block when it isn't docked.
+  const layer = document.createElement('div');
+  layer.className = 'table-of-contents sticky table-of-contents-layer';
+  const hosts = [block, layer];
+  const setState = (key, value) => hosts.forEach((host) => { host.dataset[key] = value; });
+  const setVar = (name, value) => hosts.forEach((host) => host.style.setProperty(name, value));
+
+  setState('mode', 'compact');
+  setState('dock', 'start');
 
   let activeIndex = -1;
   let wrappers = [];
@@ -214,11 +225,11 @@ function setupInReach(block, sections) {
       railSize = textStart - padding - gap;
     }
     const rail = window.matchMedia?.(RAIL_QUERY).matches && railSize >= MIN_RAIL_INLINE_SIZE;
-    block.dataset.mode = rail ? 'rail' : 'compact';
-    block.style.setProperty('--table-of-contents-rail-inline-size', `${Math.max(railSize, 0)}px`);
-    block.style.setProperty('--table-of-contents-rail-inline-start', `${padding}px`);
-    block.style.setProperty('--table-of-contents-rail-offset', `${padding - blockRect.left}px`);
-    block.style.setProperty('--table-of-contents-block-inline-start', `${blockRect.left}px`);
+    setState('mode', rail ? 'rail' : 'compact');
+    setVar('--table-of-contents-rail-inline-size', `${Math.max(railSize, 0)}px`);
+    setVar('--table-of-contents-rail-inline-start', `${padding}px`);
+    setVar('--table-of-contents-rail-offset', `${padding - blockRect.left}px`);
+    setVar('--table-of-contents-block-inline-start', `${blockRect.left}px`);
     if (rail) setOpen(false);
     wrappers = [...main.querySelectorAll(':scope > .section > div')]
       .filter((wrapper) => !wrapper.contains(block) && !wrapper.classList.contains('default-content-wrapper'))
@@ -228,9 +239,31 @@ function setupInReach(block, sections) {
       }));
   };
 
+  /** Moves the nav between the block and the body layer, keeping focus. */
+  const placeNav = (docked) => {
+    const host = docked ? layer : block;
+    if (nav.parentElement === host) return;
+    if (docked && !layer.isConnected) {
+      // Right after the site header keeps the docked nav before the article in
+      // tab order, as it is when undocked.
+      const header = document.querySelector('body > header');
+      if (header) header.after(layer);
+      else document.body.prepend(layer);
+    }
+    const focused = nav.contains(document.activeElement) ? document.activeElement : null;
+    host.append(nav);
+    focused?.focus({ preventScroll: true });
+  };
+
+  let teardown = () => {};
+
   /** Docks, releases and highlights; runs at most once per frame while scrolling. */
   const update = () => {
     frame = 0;
+    if (!block.isConnected) {
+      teardown();
+      return;
+    }
     const rail = block.dataset.mode === 'rail';
     const header = document.querySelector('header');
     const headerBottom = Math.max(header?.getBoundingClientRect().bottom ?? 0, 0);
@@ -246,9 +279,10 @@ function setupInReach(block, sections) {
     if (!rail && dock !== 'start' && block.dataset.dock === 'start') {
       block.style.setProperty('--table-of-contents-reserved-block-size', `${navSize}px`);
     }
-    block.dataset.dock = dock;
-    block.style.setProperty('--table-of-contents-dock-top', `${dockTop}px`);
-    block.style.setProperty('--table-of-contents-end-top', `${releaseAt - navSize - blockTop}px`);
+    setState('dock', dock);
+    setVar('--table-of-contents-dock-top', `${dockTop}px`);
+    setVar('--table-of-contents-end-top', `${releaseAt - navSize - blockTop}px`);
+    placeNav(dock === 'docked');
     if (dock !== 'docked' && !rail) setOpen(false);
 
     // Wider blocks (lead-in, key findings, large media) keep their width; the
@@ -262,7 +296,7 @@ function setupInReach(block, sections) {
           && rect.left + padding < navRect.right + gap;
       });
     }
-    block.classList.toggle('is-obscured', obscured);
+    hosts.forEach((host) => host.classList.toggle('is-obscured', obscured));
 
     const marginPx = cssLengthPx(block, '--table-of-contents-target-offset');
     const line = Math.max(window.innerHeight * 0.3, headerBottom + marginPx + 8);
@@ -275,6 +309,10 @@ function setupInReach(block, sections) {
     else update();
   };
   const relayout = () => {
+    if (!block.isConnected) {
+      teardown();
+      return;
+    }
     layout();
     schedule();
   };
@@ -304,22 +342,43 @@ function setupInReach(block, sections) {
   nav.addEventListener('focusout', (event) => {
     if (!nav.contains(event.relatedTarget) && event.relatedTarget) setOpen(false);
   });
-  document.addEventListener('pointerdown', (event) => {
+  const onPointerDown = (event) => {
     if (!nav.contains(event.target)) setOpen(false);
-  });
+  };
+  document.addEventListener('pointerdown', onPointerDown);
 
+  let intersection;
   if ('IntersectionObserver' in window) {
-    const observer = new IntersectionObserver(schedule, {
+    intersection = new IntersectionObserver(schedule, {
       rootMargin: '0px 0px -50% 0px',
       threshold: [0, 1],
     });
-    [...new Set([...targets, ...sections])].forEach((el) => observer.observe(el));
+    [...new Set([...targets, ...sections])].forEach((el) => intersection.observe(el));
   }
   window.addEventListener('scroll', schedule, { passive: true });
   window.addEventListener('resize', relayout);
   window.addEventListener('hashchange', schedule);
   window.addEventListener('load', relayout, { once: true });
-  if ('ResizeObserver' in window) new ResizeObserver(relayout).observe(main);
+  let resize;
+  if ('ResizeObserver' in window) {
+    resize = new ResizeObserver(relayout);
+    resize.observe(main);
+  }
+
+  // A removed block takes its docked nav and layer with it.
+  teardown = () => {
+    teardown = () => {};
+    if (frame) window.cancelAnimationFrame?.(frame);
+    intersection?.disconnect();
+    resize?.disconnect();
+    document.removeEventListener('pointerdown', onPointerDown);
+    window.removeEventListener('scroll', schedule);
+    window.removeEventListener('resize', relayout);
+    window.removeEventListener('hashchange', schedule);
+    window.removeEventListener('load', relayout);
+    if (nav.parentElement === layer) block.append(nav);
+    layer.remove();
+  };
 
   setActive(0);
   relayout();

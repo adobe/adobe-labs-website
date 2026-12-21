@@ -197,6 +197,19 @@ main > .section:has(> .table-of-contents-wrapper > .table-of-contents.sticky) {
   }
 }
 
+/* Body-level host for the docked nav (see `placeNav` in the JS). It mirrors
+   the block's classes and state but draws nothing itself; it sits above the
+   page sections and below the sticky header and back-to-top control. */
+.table-of-contents.table-of-contents-layer {
+  position: relative;
+  z-index: 8;
+  block-size: 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 /* Narrow screens (or a gutter too tight for the rail): compact disclosure. */
 .table-of-contents.sticky[data-mode="compact"] {
   .table-of-contents__nav {
