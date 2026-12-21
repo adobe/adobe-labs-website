@@ -89,6 +89,13 @@ describe('field-notes block', () => {
     expect(block.querySelectorAll('.field-notes__link')).toHaveLength(2);
   });
 
+  it('labels the feed with a visually hidden "Latest notes" h2', () => {
+    const { block } = setup();
+    const latest = within(block).getByRole('heading', { level: 2, name: 'Latest notes' });
+    expect(latest).toHaveClass('visually-hidden');
+    expect(within(block).getByRole('region', { name: 'Latest notes' })).toHaveClass('field-notes__feed');
+  });
+
   it('places filters in the preceding page-header row with All pressed by default', () => {
     const { header } = setup();
     const group = within(header).getByRole('group', { name: 'Filter by:' });

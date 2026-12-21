@@ -187,20 +187,12 @@
 
 .field-notes__heading {
   display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: var(--s2a-spacing-md);
-  margin-block-end: var(--s2a-spacing-lg);
+  justify-content: flex-end;
 
-  & .field-notes__filters {
-    margin-inline-start: auto;
+  /* The h2 is visually hidden, so only a filter row (fallback) takes space. */
+  &:has(.field-notes__filters) {
+    margin-block-end: var(--s2a-spacing-lg);
   }
-}
-
-.field-notes__latest {
-  font-size: var(--s2a-typography-font-size-heading-5);
-  line-height: var(--s2a-typography-line-height-heading-5);
 }
 
 .field-notes__empty {

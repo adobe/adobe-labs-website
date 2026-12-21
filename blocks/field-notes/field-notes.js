@@ -308,7 +308,7 @@ export default function decorate(block) {
 
   const feed = el('section', 'field-notes__feed');
   const headingRow = el('div', 'field-notes__heading');
-  const latest = el('h2', 'field-notes__latest', 'Latest notes');
+  const latest = el('h2', 'field-notes__latest visually-hidden', 'Latest notes');
   latest.id = `${blockId}-latest`;
   feed.setAttribute('aria-labelledby', latest.id);
   headingRow.append(latest);
