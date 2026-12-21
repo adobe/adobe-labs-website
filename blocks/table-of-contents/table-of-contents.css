@@ -88,3 +88,192 @@
   outline-offset: var(--s2a-border-width-md);
   border-radius: var(--s2a-border-radius-xs);
 }
+
+/* Every rounded section is its own stacking context (z-index: 1), so later
+   sections would paint over the docked rail. Lift only the section that holds
+   a sticky Table of Contents; the header (z-index: 10) still stays on top. */
+main > .section:has(> .table-of-contents-wrapper > .table-of-contents.sticky) {
+  z-index: 2;
+}
+
+/* Sticky variant: "Table of Contents (sticky)". Keeps the contents in reach
+   while reading. JS sets `data-mode` (rail | compact), `data-dock`
+   (start | docked | end) and the measured geometry custom properties. */
+.table-of-contents.sticky {
+  --table-of-contents-rail-gap: var(--s2a-spacing-48);
+  --table-of-contents-dock-offset: var(--s2a-spacing-md);
+  --table-of-contents-target-offset: var(--s2a-spacing-80);
+  --table-of-contents-accent: var(--color-content-type-research);
+  --table-of-contents-surface: var(--s2a-color-background-default);
+  --table-of-contents-shadow: var(--s2a-shadow-level-2-x) var(--s2a-shadow-level-2-y) var(--s2a-shadow-level-2-blur) var(--s2a-shadow-level-2-spread) var(--s2a-shadow-level-2-color);
+
+  position: relative;
+  min-block-size: var(--table-of-contents-reserved-block-size, auto);
+  padding-block-start: 0;
+  border-block-start: 0;
+
+  @media (width >= 90rem) {
+    --table-of-contents-rail-gap: var(--s2a-spacing-64);
+  }
+
+  .table-of-contents__number {
+    display: none;
+  }
+
+  .table-of-contents__list {
+    gap: 0;
+  }
+
+  .table-of-contents__link {
+    position: relative;
+    padding-block: var(--s2a-spacing-2xs);
+    padding-inline: var(--s2a-spacing-sm) 0;
+    border-inline-start: var(--s2a-border-width-sm) solid var(--table-of-contents-border-color);
+  }
+
+  .table-of-contents__link .table-of-contents__text {
+    font-size: var(--s2a-typography-font-size-body-sm);
+    line-height: var(--s2a-typography-line-height-body-sm);
+  }
+
+  .table-of-contents__link[aria-current="location"]::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(-1 * var(--s2a-border-width-sm));
+    inline-size: var(--s2a-border-width-md);
+    background: var(--table-of-contents-accent);
+  }
+
+  .table-of-contents__link[aria-current="location"] .table-of-contents__text {
+    font-weight: 700;
+  }
+
+  .table-of-contents__nav {
+    z-index: 3;
+  }
+
+  .table-of-contents__toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--s2a-spacing-xs);
+    min-block-size: 2.75rem; /* 44px touch target. */
+    max-inline-size: 100%;
+    padding-block: var(--s2a-spacing-2xs);
+    padding-inline: var(--s2a-spacing-sm) var(--s2a-spacing-md);
+    border: var(--s2a-border-width-sm) solid var(--s2a-color-border-strong);
+    border-radius: var(--s2a-border-radius-round);
+    background: var(--table-of-contents-surface);
+    color: var(--s2a-color-content-default);
+    font: inherit;
+    font-size: var(--s2a-typography-font-size-body-sm);
+    line-height: var(--s2a-typography-line-height-body-sm);
+    cursor: pointer;
+  }
+
+  .table-of-contents__toggle::before {
+    content: "";
+    flex: none;
+    inline-size: 0.875rem;
+    block-size: 0.625rem;
+    border-block: var(--s2a-border-width-md) solid currentcolor;
+    background: linear-gradient(currentcolor, currentcolor) center / 100% var(--s2a-border-width-md) no-repeat;
+  }
+
+  .table-of-contents__current {
+    overflow: hidden;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .table-of-contents__current:empty {
+    display: none;
+  }
+
+  .table-of-contents__toggle:focus-visible {
+    outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+    outline-offset: var(--s2a-border-width-md);
+  }
+}
+
+/* Narrow screens (or a gutter too tight for the rail): compact disclosure. */
+.table-of-contents.sticky[data-mode="compact"] {
+  .table-of-contents__nav {
+    position: relative;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+  }
+
+  &[data-dock="docked"] .table-of-contents__nav {
+    position: fixed;
+    inset-block-start: var(--table-of-contents-dock-top);
+    inset-inline-start: var(--table-of-contents-block-inline-start, var(--site-root-inline-padding));
+    max-inline-size: calc(100vw - 2 * var(--site-root-inline-padding));
+  }
+
+  &[data-dock="end"] .table-of-contents__nav {
+    position: absolute;
+    inset-block-start: var(--table-of-contents-end-top);
+  }
+
+  .table-of-contents__list {
+    position: absolute;
+    inset-block-start: calc(100% + var(--s2a-spacing-xs));
+    inset-inline-start: 0;
+    inline-size: min(22rem, calc(100vw - 2 * var(--site-root-inline-padding)));
+    max-block-size: 60dvh;
+    overflow: auto;
+    padding: var(--s2a-spacing-sm) var(--s2a-spacing-md);
+    border: var(--s2a-border-width-sm) solid var(--table-of-contents-border-color);
+    border-radius: var(--s2a-border-radius-md);
+    background: var(--table-of-contents-surface);
+    box-shadow: var(--table-of-contents-shadow);
+  }
+
+  .table-of-contents__toggle[aria-expanded="false"] + .table-of-contents__list {
+    display: none;
+  }
+
+  .table-of-contents__link {
+    min-block-size: 2.75rem; /* 44px touch target. */
+  }
+}
+
+/* Desktop rail beside the article text, docked under the header. */
+.table-of-contents.sticky[data-mode="rail"] {
+  .table-of-contents__toggle {
+    display: none;
+  }
+
+  &[data-dock] .table-of-contents__nav {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: var(--table-of-contents-rail-offset, 0);
+    inline-size: var(--table-of-contents-rail-inline-size);
+    max-block-size: calc(100dvh - var(--table-of-contents-dock-top, var(--nav-height)) - var(--s2a-spacing-lg));
+    overflow: auto;
+  }
+
+  &[data-dock="docked"] .table-of-contents__nav {
+    position: fixed;
+    inset-block-start: var(--table-of-contents-dock-top);
+    inset-inline-start: var(--table-of-contents-rail-inline-start);
+  }
+
+  &[data-dock="end"] .table-of-contents__nav {
+    inset-block-start: var(--table-of-contents-end-top);
+  }
+
+  /* Steps aside while a wider block passes beside it; stays usable on focus. */
+  &.is-obscured .table-of-contents__nav:not(:focus-within) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .table-of-contents.sticky[data-mode="rail"] .table-of-contents__nav {
+    transition: opacity 0.2s ease-in-out;
+  }
+}
