@@ -253,6 +253,39 @@ describe('topic-vote block', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it('never rewrites an authored id when a generated slug would take it', async () => {
+    global.fetch.mockResolvedValue(jsonOk());
+    const block = createBlock([
+      ['<p>AI Work</p>'],
+      ['<p>Craft</p>', 'ai-work'],
+      ['endpoint', 'https://vote.example.com/api'],
+    ]);
+    decorate(block);
+    const ids = within(block).getAllByRole('listitem').map((li) => li.dataset.topic);
+    expect(ids).toEqual(['ai-work-2', 'ai-work']);
+
+    voteButton(block, 'Craft').click();
+    within(block).getByRole('button', { name: 'Submit votes' }).click();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body).topics).toEqual(['ai-work']);
+  });
+
+  it('turns voting off with a warning when authored ids repeat', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const block = createBlock([
+      ['<p>One</p>', 'same'],
+      ['<p>Two</p>', 'same'],
+      ['endpoint', 'https://vote.example.com/api'],
+    ]);
+    decorate(block);
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('same'));
+    expect(block).toHaveClass('topic-vote--unavailable');
+    expect(block).toHaveTextContent('Voting isn’t available right now.');
+    expect(within(block).getAllByRole('listitem').map((li) => li.dataset.topic)).toEqual(['same', 'same']);
+    warn.mockRestore();
+  });
+
   it('keeps voting off for an invalid or placeholder endpoint', () => {
     getMetadata.mockReturnValue('https://meta.example.com/vote');
     ['http://insecure.example.com/vote', 'TBD', '/api/vote', 'off'].forEach((endpoint) => {

@@ -88,20 +88,30 @@ function readBlock(block) {
 }
 
 /**
- * Gives every topic a unique id: the authored id if any, else a slug of the
- * label. Collisions (e.g. "AI & Work" and "AI + Work") get a numeric suffix.
+ * Gives every topic a unique id. Authored ids are reserved first and never
+ * rewritten; generated slugs avoid them, and slug collisions (e.g. "AI & Work"
+ * and "AI + Work") get a numeric suffix. A duplicate authored id is an
+ * authoring error, reported via `conflicts`.
  * @param {{ label: string, id?: string }[]} topics
- * @returns {{ id: string, label: string }[]}
+ * @returns {{ topics: { id: string, label: string }[], conflicts: string[] }}
  */
 function assignIds(topics) {
   const used = new Set();
-  return topics.map(({ label, id }, index) => {
-    const base = id || slugify(label) || `topic-${index + 1}`;
+  const conflicts = [];
+  topics.forEach(({ id }) => {
+    if (!id) return;
+    if (used.has(id)) conflicts.push(id);
+    used.add(id);
+  });
+  const result = topics.map(({ label, id }, index) => {
+    if (id) return { id, label };
+    const base = slugify(label) || `topic-${index + 1}`;
     let unique = base;
     for (let n = 2; used.has(unique); n += 1) unique = `${base}-${n}`;
     used.add(unique);
     return { id: unique, label };
   });
+  return { topics: result, conflicts: [...new Set(conflicts)] };
 }
 
 /**
@@ -144,8 +154,12 @@ function buildItem(topic) {
  */
 export default function decorate(block) {
   const { intro, topics: authored, config } = readBlock(block);
-  const topics = assignIds(authored);
-  const endpoint = resolveEndpoint(config.endpoint);
+  const { topics, conflicts } = assignIds(authored);
+  if (conflicts.length) {
+    // eslint-disable-next-line no-console
+    console.warn(`topic-vote: duplicate topic ids (${conflicts.join(', ')}); voting is off until they are fixed.`);
+  }
+  const endpoint = conflicts.length ? '' : resolveEndpoint(config.endpoint);
   const copy = {
     ...COPY,
     success: config.success || COPY.success,
