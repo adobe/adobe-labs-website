@@ -346,6 +346,18 @@ async function loadLazy(doc) {
       .catch((error) => console.error('Bottom bar failed to load:', error));
   }
 
+  // Social card (PRD spec-social-card): the Quote card / Share → Social card dialog.
+  // Outside the bottom-bar block because highlight pages need it without the bar.
+  if (getMetadata('labs-social-card').trim().toLowerCase() === 'on') {
+    Promise.all([
+      loadCSS(`${window.hlx.codeBasePath}/styles/features/social-card.css`),
+      import('./features/social-card/social-card.js'),
+    ])
+      .then(([, mod]) => mod.default())
+      // eslint-disable-next-line no-console
+      .catch((error) => console.error('Social card failed to load:', error));
+  }
+
   // Down state: include inline and block sizes for elements that use S2 calculated perspective.
   setCalculatedPerspective();
   const setCalcPerspectiveDebounced = debounce(setCalculatedPerspective);
