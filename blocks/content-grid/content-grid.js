@@ -28,6 +28,16 @@ const STAGGER_COL_INDEX = [1.5, 3.25, 5.5, 7.75];
 /** /content.json still includes `/`. */
 const HOME_PATHS = new Set(['', '/', '/index']);
 const DEFAULT_ASPECT_CLASS = 'aspect-1-1';
+/** Block variant that shows only editor-listed related picks. */
+const RELATED_READING_CLASS = 'related-reading';
+const RELATED_READING_HEADING = 'Related reading';
+/** PRD content-type names for related-reading labels and headings. */
+const READING_TYPE_NAMES = {
+  research: 'Articles',
+  playground: 'Experiments',
+  sneaks: 'Sneaks',
+  workflows: 'Workflows',
+};
 const ASPECT_CLASSES = new Set(['aspect-1-1', 'aspect-4-5', 'aspect-3-2', 'aspect-2-3']);
 
 /**
@@ -105,6 +115,55 @@ function applyRelatedHeading(intro) {
   const text = getMetadata('related-heading').trim();
   const heading = intro?.querySelector('h1, h2, h3, h4, h5, h6');
   if (text && heading) heading.textContent = text;
+}
+
+/**
+ * PRD content-type name for an index row in related reading, or ''.
+ * @param {ContentItem} item
+ * @returns {string}
+ */
+function readingTypeName(item) {
+  const section = getSectionFromPath(item.path);
+  return section ? (READING_TYPE_NAMES[section.slug] || section.label) : '';
+}
+
+/**
+ * Related-reading heading: "Related {Type}" when every pick shares one
+ * content type, otherwise "Related reading".
+ * @param {string[]} names Content-type names of the shown picks
+ * @returns {string}
+ */
+function readingHeadingText(names) {
+  const unique = new Set(names);
+  const [only] = unique;
+  return unique.size === 1 && only ? `Related ${only}` : RELATED_READING_HEADING;
+}
+
+/**
+ * Set the intro heading text, creating an h2 intro when none was authored.
+ * Keeps an authored heading's level and id.
+ * @param {Element|null} intro
+ * @param {string} text
+ * @returns {Element}
+ */
+function setIntroHeading(intro, text) {
+  const heading = intro?.querySelector('h1, h2, h3, h4, h5, h6');
+  if (heading) {
+    heading.textContent = text;
+    return intro;
+  }
+  const node = intro || document.createElement('div');
+  node.className = 'content-grid__intro';
+  let copy = node.querySelector('.content-grid__intro-copy');
+  if (!copy) {
+    copy = document.createElement('div');
+    copy.className = 'content-grid__intro-copy';
+    node.append(copy);
+  }
+  const h2 = document.createElement('h2');
+  h2.textContent = text;
+  copy.prepend(h2);
+  return node;
 }
 
 /**
@@ -515,17 +574,33 @@ function selectPinnedItems(data, paths, { count, excludePath }) {
  * @property {string} [category]
  * @property {string} excludePath Path to omit, or ''
  * @property {string[]|null} pinnedPaths Paths the author chose; null for automatic results
+ * @property {boolean} [readingOnly] Related reading: only listed picks, no fallback
  */
 
 /**
  * Read a grid's source from its config, or from the current page in related mode.
  * @param {object} config Block config from {@link readBlockConfig}
  * @param {string[]|null} articlePaths Paths from the block's `Articles` row
+ * @param {boolean} [relatedReading] Whether the block has the `related-reading` variant
  * @returns {GridSource}
  */
-function getGridSource(config, articlePaths) {
+function getGridSource(config, articlePaths, relatedReading = false) {
   const { allContent } = dataStore.commonEndpoints;
   const endpointFor = (section) => (section ? dataStore.commonEndpoints[section.slug] : allContent);
+
+  if (relatedReading) {
+    const currentPath = window.location.pathname;
+    return {
+      isRelated: true,
+      section: getSectionFromPath(currentPath),
+      endpoint: allContent,
+      category: '',
+      excludePath: currentPath,
+      // Only editor-listed picks; never a category or content-type fallback.
+      pinnedPaths: articlePaths || getRelatedArticlePaths(),
+      readingOnly: true,
+    };
+  }
 
   if (!/^(true|yes|1)$/i.test(String(config['related-content'] || '').trim())) {
     const section = getSection(config['content-type']);
@@ -629,9 +704,10 @@ function toAspectClass(value) {
  * @param {boolean} [options.subheadDescription] Use description instead of the date subhead
  * @param {boolean} [options.showContentType] Include the content-type (section) label
  *   (off by default)
+ * @param {string} [options.contentTypeLabel] Label to show instead of the section label
  * @returns {HTMLDivElement}
  */
-function createGridItem(entry, { subheadDescription, showContentType } = {}) {
+function createGridItem(entry, { subheadDescription, showContentType, contentTypeLabel } = {}) {
   const section = getSectionFromPath(entry.path);
   const title = itemField(entry, 'title');
   const publicationDate = itemField(entry, 'publicationDate', 'date');
@@ -644,7 +720,7 @@ function createGridItem(entry, { subheadDescription, showContentType } = {}) {
     title,
     href: itemField(entry, 'path'),
     subhead,
-    contentType: showContentType && section ? section.label : '',
+    contentType: contentTypeLabel ?? (showContentType && section ? section.label : ''),
     imageUrl: itemField(entry, 'image'),
     imageAlt: title ? '' : (description || 'Article'),
     isVideo: isVideoItem(entry),
@@ -992,15 +1068,23 @@ async function renderGrid(block, gridItems, header) {
  * Content Type and Category, and hides itself when none of them resolve.
  * A page's `Related Heading` metadata (often set per folder in bulk metadata)
  * replaces the text of the related grid's intro heading.
+ *
+ * The `related-reading` variant is a strict related grid for article ends:
+ * it shows only the editor-listed picks (`Articles` row, else `Related
+ * Articles` metadata), never a category or content-type fallback, and hides
+ * itself when none resolve. Every card is labelled by its content type
+ * (Articles, Experiments, Sneaks, Workflows) and the heading reads
+ * "Related {Type}", or "Related reading" when types are mixed.
  * @param {Element} block The content-grid block element
  * @returns {Promise<void>}
  */
 export default async function decorate(block) {
-  const intro = takeIntro(block);
+  let intro = takeIntro(block);
   const articlePaths = takeArticlePaths(block);
+  const relatedReading = block.classList.contains(RELATED_READING_CLASS);
 
   const config = readBlockConfig(block);
-  const source = getGridSource(config, articlePaths);
+  const source = getGridSource(config, articlePaths, relatedReading);
   const {
     isRelated, section, endpoint, category,
   } = source;
@@ -1009,7 +1093,7 @@ export default async function decorate(block) {
   const subheadDescription = block.classList.contains('subhead-description');
 
   block.classList.toggle('content-grid--related', isRelated);
-  if (isRelated) applyRelatedHeading(intro);
+  if (isRelated && !relatedReading) applyRelatedHeading(intro);
   // The shared pre-footer is authored once. The page path picks the
   // section surface; a research page also uses its category
   // (see `.section-rounded-related` in styles.css).
@@ -1019,6 +1103,12 @@ export default async function decorate(block) {
   if (slug) block.dataset.category = slug;
   else delete block.dataset.category;
   block.replaceChildren();
+
+  if (source.readingOnly && !source.pinnedPaths.length) {
+    hideEmptyBlock(block);
+    wireStackedGridPagers(block);
+    return;
+  }
 
   const payload = await dataStore.getData(endpoint);
   if (!payload) {
@@ -1033,9 +1123,15 @@ export default async function decorate(block) {
   const items = selectGridItems(data, source, count);
   const showContentType = block.classList.contains('show-content-type')
     || picksNeedContentType(items, source);
+  const typeNames = source.readingOnly ? items.map(readingTypeName) : null;
+  if (typeNames?.length) intro = setIntroHeading(intro, readingHeadingText(typeNames));
   await renderGrid(
     block,
-    items.map((entry) => createGridItem(entry, { subheadDescription, showContentType })),
+    items.map((entry, i) => createGridItem(entry, {
+      subheadDescription,
+      showContentType,
+      contentTypeLabel: typeNames ? typeNames[i] : undefined,
+    })),
     intro,
   );
   wireStackedGridPagers(block);

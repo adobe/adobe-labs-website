@@ -6,17 +6,36 @@
  * - Further rows: the tip body (paragraphs, lists, links).
  * A single cell whose first element is a heading also works.
  *
- * Variants:
- * - (default) inline: a quiet callout in the article column, after the passage.
- * - `margin`: on wide screens the tip sits in the gutter beside the passage
- *   it follows; below that it stays inline in the article column.
+ * The tip is a quiet callout in the article column, right after the passage
+ * it explains, on every viewport.
  *
  * No disclosure, no live region, no motion: the tip is static editorial context.
  */
 
 const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
 const DEFAULT_LABEL = 'Tip';
-let tipCount = 0;
+const TITLE_ID_BASE = 'tip-title';
+
+/**
+ * Whether an element other than `self` already uses `id`.
+ * @param {string} id
+ * @param {Element} self
+ * @returns {boolean}
+ */
+function isIdTaken(id, self) {
+  const selector = `[id="${id.replace(/["\\]/g, '\\$&')}"]`;
+  return [...document.querySelectorAll(selector)].some((el) => el !== self);
+}
+
+/**
+ * `tip-title`, or `tip-title-2`, `tip-title-3`, … if that id is taken.
+ * @returns {string}
+ */
+function uniqueTitleId() {
+  let id = TITLE_ID_BASE;
+  for (let n = 2; document.getElementById(id); n += 1) id = `${TITLE_ID_BASE}-${n}`;
+  return id;
+}
 
 /**
  * Non-empty element content of every authored cell. Bare text becomes a <p>.
@@ -55,36 +74,23 @@ function splitContent(rows) {
 }
 
 /**
- * Remove an empty tip and its wrapper so it leaves no gap.
+ * Remove an empty tip and its wrapper so it leaves no gap. The prose on
+ * either side then rejoins one default-content wrapper, keeping normal
+ * paragraph spacing instead of the larger gap between section children.
  * @param {Element} block
  */
 function removeEmpty(block) {
   const wrapper = block.parentElement;
   block.remove();
-  if (wrapper?.classList.contains('tip-wrapper') && !wrapper.children.length) wrapper.remove();
-}
-
-/**
- * Margin variant: pair the tip with the passage just before it so wide
- * layouts can place it in the gutter beside that passage. Without a
- * preceding passage the tip falls back to inline.
- * @param {Element} block
- */
-function pairWithPassage(block) {
-  const wrapper = block.parentElement;
-  const previous = wrapper?.previousElementSibling;
-  const passage = previous?.classList.contains('default-content-wrapper')
-    ? previous.lastElementChild
-    : null;
-  if (!passage || passage.matches(HEADING_SELECTOR)) {
-    block.classList.remove('margin');
-    return;
+  if (!wrapper?.classList.contains('tip-wrapper') || wrapper.children.length) return;
+  const before = wrapper.previousElementSibling;
+  const after = wrapper.nextElementSibling;
+  wrapper.remove();
+  const isProse = (el) => el?.classList.contains('default-content-wrapper');
+  if (isProse(before) && isProse(after)) {
+    before.append(...after.childNodes);
+    after.remove();
   }
-  const group = document.createElement('div');
-  group.className = 'tip__group';
-  passage.replaceWith(group);
-  group.append(passage, block);
-  if (wrapper.classList.contains('tip-wrapper') && !wrapper.children.length) wrapper.remove();
 }
 
 export default function decorate(block) {
@@ -94,13 +100,12 @@ export default function decorate(block) {
     return;
   }
 
-  tipCount += 1;
   const aside = document.createElement('aside');
   aside.className = 'tip__aside';
 
   if (title) {
     title.classList.add('tip__title');
-    title.id ||= `tip-title-${tipCount}`;
+    if (!title.id || isIdTaken(title.id, title)) title.id = uniqueTitleId();
     aside.setAttribute('aria-labelledby', title.id);
     aside.append(title);
   } else {
@@ -115,5 +120,4 @@ export default function decorate(block) {
   }
 
   block.replaceChildren(aside);
-  if (block.classList.contains('margin')) pairWithPassage(block);
 }

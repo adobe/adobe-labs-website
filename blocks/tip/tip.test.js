@@ -84,41 +84,50 @@ describe('tip block', () => {
     expect(section.children).toHaveLength(1);
   });
 
-  describe('margin variant', () => {
-    it('pairs the tip with the passage before it', () => {
-      const block = createBlock(TWO_ROWS, 'tip margin');
-      const section = mountInSection(block, '<h2>Heading</h2><p>The relevant passage.</p>');
-      decorate(block);
+  it('rejoins the prose on both sides when an empty tip is removed', () => {
+    const section = document.createElement('div');
+    section.className = 'section';
+    section.innerHTML = `
+      <div class="default-content-wrapper"><p>Before the tip.</p></div>
+      <div class="tip-wrapper"><div class="tip"><div><div></div></div></div></div>
+      <div class="default-content-wrapper"><p>After the tip.</p></div>
+    `;
+    document.body.append(section);
+    decorate(section.querySelector('.tip'));
 
-      const group = section.querySelector('.default-content-wrapper > .tip__group');
-      expect(group).not.toBeNull();
-      expect(group.firstElementChild).toHaveTextContent('The relevant passage.');
-      expect(group.lastElementChild).toBe(block);
-      expect(block).toHaveClass('margin');
-      expect(section.querySelector('.tip-wrapper')).toBeNull();
-    });
+    const wrappers = section.querySelectorAll(':scope > .default-content-wrapper');
+    expect(wrappers).toHaveLength(1);
+    expect([...wrappers[0].children].map((p) => p.textContent)).toEqual(['Before the tip.', 'After the tip.']);
+    expect(section.children).toHaveLength(1);
+  });
 
-    it('falls back to inline when no passage precedes it', () => {
-      const block = createBlock(TWO_ROWS, 'tip margin');
-      const section = document.createElement('div');
-      const wrapper = document.createElement('div');
-      wrapper.className = 'tip-wrapper';
-      wrapper.append(block);
-      section.append(wrapper);
-      document.body.append(section);
-      decorate(block);
+  it('gives the title an id that does not collide with the page', () => {
+    document.body.innerHTML = '<h2 id="tip-title">Page heading</h2><p id="tip-title-2">Other</p>';
+    const block = createBlock(TWO_ROWS);
+    decorate(block);
 
-      expect(block).not.toHaveClass('margin');
-      expect(block.parentElement).toBe(wrapper);
-    });
+    const { id } = block.querySelector('.tip__title');
+    expect(id).toBe('tip-title-3');
+    expect(document.querySelectorAll(`#${id}`)).toHaveLength(1);
+    expect(block.querySelector('aside')).toHaveAttribute('aria-labelledby', id);
+  });
 
-    it('falls back to inline when the previous element is a heading', () => {
-      const block = createBlock(TWO_ROWS, 'tip margin');
-      const section = mountInSection(block, '<h2>Heading only</h2>');
-      decorate(block);
+  it('gives each of several tips its own title id', () => {
+    const first = createBlock(TWO_ROWS);
+    const second = createBlock(TWO_ROWS);
+    decorate(first);
+    decorate(second);
 
-      expect(block).not.toHaveClass('margin');
-      expect(section.querySelector('.tip__group')).toBeNull();
-    });
+    expect(first.querySelector('.tip__title').id).not.toBe(second.querySelector('.tip__title').id);
+  });
+
+  it('replaces an authored title id that is already used elsewhere', () => {
+    document.body.innerHTML = '<h2 id="shared">Section heading</h2>';
+    const block = createBlock('<div><div><h3 id="shared">Tip title</h3><p>Body.</p></div></div>');
+    decorate(block);
+
+    const title = block.querySelector('.tip__title');
+    expect(title.id).not.toBe('shared');
+    expect(block.querySelector('aside')).toHaveAttribute('aria-labelledby', title.id);
   });
 });
