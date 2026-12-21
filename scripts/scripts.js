@@ -332,6 +332,20 @@ async function loadLazy(doc) {
 
   loadFooter(doc.querySelector('body > footer'));
 
+  // Highlight a passage: article pages opt in with `labs-highlight: on`.
+  // Not awaited; it mounts only once both its CSS and module have loaded.
+  if (isArticleDetailPage() && getMetadata('labs-highlight').trim().toLowerCase() === 'on') {
+    Promise.all([
+      loadCSS(`${window.hlx.codeBasePath}/styles/features/highlight.css`),
+      import('./features/highlight/highlight.js'),
+    ])
+      .then(([, { default: initHighlight }]) => initHighlight())
+      .catch((error) => {
+        /* eslint-disable-next-line no-console */
+        console.error('Highlight a passage failed to load:', error);
+      });
+  }
+
   loadCSS(`${window.hlx.codeBasePath}/styles/lazy-styles.css`);
   loadFonts();
 
