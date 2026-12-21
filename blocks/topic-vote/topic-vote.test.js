@@ -134,12 +134,15 @@ describe('topic-vote block', () => {
     const block = authoredBlock();
     decorate(block);
     voteButton(block, TOPICS[1]).click();
-    within(block).getByRole('button', { name: 'Submit votes' }).click();
+    const submit = within(block).getByRole('button', { name: 'Submit votes' });
+    submit.focus();
+    submit.click();
 
     const result = block.querySelector('.topic-vote__result');
     await waitFor(() => expect(result).toBeVisible());
     expect(result).toHaveTextContent('Thanks for voting.');
     expect(document.activeElement).toBe(result);
+    expect(status(block)).toHaveTextContent('Thanks for voting.');
     expect(block).toHaveClass('topic-vote--submitted');
     expect(voteButton(block, TOPICS[0])).toHaveAttribute('aria-disabled', 'true');
     expect(trackInteraction).toHaveBeenCalledWith('topic-vote-success', expect.any(String));
@@ -148,6 +151,50 @@ describe('topic-vote block', () => {
     expect(url).toBe('https://vote.example.com/api');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body).topics).toEqual(['creative-fields-beyond-graphic-design-and-illustration']);
+  });
+
+  it('announces the result without stealing focus when the visitor has moved on', async () => {
+    let respond;
+    global.fetch.mockImplementation(() => new Promise((resolve) => { respond = resolve; }));
+    const block = authoredBlock();
+    const elsewhere = document.createElement('a');
+    elsewhere.href = '#next';
+    document.body.append(elsewhere);
+    decorate(block);
+    voteButton(block, TOPICS[0]).click();
+    const submit = within(block).getByRole('button', { name: 'Submit votes' });
+    submit.focus();
+    submit.click();
+    elsewhere.focus();
+    respond({ ok: false, status: 500 });
+
+    const result = block.querySelector('.topic-vote__result');
+    await waitFor(() => expect(result).toBeVisible());
+    expect(status(block)).toHaveTextContent('We couldn’t send your votes.');
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('gives distinct labels with the same slug separate ids, or uses authored ids', async () => {
+    global.fetch.mockResolvedValue({ ok: true });
+    const block = createBlock([
+      ['<p>AI &amp; Work</p>'],
+      ['<p>AI + Work</p>'],
+      ['<p>Craft</p>', 'craft-2027'],
+      ['endpoint', 'https://vote.example.com/api'],
+    ]);
+    decorate(block);
+    const items = within(block).getAllByRole('listitem');
+    expect(new Set(items.map((li) => li.dataset.topic)).size).toBe(3);
+
+    voteButton(block, 'AI \\+ Work').click();
+    expect(voteButton(block, 'AI & Work')).toHaveAttribute('aria-pressed', 'false');
+    expect(voteButton(block, 'AI \\+ Work')).toHaveAttribute('aria-pressed', 'true');
+    expect(block).toHaveTextContent('2 of 3 votes left');
+
+    voteButton(block, 'Craft').click();
+    within(block).getByRole('button', { name: 'Submit votes' }).click();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body).topics).toEqual(['ai-work-2', 'craft-2027']);
   });
 
   it('keeps the selection and allows retry after a failed response', async () => {

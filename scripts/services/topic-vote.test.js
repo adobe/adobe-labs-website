@@ -27,6 +27,18 @@ describe('topic-vote service', () => {
     expect(JSON.parse(init.body)).toEqual({ topics: ['a'], labels: ['A'], page: '/research' });
   });
 
+  it('refuses redirects so only the configured endpoint can confirm a vote', async () => {
+    global.fetch.mockResolvedValue({ ok: true, redirected: true });
+    await expect(submitTopicVote('https://vote.example.com/api', vote)).resolves.toBe(false);
+    expect(global.fetch.mock.calls[0][1].redirect).toBe('error');
+
+    global.fetch.mockResolvedValue({ ok: false, status: 0, type: 'opaqueredirect' });
+    await expect(submitTopicVote('https://vote.example.com/api', vote)).resolves.toBe(false);
+
+    global.fetch.mockRejectedValue(new TypeError('redirect mode is "error"'));
+    await expect(submitTopicVote('https://vote.example.com/api', vote)).resolves.toBe(false);
+  });
+
   it('resolves false when there is no endpoint or no topics', async () => {
     await expect(submitTopicVote('', vote)).resolves.toBe(false);
     await expect(submitTopicVote('https://vote.example.com/api', { topics: [] })).resolves.toBe(false);

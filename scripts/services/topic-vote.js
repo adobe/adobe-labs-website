@@ -34,7 +34,8 @@ export function resolveEndpoint(blockEndpoint) {
 }
 
 /**
- * Posts the selected topics. Resolves true only for a 2xx response.
+ * Posts the selected topics. Resolves true only for a 2xx response from the
+ * configured endpoint itself; redirects are treated as failures.
  * @param {string} endpoint
  * @param {{ topics: { id: string, label: string }[], page?: string }} vote
  * @param {{ timeout?: number }} [options]
@@ -49,6 +50,8 @@ export async function submitTopicVote(endpoint, vote, { timeout = TIMEOUT_MS } =
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'omit',
+      // A redirect could land on any 200 page; only the configured endpoint counts.
+      redirect: 'error',
       body: JSON.stringify({
         topics: vote.topics.map(({ id }) => id),
         labels: vote.topics.map(({ label }) => label),
@@ -56,7 +59,7 @@ export async function submitTopicVote(endpoint, vote, { timeout = TIMEOUT_MS } =
       }),
       signal: controller.signal,
     });
-    return resp.ok;
+    return resp.ok && !resp.redirected && resp.type !== 'opaqueredirect';
   } catch {
     return false;
   } finally {

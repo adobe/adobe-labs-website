@@ -5,6 +5,7 @@
  * Rows:
  *  - a cell with a heading: intro copy
  *  - a single text cell (or a list): one topic per row / list item
+ *  - `topic | id`: a topic with an authored id sent to the service
  *  - `endpoint | URL`, `success | copy`, `error | copy`, `unavailable | copy`: config
  */
 import { resolveEndpoint, submitTopicVote } from '../../scripts/services/topic-vote.js';
@@ -43,7 +44,11 @@ function slugify(text) {
 
 /**
  * @param {Element} block
- * @returns {{ intro: Element[], topics: string[], config: Record<string, string> }}
+ * @returns {{
+ *   intro: Element[],
+ *   topics: { label: string, id?: string }[],
+ *   config: Record<string, string>,
+ * }}
  */
 function readBlock(block) {
   const data = { intro: [], topics: [], config: {} };
@@ -66,13 +71,36 @@ function readBlock(block) {
     }
     const items = first.querySelectorAll('li');
     if (items.length) {
-      items.forEach((li) => data.topics.push(li.textContent.trim()));
+      items.forEach((li) => data.topics.push({ label: li.textContent.trim() }));
     } else {
-      data.topics.push(first.textContent.trim());
+      const id = cells[1]?.textContent.trim();
+      data.topics.push({ label: first.textContent.trim(), ...(id ? { id } : {}) });
     }
   });
-  data.topics = [...new Set(data.topics.filter(Boolean))];
+  const seen = new Set();
+  data.topics = data.topics.filter(({ label }) => {
+    if (!label || seen.has(label)) return false;
+    seen.add(label);
+    return true;
+  });
   return data;
+}
+
+/**
+ * Gives every topic a unique id: the authored id if any, else a slug of the
+ * label. Collisions (e.g. "AI & Work" and "AI + Work") get a numeric suffix.
+ * @param {{ label: string, id?: string }[]} topics
+ * @returns {{ id: string, label: string }[]}
+ */
+function assignIds(topics) {
+  const used = new Set();
+  return topics.map(({ label, id }, index) => {
+    const base = id || slugify(label) || `topic-${index + 1}`;
+    let unique = base;
+    for (let n = 2; used.has(unique); n += 1) unique = `${base}-${n}`;
+    used.add(unique);
+    return { id: unique, label };
+  });
 }
 
 /**
@@ -114,8 +142,8 @@ function buildItem(topic) {
  * @returns {void}
  */
 export default function decorate(block) {
-  const { intro, topics: labels, config } = readBlock(block);
-  const topics = labels.map((label, index) => ({ id: slugify(label) || `topic-${index + 1}`, label }));
+  const { intro, topics: authored, config } = readBlock(block);
+  const topics = assignIds(authored);
   const endpoint = resolveEndpoint(config.endpoint);
   const copy = {
     ...COPY,
@@ -272,11 +300,14 @@ export default function decorate(block) {
     const vote = topics.filter(({ id }) => selected.has(id));
     const ok = await submitTopicVote(endpoint, { topics: vote });
     submit.removeAttribute('aria-busy');
+    // Only pull focus back if the visitor is still in this block; otherwise
+    // the live region alone tells them how it went.
+    const active = document.activeElement;
+    const focusWasHere = active === submit || (active !== document.body && block.contains(active));
 
     result.classList.toggle('topic-vote__result--error', !ok);
     result.textContent = ok ? copy.success : copy.error;
     result.hidden = false;
-    status.textContent = '';
     if (ok) {
       state = 'done';
       block.classList.add('topic-vote--submitted');
@@ -286,7 +317,8 @@ export default function decorate(block) {
       state = 'error';
     }
     sync();
-    result.focus();
+    announce(result.textContent);
+    if (focusWasHere) result.focus();
   });
 
   sync();
