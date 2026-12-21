@@ -1,0 +1,108 @@
+/* Same column as article body copy. */
+.tip-wrapper {
+  --article-content-max-inline-size: var(--article-default-content-max-inline-size, 100%);
+}
+
+.tip {
+  --tip-surface: var(--s2a-color-transparent-black-04);
+  --tip-rule: currentcolor;
+  --tip-gutter-inline-size: 12rem; /* 192px prototype margin note; no sizing token. */
+
+  color: var(--s2a-color-content-default);
+}
+
+:root[data-theme="dark"] .tip {
+  --tip-surface: var(--s2a-color-transparent-white-12);
+}
+
+.tip .tip__aside {
+  min-inline-size: 0;
+  padding: var(--s2a-spacing-md);
+  border-radius: var(--s2a-border-radius-xs);
+  background-color: var(--tip-surface);
+}
+
+.tip .tip__title {
+  margin: 0;
+  font-family: var(--heading-font-family);
+  font-size: var(--s2a-typography-font-size-heading-6);
+  line-height: var(--s2a-typography-line-height-heading-6);
+  letter-spacing: var(--s2a-typography-letter-spacing-heading-6);
+  text-wrap: balance;
+}
+
+.tip .tip__body {
+  font-family: var(--serif-font-family);
+  font-size: var(--s2a-typography-font-size-body-md);
+  line-height: var(--s2a-typography-line-height-body-md);
+
+  & > * {
+    margin: 0;
+    font: inherit;
+  }
+
+  & > * + * {
+    margin-block-start: var(--s2a-spacing-xs);
+  }
+
+  & :is(ul, ol) {
+    padding-inline-start: 1em;
+  }
+
+  & a {
+    color: inherit;
+  }
+
+  & a:focus-visible {
+    outline: 2px solid var(--s2a-color-focus-ring-default);
+    outline-offset: 2px;
+  }
+}
+
+.tip .tip__title + .tip__body {
+  margin-block-start: var(--s2a-spacing-2xs);
+}
+
+/* Margin note: a quiet rule instead of a surface. Paired with its passage by JS. */
+.tip.margin .tip__aside {
+  padding: 0 0 0 var(--s2a-spacing-sm);
+  border-inline-start: 1px solid var(--tip-rule);
+  border-radius: 0;
+  background: none;
+}
+
+.tip.margin .tip__title {
+  font-size: var(--s2a-typography-font-size-body-lg);
+  line-height: var(--s2a-typography-line-height-body-lg);
+}
+
+.default-content-wrapper > .tip__group {
+  margin-block-start: var(--s2a-spacing-lg);
+
+  & > .tip {
+    margin-block-start: var(--s2a-spacing-md);
+  }
+
+  /* A zero-width track lets the note use the gutter without narrowing the passage. */
+  @media (width >= 80rem) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 0;
+    align-items: start;
+
+    & > * {
+      grid-row: 1;
+    }
+
+    & > .tip {
+      grid-column: 2;
+      box-sizing: border-box;
+      inline-size: var(--tip-gutter-inline-size);
+      margin-block-start: 0;
+      margin-inline-start: var(--s2a-spacing-lg);
+    }
+  }
+}
+
+.default-content-wrapper > .tip__group:first-child {
+  margin-block-start: 0;
+}
