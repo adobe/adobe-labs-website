@@ -266,14 +266,14 @@ function mountFilters(block, nav, headingRow) {
   }
 }
 
-function openFromHash(block, showNotes) {
+function revealNote(block, showNotes, hash) {
   let id = '';
   try {
-    id = decodeURIComponent(window.location.hash.slice(1));
+    id = decodeURIComponent(hash.slice(1));
   } catch {
     return;
   }
-  if (!id) return;
+  if (!id || !block.isConnected) return;
   const article = [...block.querySelectorAll('.field-notes__note')].find((a) => a.id === id);
   if (!article) return;
   if (article.closest('.field-notes__item').hidden) showNotes('all', false);
@@ -283,6 +283,18 @@ function openFromHash(block, showNotes) {
     article.scrollIntoView({ block: 'start' });
     article.querySelector('.field-notes__title')?.focus({ preventScroll: true });
   });
+}
+
+// A link to the fragment already in the URL fires no hashchange, so a note hidden
+// by a filter would stay hidden; reveal it on click instead.
+function isSameFragmentClick(event) {
+  if (event.defaultPrevented || event.button !== 0
+    || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+  const link = event.target.closest?.('a[href*="#"]');
+  if (!link || (link.target && link.target !== '_self')) return false;
+  const { location } = window;
+  return link.hash.length > 1 && link.hash === location.hash
+    && link.origin === location.origin && link.pathname === location.pathname;
 }
 
 /**
@@ -381,6 +393,9 @@ export default function decorate(block) {
   // Only announce counts after a visitor filters, not on page load.
   status.textContent = '';
 
-  openFromHash(block, showNotes);
-  window.addEventListener('hashchange', () => openFromHash(block, showNotes));
+  revealNote(block, showNotes, window.location.hash);
+  window.addEventListener('hashchange', () => revealNote(block, showNotes, window.location.hash));
+  document.addEventListener('click', (event) => {
+    if (isSameFragmentClick(event)) revealNote(block, showNotes, window.location.hash);
+  });
 }

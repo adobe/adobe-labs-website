@@ -171,6 +171,36 @@ describe('field-notes block', () => {
     expect(article.closest('li').hidden).toBe(false);
   });
 
+  it('reveals a filtered-out note when a link to the current fragment is clicked', () => {
+    window.history.replaceState(null, '', '/field-notes#pricing-yourself');
+    const { block } = setup();
+    const article = block.querySelector('#pricing-yourself');
+    article.querySelector('details').open = false;
+    document.querySelector('[data-kind="playground"]').click();
+    expect(article.closest('li').hidden).toBe(true);
+
+    const link = document.createElement('a');
+    link.href = '#pricing-yourself';
+    document.querySelector('main').append(link);
+    link.click();
+
+    expect(article.closest('li').hidden).toBe(false);
+    expect(document.querySelector('[data-kind="all"]')).toHaveAttribute('aria-pressed', 'true');
+    expect(article.querySelector('details').open).toBe(true);
+    expect(document.activeElement).toBe(article.querySelector('h4'));
+  });
+
+  it('ignores modified clicks on same-fragment links', () => {
+    window.history.replaceState(null, '', '/field-notes#pricing-yourself');
+    const { block } = setup();
+    document.querySelector('[data-kind="playground"]').click();
+    const link = document.createElement('a');
+    link.href = '#pricing-yourself';
+    document.querySelector('main').append(link);
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }));
+    expect(block.querySelector('#pricing-yourself').closest('li').hidden).toBe(true);
+  });
+
   it('skips rows without a title and tolerates missing cells', () => {
     const { block } = setup(`
       <div><div><p>2027-01-01</p></div></div>
