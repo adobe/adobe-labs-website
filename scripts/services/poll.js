@@ -1,27 +1,35 @@
 /**
  * Poll service adapter. Sends one poll response to an authored endpoint.
  * The endpoint comes from the block (`Endpoint` row) or the `poll-endpoint`
- * page metadata. Without one, the poll stays unavailable.
+ * page metadata. Without a valid one, the poll stays unavailable.
  *
+ * Proposed contract (to be confirmed with the service owner):
  * Request: `POST <endpoint>` with JSON `{ pollId, choice, page }`. No
- * personal data is sent or stored.
- * Response: any 2xx is a recorded response. Results are shown only when the
- * JSON body has `results: [{ choice, percent }]` or `[{ choice, count }]`.
+ * personal data or credentials are sent.
+ * Response: recorded only for a 2xx, non-redirected `application/json`
+ * response whose body parses and has neither `ok: false` nor `error`.
+ * Results are shown only when the body has `results: [{ choice, percent }]`,
+ * or `[{ choice, count }]` together with a `total` or a count for every
+ * authored choice.
  */
 import { getMetadata } from '../aem.js';
 
 export const POLL_TIMEOUT_MS = 8000;
 
+const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
+
 /**
  * @param {string} value Authored endpoint
- * @returns {string} Absolute http(s) URL, or `''`
+ * @returns {string} Absolute https URL (http only for localhost), or `''`
  */
 export function normalizeEndpoint(value) {
   const raw = String(value || '').trim();
-  if (!raw) return '';
+  if (!raw || /^(off|none)$/i.test(raw)) return '';
   try {
-    const url = new URL(raw, window.location.href);
-    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+    const url = new URL(raw);
+    if (url.protocol === 'https:') return url.href;
+    if (url.protocol === 'http:' && LOCAL_HOSTS.includes(url.hostname)) return url.href;
+    return '';
   } catch {
     return '';
   }
@@ -29,9 +37,11 @@ export function normalizeEndpoint(value) {
 
 /**
  * @param {string} [authored] Endpoint authored on the block
- * @returns {string} Block endpoint, else page metadata, else `''`
+ * @returns {string} Block endpoint, else page metadata, else `''`.
+ *   An authored `Off` turns the poll off even when the page has an endpoint.
  */
 export function getPollEndpoint(authored = '') {
+  if (/^(off|none)$/i.test(String(authored).trim())) return '';
   return normalizeEndpoint(authored) || normalizeEndpoint(getMetadata('poll-endpoint'));
 }
 
@@ -41,25 +51,39 @@ export function getPollEndpoint(authored = '') {
  * @property {number} percent Whole number, 0 to 100
  */
 
+const sameChoice = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /**
- * Accepts only well-formed service results. Anything partial or invalid
+ * Accepts only well-formed service results. Service percentages are used
+ * as given. Counts become percentages only when the denominator is known:
+ * a service `total`, or a count for every authored choice. Anything else
  * returns `null` so nothing is shown rather than a guess.
  * @param {unknown} payload Parsed response body
+ * @param {string[]} [choices] Authored choices
  * @returns {PollResult[]|null}
  */
-export function normalizeResults(payload) {
+export function normalizeResults(payload, choices = []) {
   const list = payload && typeof payload === 'object' ? payload.results : null;
   if (!Array.isArray(list) || !list.length) return null;
-  const valid = list.every((item) => item && typeof item.choice === 'string' && item.choice.trim()
-    && (Number.isFinite(item.percent) || Number.isFinite(item.count)));
-  if (!valid) return null;
+  if (!list.every((item) => item && typeof item.choice === 'string' && item.choice.trim())) {
+    return null;
+  }
 
   if (list.every((item) => Number.isFinite(item.percent))) {
     if (list.some((item) => item.percent < 0 || item.percent > 100)) return null;
     return list.map((item) => ({ choice: item.choice.trim(), percent: Math.round(item.percent) }));
   }
+
   if (!list.every((item) => Number.isFinite(item.count) && item.count >= 0)) return null;
-  const total = list.reduce((sum, item) => sum + item.count, 0);
+  const sum = list.reduce((acc, item) => acc + item.count, 0);
+  let total = null;
+  if (Number.isFinite(payload.total) && payload.total > 0 && payload.total >= sum) {
+    total = payload.total;
+  } else {
+    const complete = choices.length > 0
+      && choices.every((choice) => list.some((item) => sameChoice(item.choice, choice)));
+    if (complete && sum > 0) total = sum;
+  }
   if (!total) return null;
   return list.map((item) => ({
     choice: item.choice.trim(),
@@ -68,27 +92,39 @@ export function normalizeResults(payload) {
 }
 
 /**
- * @param {{ endpoint: string, pollId: string, choice: string, timeout?: number }} options
+ * @param {{ endpoint: string, pollId: string, choice: string,
+ *   choices?: string[], timeout?: number }} options
  * @returns {Promise<{ ok: boolean, results: PollResult[]|null }>}
- *   `ok` is true only for a 2xx response. Network errors and timeouts
- *   resolve to `{ ok: false }`.
+ *   Every failure (network, timeout, redirect, non-JSON, `ok: false`)
+ *   resolves to `{ ok: false }`.
  */
 export async function submitPollResponse({
-  endpoint, pollId, choice, timeout = POLL_TIMEOUT_MS,
+  endpoint, pollId, choice, choices = [], timeout = POLL_TIMEOUT_MS,
 }) {
+  const failure = { ok: false, results: null };
   const url = normalizeEndpoint(endpoint);
-  if (!url || !choice) return { ok: false, results: null };
+  if (!url || !choice) return failure;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ pollId, choice, page: window.location.pathname }),
-      signal: AbortSignal.timeout(timeout),
+      redirect: 'error',
+      credentials: 'omit',
+      signal: controller.signal,
     });
-    if (!resp.ok) return { ok: false, results: null };
-    const payload = await resp.json().catch(() => null);
-    return { ok: true, results: normalizeResults(payload) };
+    if (!resp || !resp.ok || resp.redirected || resp.type === 'opaqueredirect') return failure;
+    const type = resp.headers?.get?.('content-type') || '';
+    if (!type.toLowerCase().includes('application/json')) return failure;
+    const payload = await resp.json();
+    if (!payload || typeof payload !== 'object') return failure;
+    if (payload.ok === false || payload.error) return failure;
+    return { ok: true, results: normalizeResults(payload, choices) };
   } catch {
-    return { ok: false, results: null };
+    return failure;
+  } finally {
+    clearTimeout(timer);
   }
 }

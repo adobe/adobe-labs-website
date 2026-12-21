@@ -27,8 +27,24 @@ function createBlock({ endpoint = ENDPOINT, choices = ['Creative tools', 'New re
   return block;
 }
 
-function respond(ok, body = {}) {
-  window.fetch = jest.fn(async () => ({ ok, json: async () => body }));
+function jsonResponse(ok, body = {}, { type = 'application/json', redirected = false } = {}) {
+  return {
+    ok,
+    redirected,
+    headers: new Map([['content-type', type]]),
+    json: async () => body,
+  };
+}
+
+function respond(ok, body = {}, options = {}) {
+  window.fetch = jest.fn(async () => jsonResponse(ok, body, options));
+}
+
+async function submitChoice(block, name) {
+  within(block).getByRole('radio', { name }).click();
+  const submit = within(block).getByRole('button', { name: 'Submit response' });
+  submit.focus();
+  submit.click();
 }
 
 beforeEach(() => {
@@ -143,12 +159,13 @@ describe('poll block', () => {
     const block = createBlock({ extra: '<div><div>ID</div><div>Next topic</div></div>' });
     decorate(block);
 
-    within(block).getByRole('radio', { name: 'New research' }).click();
-    within(block).getByRole('button', { name: 'Submit response' }).click();
+    await submitChoice(block, 'New research');
 
     await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Thanks for sharing your response.'));
     const [, options] = window.fetch.mock.calls[0];
     expect(options.method).toBe('POST');
+    expect(options.redirect).toBe('error');
+    expect(options.credentials).toBe('omit');
     expect(JSON.parse(options.body)).toEqual({ pollId: 'next-topic', choice: 'New research', page: '/' });
     expect(block).toHaveClass('poll--submitted');
     expect(block).not.toHaveClass('poll--has-results');
@@ -205,12 +222,72 @@ describe('poll block', () => {
 
     expect(window.fetch).toHaveBeenCalledTimes(1);
     expect(submit).toHaveAttribute('aria-busy', 'true');
-    resolve({ ok: true, json: async () => ({}) });
+    resolve(jsonResponse(true));
     await waitFor(() => expect(block).toHaveClass('poll--submitted'));
   });
 
-  it('shows results only for choices the service returns', async () => {
-    respond(true, { results: [{ choice: 'Creative tools', count: 1 }, { choice: 'New research', count: 3 }] });
+  it('locks the choices while pending so the confirmed answer matches what was sent', async () => {
+    let resolve;
+    window.fetch = jest.fn(() => new Promise((done) => { resolve = done; }));
+    const block = createBlock();
+    decorate(block);
+    const [first, second] = within(block).getAllByRole('radio');
+
+    first.click();
+    within(block).getByRole('button', { name: 'Submit response' }).click();
+    expect(first).toBeDisabled();
+    expect(second).toBeDisabled();
+    second.click();
+    expect(first).toBeChecked();
+
+    resolve(jsonResponse(false));
+    await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Your response wasn’t sent.'));
+    expect(first).toBeEnabled();
+    expect(first).toBeChecked();
+  });
+
+  it.each([
+    ['an HTML 200 page', () => respond(true, {}, { type: 'text/html' })],
+    ['a redirected response', () => respond(true, {}, { redirected: true })],
+    ['a body with ok: false', () => respond(true, { ok: false })],
+  ])('treats %s as a failure and keeps the choice', async (_, setup) => {
+    setup();
+    const block = createBlock();
+    decorate(block);
+
+    await submitChoice(block, 'Creative tools');
+
+    await waitFor(() => expect(within(block).getByRole('status')).toHaveTextContent('Your response wasn’t sent.'));
+    expect(block).not.toHaveClass('poll--submitted');
+    expect(within(block).getByRole('radio', { name: 'Creative tools' })).toBeChecked();
+    expect(trackInteraction).not.toHaveBeenCalled();
+  });
+
+  it('stays unavailable with a placeholder or relative endpoint', () => {
+    ['TBD', '/api/poll', 'http://example.com/poll'].forEach((endpoint) => {
+      const block = createBlock({ endpoint: '', extra: `<div><div>Endpoint</div><div>${endpoint}</div></div>` });
+      decorate(block);
+      expect(block).toHaveClass('poll--unavailable');
+    });
+    expect(window.fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not move focus when the reader has left the poll', async () => {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    const block = createBlock();
+    decorate(block);
+
+    within(block).getAllByRole('radio')[0].click();
+    within(block).getByRole('button', { name: 'Submit response' }).click();
+    outside.focus();
+
+    await waitFor(() => expect(block).toHaveClass('poll--submitted'));
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('shows service percentages only for the choices it returns', async () => {
+    respond(true, { results: [{ choice: 'Creative tools', percent: 25 }, { choice: 'New research', percent: 75 }] });
     const block = createBlock();
     decorate(block);
 
@@ -223,6 +300,18 @@ describe('poll block', () => {
     expect(research.querySelector('.poll__result')).toHaveTextContent('75% of responses');
     expect(research.style.getPropertyValue('--poll-percent')).toBe('75');
     expect(ai.querySelector('.poll__result')).toBeNull();
+  });
+
+  it('shows no percentages from partial counts without a total', async () => {
+    respond(true, { results: [{ choice: 'Creative tools', count: 1 }, { choice: 'New research', count: 3 }] });
+    const block = createBlock();
+    decorate(block);
+
+    await submitChoice(block, 'New research');
+
+    await waitFor(() => expect(block).toHaveClass('poll--submitted'));
+    expect(block).not.toHaveClass('poll--has-results');
+    expect(block.querySelector('.poll__result')).toBeNull();
   });
 
   it('shows no results when the service returns malformed results', async () => {

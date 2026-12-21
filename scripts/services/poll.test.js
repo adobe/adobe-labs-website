@@ -7,9 +7,13 @@ afterEach(() => {
 });
 
 describe('poll service', () => {
-  it('accepts only http and https endpoints', () => {
+  it('accepts only absolute https endpoints, or http on localhost', () => {
     expect(normalizeEndpoint('https://example.com/poll')).toBe('https://example.com/poll');
-    expect(normalizeEndpoint('/api/poll')).toBe(`${window.location.origin}/api/poll`);
+    expect(normalizeEndpoint('http://localhost:3000/poll')).toBe('http://localhost:3000/poll');
+    expect(normalizeEndpoint('http://example.com/poll')).toBe('');
+    expect(normalizeEndpoint('/api/poll')).toBe('');
+    expect(normalizeEndpoint('TBD')).toBe('');
+    expect(normalizeEndpoint('Off')).toBe('');
     // eslint-disable-next-line no-script-url
     expect(normalizeEndpoint('javascript:alert(1)')).toBe('');
     expect(normalizeEndpoint('')).toBe('');
@@ -21,6 +25,15 @@ describe('poll service', () => {
     expect(normalizeResults({ results: [{ choice: 'Agree', count: 0 }] })).toBeNull();
     expect(normalizeResults({ results: [{ choice: 'Agree' }] })).toBeNull();
     expect(normalizeResults({})).toBeNull();
+  });
+
+  it('derives percentages from counts only with a known denominator', () => {
+    const partial = { results: [{ choice: 'A', count: 1 }, { choice: 'B', count: 3 }] };
+    expect(normalizeResults(partial, ['A', 'B', 'C'])).toBeNull();
+    expect(normalizeResults(partial, ['A', 'B'])).toEqual([{ choice: 'A', percent: 25 }, { choice: 'B', percent: 75 }]);
+    expect(normalizeResults({ ...partial, total: 8 }, ['A', 'B', 'C']))
+      .toEqual([{ choice: 'A', percent: 13 }, { choice: 'B', percent: 38 }]);
+    expect(normalizeResults({ ...partial, total: 2 }, ['A', 'B', 'C'])).toBeNull();
     expect(normalizeResults(null)).toBeNull();
   });
 
@@ -33,10 +46,32 @@ describe('poll service', () => {
     expect(window.fetch).not.toHaveBeenCalled();
   });
 
-  it('reports OK without results when the body is not JSON', async () => {
-    window.fetch = jest.fn(async () => ({ ok: true, json: async () => { throw new Error('no body'); } }));
-    await expect(submitPollResponse({ endpoint: 'https://example.com', pollId: 'p', choice: 'A' }))
-      .resolves.toEqual({ ok: true, results: null });
-    expect(window.fetch.mock.calls[0][1].signal).toBeDefined();
+  const send = () => submitPollResponse({ endpoint: 'https://example.com', pollId: 'p', choice: 'A' });
+  const response = (overrides) => ({
+    ok: true,
+    redirected: false,
+    headers: new Map([['content-type', 'application/json; charset=utf-8']]),
+    json: async () => ({}),
+    ...overrides,
+  });
+
+  it('succeeds only on a 2xx JSON response and sends no credentials', async () => {
+    window.fetch = jest.fn(async () => response());
+    await expect(send()).resolves.toEqual({ ok: true, results: null });
+    const [, options] = window.fetch.mock.calls[0];
+    expect(options).toMatchObject({ redirect: 'error', credentials: 'omit' });
+    expect(options.signal).toBeDefined();
+  });
+
+  it.each([
+    ['HTML 200', { headers: new Map([['content-type', 'text/html']]) }],
+    ['redirected', { redirected: true }],
+    ['opaque redirect', { type: 'opaqueredirect', ok: false }],
+    ['unparsable JSON', { json: async () => { throw new SyntaxError('bad'); } }],
+    ['error body', { json: async () => ({ error: 'closed' }) }],
+    ['non-2xx', { ok: false }],
+  ])('treats %s as a failure', async (_, overrides) => {
+    window.fetch = jest.fn(async () => response(overrides));
+    await expect(send()).resolves.toEqual({ ok: false, results: null });
   });
 });

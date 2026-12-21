@@ -136,8 +136,9 @@
   line-height: var(--s2a-typography-line-height-body-sm);
 }
 
+/* Live region stays in the tree while empty; cancel its grid gap instead. */
 .poll__message:empty {
-  display: none;
+  margin-block-start: calc(-1 * var(--s2a-spacing-sm));
 }
 
 .poll__message:focus-visible {
@@ -147,7 +148,8 @@
 
 .poll__message[data-state="invalid"],
 .poll__message[data-state="error"] {
-  color: var(--s2a-color-content-utility-error);
+  /* red-1000 keeps error text at 5:1 or more on the card surface */
+  color: var(--s2a-color-red-1000);
 }
 
 :root[data-theme="dark"] .poll__message:is([data-state="invalid"], [data-state="error"]) {

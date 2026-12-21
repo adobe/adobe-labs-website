@@ -184,7 +184,7 @@ export default function decorate(block) {
 
   pollSeq += 1;
   const uid = `poll-${pollSeq}`;
-  const endpoint = /^(off|none)$/i.test(config.endpoint) ? '' : getPollEndpoint(config.endpoint);
+  const endpoint = getPollEndpoint(config.endpoint);
   const { copy } = config;
 
   const question = config.questionNode || el('p', 'poll__question', config.question);
@@ -253,9 +253,10 @@ export default function decorate(block) {
   inputs.forEach((input) => input.addEventListener('change', clearValidation));
 
   let submitting = false;
+  let requestId = 0;
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || block.classList.contains('poll--submitted')) return;
     const selected = inputs.find((input) => input.checked);
     if (!selected) {
       setMessage(copy.validation, 'invalid');
@@ -264,24 +265,37 @@ export default function decorate(block) {
       return;
     }
 
+    // Lock the choice so the recorded answer is the one that was sent.
+    const choice = selected.value;
+    const startedInside = block.contains(document.activeElement);
+    requestId += 1;
+    const token = requestId;
     submitting = true;
     clearValidation();
     setMessage(copy.sending, 'sending');
+    fieldset.disabled = true;
     submit.setAttribute('aria-busy', 'true');
     submit.setAttribute('aria-disabled', 'true');
 
     const { ok, results } = await submitPollResponse({
       endpoint,
       pollId: config.id,
-      choice: selected.value,
+      choice,
+      choices: config.choices,
     });
+    if (token !== requestId || !block.isConnected) return;
 
     submitting = false;
     submit.removeAttribute('aria-busy');
     submit.removeAttribute('aria-disabled');
+    // Disabling a focused radio drops focus to the body; that still counts as inside.
+    const focusInside = block.contains(document.activeElement)
+      || (startedInside && document.activeElement === document.body);
 
     if (!ok) {
+      fieldset.disabled = false;
       setMessage(copy.error, 'error');
+      if (focusInside && !block.contains(document.activeElement)) selected.focus();
       return;
     }
 
@@ -291,10 +305,11 @@ export default function decorate(block) {
     if (results && renderResults(labels, results, copy.resultsSuffix)) {
       block.classList.add('poll--has-results');
     }
-    fieldset.disabled = true;
     actions.hidden = true;
     setMessage(copy.success, 'success');
-    message.tabIndex = -1;
-    message.focus();
+    if (focusInside) {
+      message.tabIndex = -1;
+      message.focus();
+    }
   });
 }
