@@ -152,6 +152,9 @@ function setupInReach(block, sections) {
   heading.textContent = STICKY_HEADING_TEXT;
   heading.classList.add('visually-hidden');
   list.id = 'table-of-contents-list';
+  // Both overflow: the compact popover list and the desktop rail. Without this,
+  // Lenis (section-scroll) swallows wheel input over them.
+  [list, nav].forEach((el) => el.setAttribute('data-lenis-prevent-wheel', ''));
   targets.forEach((target) => {
     if (!target.style.scrollMarginBlockStart) {
       target.style.scrollMarginBlockStart = TARGET_SCROLL_MARGIN;

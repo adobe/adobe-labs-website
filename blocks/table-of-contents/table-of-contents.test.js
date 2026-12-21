@@ -337,6 +337,15 @@ describe('table of contents block, sticky variant', () => {
     expect(block.querySelector('.table-of-contents__current')).toHaveTextContent('Part 1');
   });
 
+  it('lets the overflowing list and rail scroll by wheel under Lenis', () => {
+    const { block } = setup();
+
+    decorate(block);
+
+    expect(block.querySelector('.table-of-contents__list')).toHaveAttribute('data-lenis-prevent-wheel');
+    expect(block.querySelector('.table-of-contents__nav')).toHaveAttribute('data-lenis-prevent-wheel');
+  });
+
   it('keeps anchor destinations clear of the sticky header with a scroll margin', () => {
     const { block, sections } = setup();
 
