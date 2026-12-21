@@ -1,5 +1,5 @@
 import init, {
-  COPY, SHARE_CARD_EVENT, SHARE_CARD_READY_EVENT,
+  COPY, SHARE_CARD_EVENT, SHARE_CARD_READY_EVENT, SOCIAL_CARD_READY_EVENT, TIMEOUTS,
   buildAltText, buildCaption, clearLockupCache, fileName, layoutPullQuote, wrapLines,
 } from './social-card.js';
 
@@ -11,6 +11,8 @@ const flush = async () => {
     await new Promise((resolve) => { setTimeout(resolve, 0); });
   }
 };
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const button = (label) => [...document.querySelectorAll('button')].find((b) => b.textContent === label);
 const key = (k, opts = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
   key: k, bubbles: true, cancelable: true, ...opts,
 }));
@@ -131,6 +133,27 @@ describe('contract with highlight (06)', () => {
     expect(document.querySelector('dialog.social-card')).toBeNull();
   });
 
+  test('announces labs:social-card-ready with a reusable open/close API for 04 Share', () => {
+    const ready = jest.fn();
+    document.addEventListener(SOCIAL_CARD_READY_EVENT, ready);
+    destroy = init();
+    expect(ready).toHaveBeenCalledTimes(1);
+    const api = ready.mock.calls[0][0].detail;
+    expect(api).toBe(window.labs.socialCard);
+    api.close();
+    api.open({ returnTo: document.getElementById('share') });
+    api.open({});
+    expect(document.querySelectorAll('dialog.social-card')).toHaveLength(1);
+    api.close();
+    api.close();
+    expect(document.querySelector('dialog.social-card')).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById('share'));
+    destroy();
+    destroy = init();
+    expect(ready).toHaveBeenCalledTimes(2);
+    document.removeEventListener(SOCIAL_CARD_READY_EVENT, ready);
+  });
+
   test('renders text as text, never markup', () => {
     destroy = init();
     window.labs.socialCard.open({ text: '<img src=x onerror=alert(1)>', title: '<b>T</b>' });
@@ -206,7 +229,7 @@ describe('rendering and export', () => {
     expect(canvas.getAttribute('role')).toBe('img');
     expect(canvas.getAttribute('aria-label')).toContain('Background: black.');
     expect(document.querySelector('blockquote').getAttribute('aria-hidden')).toBe('true');
-    expect(global.fetch).toHaveBeenCalledWith('/blocks/header/img/logo.svg');
+    expect(global.fetch).toHaveBeenCalledWith('/blocks/header/img/logo.svg', expect.anything());
   });
 
   test('changing color re-renders and revokes the old image', async () => {
@@ -241,6 +264,54 @@ describe('rendering and export', () => {
     window.labs.socialCard.open({ text: QUOTE });
     await flush();
     expect(document.querySelector('.social-card__status').textContent).toBe(COPY.renderError);
+  });
+
+  describe('slow assets', () => {
+    const saved = { ...TIMEOUTS };
+    afterEach(() => {
+      Object.assign(TIMEOUTS, saved);
+      delete document.fonts;
+    });
+
+    test('a stalled lockup fetch times out, clears busy, and retry refetches', async () => {
+      TIMEOUTS.lockup = 20;
+      global.fetch = jest.fn(() => new Promise(() => {}));
+      destroy = init();
+      window.labs.socialCard.open({ text: QUOTE });
+      const dialog = document.querySelector('dialog.social-card');
+      expect(dialog.getAttribute('aria-busy')).toBe('true');
+      await wait(40);
+      await flush();
+      expect(dialog.hasAttribute('aria-busy')).toBe(false);
+      expect(document.querySelector('.social-card__status').textContent).toBe(COPY.renderError);
+      const retry = button(COPY.retry);
+      expect(retry.hidden).toBe(false);
+
+      global.fetch = jest.fn(() => Promise.resolve({ ok: true, text: () => Promise.resolve('<svg></svg>') }));
+      retry.focus();
+      retry.click();
+      expect(retry.hidden).toBe(true);
+      expect(document.activeElement).toBe(button(COPY.copy));
+      await flush();
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.social-card__button--primary').hidden).toBe(false);
+      expect(document.querySelector('.social-card__status').textContent).toBe('');
+    });
+
+    test('stalled font readiness times out into the same recovery', async () => {
+      TIMEOUTS.fonts = 20;
+      Object.defineProperty(document, 'fonts', {
+        value: { load: jest.fn(() => new Promise(() => {})), ready: Promise.resolve() },
+        configurable: true,
+      });
+      destroy = init();
+      window.labs.socialCard.open({ text: QUOTE });
+      await wait(40);
+      await flush();
+      expect(document.querySelector('dialog.social-card').hasAttribute('aria-busy')).toBe(false);
+      expect(document.querySelector('.social-card__status').textContent).toBe(COPY.renderError);
+      expect(button(COPY.retry).hidden).toBe(false);
+    });
   });
 
   test('text too long for the image says so without ellipsizing', async () => {
@@ -282,13 +353,55 @@ describe('caption and share', () => {
     destroy = init();
     window.labs.socialCard.open({ text: QUOTE });
     await flush();
-    [...document.querySelectorAll('button')].find((b) => b.textContent === COPY.copy).click();
+    button(COPY.copy).focus();
+    button(COPY.copy).click();
     await flush();
     const textarea = document.querySelector('textarea');
     expect(textarea.hidden).toBe(false);
     expect(document.activeElement).toBe(textarea);
     expect(textarea.value).toContain(QUOTE);
     expect(document.querySelector('.social-card__status').textContent).toBe(COPY.copyManual);
+  });
+
+  test('a clipboard rejection that arrives after a color switch is ignored', async () => {
+    let reject;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: jest.fn(() => new Promise((res, rej) => { reject = rej; })) },
+      configurable: true,
+    });
+    destroy = init();
+    window.labs.socialCard.open({ text: QUOTE });
+    await flush();
+    button(COPY.copy).focus();
+    button(COPY.copy).click();
+    const white = document.querySelector('[data-color="white"]');
+    white.focus();
+    white.click();
+    await flush();
+    reject(new Error('denied'));
+    await flush();
+    expect(document.querySelector('textarea').hidden).toBe(true);
+    expect(document.querySelector('.social-card__status').textContent).toBe('');
+    expect(document.activeElement).toBe(white);
+  });
+
+  test('copy fallback does not steal focus that moved away from the button', async () => {
+    let reject;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: jest.fn(() => new Promise((res, rej) => { reject = rej; })) },
+      configurable: true,
+    });
+    destroy = init();
+    window.labs.socialCard.open({ text: QUOTE });
+    await flush();
+    button(COPY.copy).focus();
+    button(COPY.copy).click();
+    const close = document.querySelector('.social-card__close');
+    close.focus();
+    reject(new Error('denied'));
+    await flush();
+    expect(document.querySelector('textarea').hidden).toBe(false);
+    expect(document.activeElement).toBe(close);
   });
 
   test('device share is offered only when files can be shared', async () => {

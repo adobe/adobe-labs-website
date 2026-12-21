@@ -19,6 +19,14 @@ import { getMetadata } from '../../aem.js';
 
 export const SHARE_CARD_EVENT = 'labs:share-card';
 export const SHARE_CARD_READY_EVENT = 'labs:share-card-ready';
+/**
+ * Dispatched on `document` at init. `detail` is the `{ open, close }` API,
+ * the same object as `window.labs.socialCard`.
+ */
+export const SOCIAL_CARD_READY_EVENT = 'labs:social-card-ready';
+
+/** Upper bounds (ms) for slow assets; past these the card shows a retry instead of hanging. */
+export const TIMEOUTS = { lockup: 8000, fonts: 6000 };
 
 export const CARD = {
   width: 1080,
@@ -51,7 +59,8 @@ export const COPY = {
   copy: 'Copy caption',
   captionLabel: 'Caption to copy',
   preparing: 'Preparing the image…',
-  renderError: 'Couldn’t prepare the image. You can still copy the caption.',
+  renderError: 'Couldn’t prepare the image. Try again, or copy the caption.',
+  retry: 'Try again',
   quoteTooLong: 'This passage is too long for the image. Select a shorter quote, or copy the full caption.',
   statementTooLong: 'This summary is too long for the image. Copy the caption instead.',
   altReminder: 'When you post, paste the alt text into the platform’s image description field.',
@@ -264,6 +273,17 @@ export function buildCaption({
 
 const lockupCache = new Map();
 
+function withTimeout(promise, ms, label, onTimeout) {
+  let timer;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      onTimeout?.();
+      reject(new Error(`${label} timed out`));
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Loads the Labs lockup SVG in the card's ink color. Never retyped as text.
  * @param {string} ink
@@ -272,8 +292,9 @@ const lockupCache = new Map();
 export function loadLockup(ink) {
   if (lockupCache.has(ink)) return lockupCache.get(ink);
   const base = window.hlx?.codeBasePath ?? '';
-  const promise = (async () => {
-    const response = await fetch(`${base}/blocks/header/img/logo.svg`);
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const load = (async () => {
+    const response = await fetch(`${base}/blocks/header/img/logo.svg`, { signal: controller?.signal });
     if (!response.ok) throw new Error(`Lockup request failed: ${response.status}`);
     const svg = (await response.text()).replace(/currentColor/g, ink);
     const img = new Image();
@@ -288,7 +309,11 @@ export function loadLockup(ink) {
     }
     return img;
   })();
-  promise.catch(() => lockupCache.delete(ink));
+  const promise = withTimeout(load, TIMEOUTS.lockup, 'Lockup', () => controller?.abort());
+  // A failed or timed-out load is evicted so the next render can retry.
+  promise.catch(() => {
+    if (lockupCache.get(ink) === promise) lockupCache.delete(ink);
+  });
   lockupCache.set(ink, promise);
   return promise;
 }
@@ -300,10 +325,14 @@ export function clearLockupCache() {
 async function ensureFonts(doc) {
   const { fonts } = doc;
   if (!fonts) return;
-  try {
-    await Promise.all(FONT_LOADS.map((font) => fonts.load(font)));
-    await fonts.ready;
-  } catch { /* fall back to whatever is loaded; the stack ends in sans-serif */ }
+  const settle = (async () => {
+    try {
+      await Promise.all(FONT_LOADS.map((font) => fonts.load(font)));
+      await fonts.ready;
+    } catch { /* a missing face falls back down the stack, ending in sans-serif */ }
+  })();
+  // A stalled font load rejects so the card offers a retry rather than staying busy.
+  await withTimeout(settle, TIMEOUTS.fonts, 'Fonts');
 }
 
 function drawLines(ctx, lines, x, top, lineHeight) {
@@ -469,7 +498,10 @@ function build(doc, context) {
   share.hidden = true;
   const copy = el(doc, 'button', 'social-card__button', { type: 'button' });
   copy.textContent = COPY.copy;
-  actions.append(save, share, copy);
+  const retry = el(doc, 'button', 'social-card__button', { type: 'button' });
+  retry.textContent = COPY.retry;
+  retry.hidden = true;
+  actions.append(save, share, retry, copy);
 
   const manual = el(doc, 'textarea', 'social-card__manual', { readonly: '', rows: '6', 'aria-label': COPY.captionLabel });
   manual.hidden = true;
@@ -477,7 +509,7 @@ function build(doc, context) {
 
   dialog.append(header, preview, actions, manual, status);
   return {
-    dialog, closeButton, canvas, fallback, swatches, save, share, copy, manual, status,
+    dialog, closeButton, canvas, fallback, swatches, save, share, retry, copy, manual, status,
   };
 }
 
@@ -537,6 +569,8 @@ function createController(doc) {
     const stale = () => session !== s || id !== s.renderId;
     clearDownload(s);
     showFallback(s);
+    if (doc.activeElement === s.retry) s.copy.focus();
+    s.retry.hidden = true;
     s.status.textContent = COPY.preparing;
     s.dialog.setAttribute('aria-busy', 'true');
 
@@ -568,24 +602,31 @@ function createController(doc) {
     }
     if (stale()) return;
     s.dialog.removeAttribute('aria-busy');
+    s.retry.hidden = message !== COPY.renderError;
     s.status.textContent = message;
   }
 
   async function copyCaption(s) {
+    s.copyId += 1;
+    const id = s.copyId;
+    // A newer copy, color change or close makes this result stale.
+    const stale = () => session !== s || id !== s.copyId;
     const { caption } = captionFor(s);
-    s.manual.value = caption;
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
       await navigator.clipboard.writeText(caption);
-      if (session !== s) return;
+      if (stale()) return;
       s.manual.hidden = true;
       s.status.textContent = COPY.copied;
     } catch {
-      if (session !== s) return;
+      if (stale()) return;
+      s.manual.value = caption;
       s.manual.hidden = false;
       s.status.textContent = COPY.copyManual;
-      s.manual.focus();
-      s.manual.select();
+      if (doc.activeElement === s.copy) {
+        s.manual.focus();
+        s.manual.select();
+      }
     }
   }
 
@@ -604,6 +645,7 @@ function createController(doc) {
   function selectColor(s, id) {
     if (s.color === id) return;
     s.color = id;
+    s.copyId += 1;
     s.swatches.forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.color === id));
     });
@@ -665,6 +707,7 @@ function createController(doc) {
       context,
       color: COLORS[0].id,
       renderId: 0,
+      copyId: 0,
       objectUrl: null,
       file: null,
       returnTo: returnTo && returnTo !== doc.body ? returnTo : null,
@@ -674,6 +717,7 @@ function createController(doc) {
     s.closeButton.addEventListener('click', close);
     s.copy.addEventListener('click', () => copyCaption(s));
     s.share.addEventListener('click', () => share(s));
+    s.retry.addEventListener('click', () => render(s));
     s.swatches.forEach((button) => button.addEventListener('click', () => selectColor(s, button.dataset.color)));
     s.dialog.addEventListener('cancel', (event) => {
       event.preventDefault();
@@ -721,7 +765,10 @@ let active = null;
 
 /**
  * Exposes `window.labs.socialCard`, listens for `labs:share-card` and
- * announces `labs:share-card-ready`. Idempotent; returns a teardown.
+ * announces `labs:share-card-ready` (for 06 Highlight) and
+ * `labs:social-card-ready` with `{ open, close }` (for 04 Share).
+ * Late listeners should check `window.labs.socialCard` first.
+ * Idempotent; returns a teardown.
  * @param {{ doc?: Document }} [options]
  * @returns {() => void}
  */
@@ -751,5 +798,6 @@ export default function init({ doc = document } = {}) {
   };
   active = { destroy };
   doc.dispatchEvent(new CustomEvent(SHARE_CARD_READY_EVENT));
+  doc.dispatchEvent(new CustomEvent(SOCIAL_CARD_READY_EVENT, { detail: api }));
   return destroy;
 }
