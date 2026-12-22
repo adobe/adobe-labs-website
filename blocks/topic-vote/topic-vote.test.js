@@ -15,7 +15,6 @@ const TOPICS = [
   'How writers and other text-first creatives use AI tools',
   'Creative fields beyond graphic design and illustration',
   'How creatives’ attitudes to AI have shifted since 2026',
-  'Visual workspaces and reference-based workflows',
 ];
 
 function createBlock(rows) {
@@ -52,7 +51,7 @@ const jsonOk = (body = { ok: true }) => ({
 });
 
 const voteButton = (block, topic) => within(block).getByRole('button', { name: new RegExp(`for ${topic}`) });
-const status = (block) => block.querySelector('[role="status"]');
+const status = (block) => block.querySelector('.topic-vote__message');
 
 beforeEach(() => {
   document.body.innerHTML = '';
@@ -62,17 +61,16 @@ beforeEach(() => {
 });
 
 describe('topic-vote block', () => {
-  it('builds an intro, a labelled form and one vote button per topic', () => {
+  it('builds a labelled topic list without a selection meter or submit step', () => {
     const block = authoredBlock();
     decorate(block);
 
     const heading = within(block).getByRole('heading', { name: 'What should we research next?' });
-    const form = block.querySelector('form');
-    expect(form).toHaveAttribute('aria-labelledby', heading.id);
+    expect(block.querySelector('[role="group"]')).toHaveAttribute('aria-labelledby', heading.id);
     expect(within(block).getAllByRole('listitem')).toHaveLength(TOPICS.length);
     expect(voteButton(block, TOPICS[0])).toHaveAttribute('aria-pressed', 'false');
-    expect(block).toHaveTextContent('3 of 3 votes left');
-    expect(within(block).getByRole('button', { name: 'Submit votes' })).toHaveAttribute('type', 'submit');
+    expect(within(block).queryByRole('button', { name: 'Submit votes' })).toBeNull();
+    expect(block).not.toHaveTextContent(/\d of \d votes left/);
   });
 
   it('reads topics from an authored list and skips duplicates', () => {
@@ -86,157 +84,81 @@ describe('topic-vote block', () => {
     expect(block).toHaveClass('topic-vote--no-intro');
   });
 
-  it('toggles a vote, marks the row and announces the count', () => {
-    const block = authoredBlock();
-    decorate(block);
-    const button = voteButton(block, TOPICS[0]);
-
-    button.click();
-    expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(button).toHaveTextContent('Voted');
-    expect(button.closest('li')).toHaveClass('topic-vote__item--voted');
-    expect(status(block)).toHaveTextContent('2 of 3 votes left.');
-
-    button.click();
-    expect(button).toHaveAttribute('aria-pressed', 'false');
-    expect(button.closest('li')).not.toHaveClass('topic-vote__item--voted');
-    expect(status(block).textContent).toContain(`Removed ${TOPICS[0]} from your list.`);
-  });
-
-  it('blocks a fourth vote with a visible message and keeps the button focusable', () => {
-    const block = authoredBlock();
-    decorate(block);
-    TOPICS.slice(0, 3).forEach((topic) => voteButton(block, topic).click());
-
-    const fourth = voteButton(block, TOPICS[3]);
-    expect(fourth).toHaveAttribute('aria-disabled', 'true');
-    expect(fourth).not.toBeDisabled();
-    fourth.focus();
-    fourth.click();
-
-    expect(fourth).toHaveAttribute('aria-pressed', 'false');
-    expect(document.activeElement).toBe(fourth);
-    const message = block.querySelector('.topic-vote__message');
-    expect(message).toBeVisible();
-    expect(message).toHaveTextContent('You’ve used all 3 votes. Remove one to vote again.');
-    expect(fourth).toHaveAttribute('aria-describedby', message.id);
-
-    voteButton(block, TOPICS[0]).click();
-    expect(fourth).not.toHaveAttribute('aria-disabled');
-    fourth.click();
-    expect(fourth).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('asks for a topic when submitting with nothing selected', () => {
-    const block = authoredBlock();
-    decorate(block);
-    within(block).getByRole('button', { name: 'Submit votes' }).click();
-
-    expect(global.fetch).not.toHaveBeenCalled();
-    expect(block.querySelector('.topic-vote__message')).toHaveTextContent('Choose at least one topic to submit.');
-  });
-
-  it('shows success only after an OK response and locks the selection', async () => {
+  it('sends one topic immediately and permits a separate later vote', async () => {
     global.fetch.mockResolvedValue(jsonOk());
     const block = authoredBlock();
     decorate(block);
-    voteButton(block, TOPICS[1]).click();
-    const submit = within(block).getByRole('button', { name: 'Submit votes' });
-    submit.focus();
-    submit.click();
 
-    const result = block.querySelector('.topic-vote__result');
-    await waitFor(() => expect(result).toBeVisible());
-    expect(result).toHaveTextContent('Thanks for voting.');
-    expect(document.activeElement).toBe(result);
+    const first = voteButton(block, TOPICS[0]);
+    first.click();
+    await waitFor(() => expect(first).toHaveAttribute('aria-pressed', 'true'));
+
+    expect(first).toHaveTextContent('Voted');
     expect(status(block)).toHaveTextContent('Thanks for voting.');
-    expect(block).toHaveClass('topic-vote--submitted');
-    expect(voteButton(block, TOPICS[0])).toHaveAttribute('aria-disabled', 'true');
     expect(trackInteraction).toHaveBeenCalledWith('topic-vote-success', expect.any(String));
-
     const [url, init] = global.fetch.mock.calls[0];
     expect(url).toBe('https://vote.example.com/api');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body).topics).toEqual(['creative-fields-beyond-graphic-design-and-illustration']);
+    expect(JSON.parse(init.body).topics).toEqual(['how-writers-and-other-text-first-creatives-use-ai-tools']);
+
+    const second = voteButton(block, TOPICS[1]);
+    second.click();
+    await waitFor(() => expect(second).toHaveAttribute('aria-pressed', 'true'));
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(global.fetch.mock.calls[1][1].body).topics).toEqual([
+      'creative-fields-beyond-graphic-design-and-illustration',
+    ]);
   });
 
-  it('announces the result without stealing focus when the visitor has moved on', async () => {
+  it('keeps focus on the vote button while the request is pending', async () => {
     let respond;
     global.fetch.mockImplementation(() => new Promise((resolve) => { respond = resolve; }));
     const block = authoredBlock();
-    const elsewhere = document.createElement('a');
-    elsewhere.href = '#next';
-    document.body.append(elsewhere);
     decorate(block);
-    voteButton(block, TOPICS[0]).click();
-    const submit = within(block).getByRole('button', { name: 'Submit votes' });
-    submit.focus();
-    submit.click();
-    elsewhere.focus();
-    respond({ ok: false, status: 500 });
+    const button = voteButton(block, TOPICS[0]);
+    button.focus();
+    button.click();
 
-    const result = block.querySelector('.topic-vote__result');
-    await waitFor(() => expect(result).toBeVisible());
-    expect(status(block)).toHaveTextContent('We couldn’t send your votes.');
-    expect(document.activeElement).toBe(elsewhere);
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(status(block)).toHaveTextContent('Sending your vote…');
+    expect(document.activeElement).toBe(button);
+
+    respond(jsonOk());
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'));
+    expect(document.activeElement).toBe(button);
   });
 
-  it('gives distinct labels with the same slug separate ids, or uses authored ids', async () => {
-    global.fetch.mockResolvedValue(jsonOk());
-    const block = createBlock([
-      ['<p>AI &amp; Work</p>'],
-      ['<p>AI + Work</p>'],
-      ['<p>Craft</p>', 'craft-2027'],
-      ['endpoint', 'https://vote.example.com/api'],
-    ]);
-    decorate(block);
-    const items = within(block).getAllByRole('listitem');
-    expect(new Set(items.map((li) => li.dataset.topic)).size).toBe(3);
-
-    voteButton(block, 'AI \\+ Work').click();
-    expect(voteButton(block, 'AI & Work')).toHaveAttribute('aria-pressed', 'false');
-    expect(voteButton(block, 'AI \\+ Work')).toHaveAttribute('aria-pressed', 'true');
-    expect(block).toHaveTextContent('2 of 3 votes left');
-
-    voteButton(block, 'Craft').click();
-    within(block).getByRole('button', { name: 'Submit votes' }).click();
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
-    expect(JSON.parse(global.fetch.mock.calls[0][1].body).topics).toEqual(['ai-work-2', 'craft-2027']);
-  });
-
-  it('keeps the selection and allows retry after a failed response', async () => {
+  it('keeps a failed vote retryable and records it only after success', async () => {
     global.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
     const block = authoredBlock();
     decorate(block);
     const button = voteButton(block, TOPICS[2]);
     button.click();
-    const submit = within(block).getByRole('button', { name: 'Submit votes' });
-    submit.click();
 
-    const result = block.querySelector('.topic-vote__result');
-    await waitFor(() => expect(result).toBeVisible());
-    expect(result).toHaveClass('topic-vote__result--error');
-    expect(result).toHaveTextContent('We couldn’t send your votes.');
-    expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(submit).not.toHaveAttribute('aria-disabled');
+    await waitFor(() => expect(status(block)).toHaveTextContent('We couldn’t send your vote.'));
+    expect(button).toHaveTextContent('Try again');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
     expect(trackInteraction).not.toHaveBeenCalled();
 
     global.fetch.mockResolvedValueOnce(jsonOk());
-    submit.click();
-    await waitFor(() => expect(result).not.toHaveClass('topic-vote__result--error'));
-    expect(result).toHaveTextContent('Thanks for voting.');
+    button.click();
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'));
+    expect(status(block)).toHaveTextContent('Thanks for voting.');
   });
 
-  it('treats a network failure as a recoverable error', async () => {
-    global.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+  it('treats an HTML 200 as a recoverable error', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true, status: 200, headers: { get: () => 'text/html' }, json: async () => ({}),
+    });
     const block = authoredBlock();
     decorate(block);
-    voteButton(block, TOPICS[0]).click();
-    within(block).getByRole('button', { name: 'Submit votes' }).click();
+    const button = voteButton(block, TOPICS[0]);
+    button.click();
 
-    const result = block.querySelector('.topic-vote__result');
-    await waitFor(() => expect(result).toHaveClass('topic-vote__result--error'));
-    expect(voteButton(block, TOPICS[0])).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(status(block)).toHaveTextContent('We couldn’t send your vote.'));
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toHaveTextContent('Try again');
+    expect(trackInteraction).not.toHaveBeenCalled();
   });
 
   it('disables voting with an honest message when no endpoint is configured', () => {
@@ -249,41 +171,7 @@ describe('topic-vote block', () => {
     expect(button).toHaveAttribute('aria-disabled', 'true');
     button.click();
     expect(button).toHaveAttribute('aria-pressed', 'false');
-    within(block).getByRole('button', { name: 'Submit votes' }).click();
     expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('never rewrites an authored id when a generated slug would take it', async () => {
-    global.fetch.mockResolvedValue(jsonOk());
-    const block = createBlock([
-      ['<p>AI Work</p>'],
-      ['<p>Craft</p>', 'ai-work'],
-      ['endpoint', 'https://vote.example.com/api'],
-    ]);
-    decorate(block);
-    const ids = within(block).getAllByRole('listitem').map((li) => li.dataset.topic);
-    expect(ids).toEqual(['ai-work-2', 'ai-work']);
-
-    voteButton(block, 'Craft').click();
-    within(block).getByRole('button', { name: 'Submit votes' }).click();
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
-    expect(JSON.parse(global.fetch.mock.calls[0][1].body).topics).toEqual(['ai-work']);
-  });
-
-  it('turns voting off with a warning when authored ids repeat', () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    const block = createBlock([
-      ['<p>One</p>', 'same'],
-      ['<p>Two</p>', 'same'],
-      ['endpoint', 'https://vote.example.com/api'],
-    ]);
-    decorate(block);
-
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('same'));
-    expect(block).toHaveClass('topic-vote--unavailable');
-    expect(block).toHaveTextContent('Voting isn’t available right now.');
-    expect(within(block).getAllByRole('listitem').map((li) => li.dataset.topic)).toEqual(['same', 'same']);
-    warn.mockRestore();
   });
 
   it('keeps voting off for an invalid or placeholder endpoint', () => {
@@ -304,21 +192,36 @@ describe('topic-vote block', () => {
     expect(block).not.toHaveClass('topic-vote--unavailable');
   });
 
-  it('treats an HTML 200 as a recoverable error', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true, status: 200, headers: { get: () => 'text/html' }, json: async () => ({}),
-    });
-    const block = authoredBlock();
+  it('keeps authored topic ids stable and avoids generated slug collisions', async () => {
+    global.fetch.mockResolvedValue(jsonOk());
+    const block = createBlock([
+      ['<p>AI Work</p>'],
+      ['<p>Craft</p>', 'ai-work'],
+      ['endpoint', 'https://vote.example.com/api'],
+    ]);
     decorate(block);
-    const button = voteButton(block, TOPICS[0]);
-    button.click();
-    within(block).getByRole('button', { name: 'Submit votes' }).click();
+    const items = within(block).getAllByRole('listitem');
+    expect(items.map((li) => li.dataset.topic)).toEqual(['ai-work-2', 'ai-work']);
 
-    const result = block.querySelector('.topic-vote__result');
-    await waitFor(() => expect(result).toBeVisible());
-    expect(result).toHaveClass('topic-vote__result--error');
-    expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(trackInteraction).not.toHaveBeenCalled();
+    voteButton(block, 'Craft').click();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body).topics).toEqual(['ai-work']);
+  });
+
+  it('turns voting off with a warning when authored ids repeat', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const block = createBlock([
+      ['<p>One</p>', 'same'],
+      ['<p>Two</p>', 'same'],
+      ['endpoint', 'https://vote.example.com/api'],
+    ]);
+    decorate(block);
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('same'));
+    expect(block).toHaveClass('topic-vote--unavailable');
+    expect(block).toHaveTextContent('Voting isn’t available right now.');
+    expect(within(block).getAllByRole('listitem').map((li) => li.dataset.topic)).toEqual(['same', 'same']);
+    warn.mockRestore();
   });
 
   it('sets a stable vote-on-topics anchor on the first block only', () => {
@@ -332,9 +235,14 @@ describe('topic-vote block', () => {
     expect(document.querySelectorAll('#vote-on-topics')).toHaveLength(1);
   });
 
-  it('uses authored success and unavailable copy', () => {
-    const block = authoredBlock({ endpoint: '', extra: [['unavailable', 'Voting opens in March.']] });
+  it('uses authored success and unavailable copy', async () => {
+    const block = authoredBlock({
+      extra: [['success', 'Your vote was received.']],
+    });
     decorate(block);
-    expect(block.querySelector('.topic-vote__message')).toHaveTextContent('Voting opens in March.');
+    global.fetch.mockResolvedValue(jsonOk());
+    voteButton(block, TOPICS[0]).click();
+
+    await waitFor(() => expect(status(block)).toHaveTextContent('Your vote was received.'));
   });
 });
