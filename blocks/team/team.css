@@ -1,0 +1,89 @@
+/* Same column as article body copy. */
+.team-wrapper {
+  --article-content-max-inline-size: var(--article-default-content-max-inline-size, 100%);
+}
+
+.team {
+  --team-photo-size: 5rem;
+
+  @media (width >= 48rem) {
+    --team-photo-size: 8rem;
+  }
+}
+
+.team__list {
+  display: grid;
+  gap: var(--s2a-spacing-2xl);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team__member {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--s2a-spacing-lg);
+
+  @media (width >= 48rem) {
+    column-gap: var(--s2a-spacing-xl);
+  }
+
+  /* No photo: the text takes the whole row. */
+  &:not(:has(.team__photo)) {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Fixed square so the row keeps its height before the photo loads. */
+.team__photo {
+  inline-size: var(--team-photo-size);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  background-color: var(--s2a-color-background-subtle);
+
+  :is(picture, img) {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  img {
+    object-fit: cover;
+  }
+}
+
+.team__header {
+  display: grid;
+  gap: var(--s2a-spacing-2xs);
+  min-inline-size: 0;
+
+  p {
+    margin: 0;
+  }
+}
+
+.team__name {
+  color: var(--s2a-color-content-default);
+
+  a {
+    color: inherit;
+  }
+}
+
+.team__role {
+  color: var(--s2a-color-content-subtle);
+}
+
+.team__intro {
+  grid-column: 1 / -1;
+
+  > :first-child {
+    margin-block-start: 0;
+  }
+
+  > :last-child {
+    margin-block-end: 0;
+  }
+}
