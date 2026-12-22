@@ -201,6 +201,8 @@
       --content-grid-columns: 4;
 
       .content-grid__intro {
+        position: sticky;
+        inset-block-start: calc(var(--nav-height) + var(--s2a-spacing-lg));
         flex-direction: column;
         align-items: stretch;
         grid-column: 1;
