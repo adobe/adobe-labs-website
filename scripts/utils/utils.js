@@ -73,6 +73,12 @@ const AEM_HOST_SUFFIX = /--adobe-labs-website--adobe\.aem\.(?:page|live)$/;
 /** Screen-reader text appended when a link opens in a new tab. */
 const NEW_TAB_HINT = '(opens in a new tab)';
 
+/** Screen-reader text appended to mailto links. */
+const EMAIL_HINT = '(opens email)';
+
+/** Screen-reader text for the article Download action when it opens a PDF in a new tab. */
+const PDF_NEW_TAB_HINT = '(PDF, opens in a new tab)';
+
 /**
  * Hostname without a trailing dot, lowercased.
  * @param {string} hostname Host to normalize
@@ -118,6 +124,15 @@ export function isExternalLink(link) {
 }
 
 /**
+ * Whether an anchor opens the visitor's email app.
+ * @param {Element} link Anchor element
+ * @returns {boolean}
+ */
+export function isMailtoLink(link) {
+  return /^mailto:/i.test(link?.getAttribute?.('href')?.trim() || '');
+}
+
+/**
  * Keeps an existing `rel` and adds `noopener` and `noreferrer`.
  * @param {Element} link Anchor element
  * @returns {void}
@@ -131,26 +146,30 @@ function setExternalRel(link) {
 }
 
 /**
- * Tells assistive tech the link opens a new tab, without replacing an
- * existing accessible name. Matches the footer social and menu links.
+ * Tells assistive tech where the link goes, without replacing an existing
+ * accessible name. Matches the footer social and menu links.
+ * Matching ignores the parentheses, so " (PDF, opens in a new tab)" counts
+ * as a new-tab hint.
  * @param {Element} link Anchor element
+ * @param {string} text Hint such as "(opens in a new tab)"
  * @returns {void}
  */
-function ensureNewTabHint(link) {
+function ensureLinkHint(link, text) {
+  const phrase = text.replace(/[()]/g, '');
   const ariaLabel = link.getAttribute('aria-label');
   if (ariaLabel) {
-    if (!ariaLabel.includes(NEW_TAB_HINT)) {
-      link.setAttribute('aria-label', `${ariaLabel} ${NEW_TAB_HINT}`);
+    if (!ariaLabel.includes(phrase)) {
+      link.setAttribute('aria-label', `${ariaLabel} ${text}`);
     }
     return;
   }
   const hinted = [...link.querySelectorAll('.visually-hidden')]
-    .some((node) => node.textContent.includes(NEW_TAB_HINT));
+    .some((node) => node.textContent.includes(phrase));
   if (hinted) return;
 
   const hint = document.createElement('span');
   hint.className = 'visually-hidden';
-  hint.textContent = ` ${NEW_TAB_HINT}`;
+  hint.textContent = ` ${text}`;
   link.append(hint);
 }
 
@@ -207,19 +226,24 @@ export function createExternalIcon(className) {
 }
 
 /**
- * Marks one external link so it opens in a new tab.
+ * Marks one external link so it opens in a new tab, and tells assistive
+ * tech that a mailto link opens email.
  * @param {Element} link Anchor element
  * @returns {void}
  */
 export function markExternalLink(link) {
+  if (isMailtoLink(link)) {
+    ensureLinkHint(link, EMAIL_HINT);
+    return;
+  }
   if (!isExternalLink(link)) return;
   link.setAttribute('target', '_blank');
   setExternalRel(link);
-  ensureNewTabHint(link);
+  ensureLinkHint(link, NEW_TAB_HINT);
 }
 
 /**
- * Marks every external link under `root`.
+ * Marks every external and mailto link under `root`.
  * @param {ParentNode} [root=document] Tree to search
  * @returns {void}
  */
@@ -402,7 +426,6 @@ const DA_HOSTS = new Set(['da.live', 'www.da.live', 'content.da.live']);
 const DA_SITE_PREFIX = '/adobe/adobe-labs-website';
 const DOWNLOAD_LABEL = 'Download';
 const FEEDBACK_LABEL = 'Feedback';
-const FEEDBACK_HINT = '(opens email)';
 const FEEDBACK_EMAIL = 'labs@adobe.com';
 
 /**
@@ -549,7 +572,7 @@ const META_ACTIONS = [
     icon: FEEDBACK_ICON_SVG,
     isEnabled: () => true,
     getHref: getFeedbackHref,
-    hint: FEEDBACK_HINT,
+    hint: EMAIL_HINT,
   },
 ];
 
@@ -1155,6 +1178,7 @@ function createMetaActionControl(action) {
   el.className = 'action-button';
   el.dataset.metaAction = action.id;
   if (el.tagName === 'BUTTON') el.type = 'button';
+  let { hint } = action;
   if (el.tagName === 'A' && typeof action.getHref === 'function') {
     const href = action.getHref();
     if (href) {
@@ -1163,6 +1187,7 @@ function createMetaActionControl(action) {
         if (isPdfHref(href)) {
           el.target = '_blank';
           el.rel = 'noopener';
+          hint = PDF_NEW_TAB_HINT;
         } else {
           const filename = getDownloadFilename(href);
           if (filename) el.setAttribute('download', filename);
@@ -1181,12 +1206,7 @@ function createMetaActionControl(action) {
   label.textContent = action.label;
 
   el.append(icon, label);
-  if (action.hint) {
-    const hint = document.createElement('span');
-    hint.className = 'visually-hidden';
-    hint.textContent = ` ${action.hint}`;
-    el.append(hint);
-  }
+  if (hint) ensureLinkHint(el, hint);
   return el;
 }
 
