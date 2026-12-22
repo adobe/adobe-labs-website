@@ -35,29 +35,9 @@ function type(input, value) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function jsonResponse(body = { ok: true }, init = {}) {
-  return {
-    ok: true,
-    redirected: false,
-    type: 'cors',
-    headers: { get: () => 'application/json; charset=utf-8' },
-    json: async () => body,
-    ...init,
-  };
-}
-
-const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
-
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
-  HTMLDialogElement.prototype.close = function close() {
-    this.open = false;
-    this.dispatchEvent(new Event('close'));
-  };
-});
-
 beforeEach(() => {
   document.body.innerHTML = '';
+  document.head.querySelectorAll('script[data-faq-schema]').forEach((script) => script.remove());
   getMetadata.mockReturnValue('');
   global.fetch = jest.fn();
 });
@@ -72,6 +52,31 @@ describe('faq decoration', () => {
     expect(items[0].querySelector('summary svg')).toHaveAttribute('aria-hidden', 'true');
     expect(items[2].querySelector('.faq__answer a')).toHaveAttribute('href', '#cite');
     expect(within(block).getByRole('searchbox', { name: 'Search the FAQ' })).toBeInTheDocument();
+  });
+
+  it('emits FAQPage structured data from authored questions and plain-text answers', () => {
+    const block = buildBlock([
+      ['What is Labs?', '<p>Research &amp; experimentation.</p>'],
+      ['Can I ask?', '<p>Only <strong>approved</strong> questions are sent.</p>'],
+    ]);
+    decorate(block);
+
+    const script = document.head.querySelector('script[data-faq-schema]');
+    const schema = JSON.parse(script.textContent);
+    expect(script).toHaveAttribute('type', 'application/ld+json');
+    expect(schema['@type']).toBe('FAQPage');
+    expect(schema.mainEntity).toEqual([
+      {
+        '@type': 'Question',
+        name: 'What is Labs?',
+        acceptedAnswer: { '@type': 'Answer', text: 'Research & experimentation.' },
+      },
+      {
+        '@type': 'Question',
+        name: 'Can I ask?',
+        acceptedAnswer: { '@type': 'Answer', text: 'Only approved questions are sent.' },
+      },
+    ]);
   });
 
   it('keeps an authored heading row and skips rows missing a question or answer', () => {
@@ -151,197 +156,15 @@ describe('faq search', () => {
   });
 });
 
-describe('faq ask the Labs team', () => {
-  function setup() {
+describe('faq question submission', () => {
+  it('stays unavailable even when an endpoint is configured', () => {
+    getMetadata.mockReturnValue(ENDPOINT);
     const block = buildBlock([...QA, ['Question endpoint', ENDPOINT]]);
     decorate(block);
-    const input = block.querySelector('input');
-    type(input, 'Printable worksheet?');
-    const ask = within(block).getByRole('button', { name: 'Ask the Labs team' });
-    return {
-      block, input, ask, dialog: block.querySelector('dialog'),
-    };
-  }
-
-  it('shows one no-match message with the button, and hides the panel when matches return', () => {
-    const { block, input, ask } = setup();
-    expect(block.querySelector('.faq__list').hidden).toBe(true);
-    expect(block.querySelector('.faq__result')).toHaveClass('faq__result--empty');
-    expect(ask.hidden).toBe(false);
-    type(input, 'feedback');
-    expect(ask.hidden).toBe(true);
-    expect(block.querySelector('.faq__result')).not.toHaveClass('faq__result--empty');
-  });
-
-  it.each(['TBD', 'off', '/relative/path', 'http://example.com/q'])('treats %s as unavailable', (value) => {
-    const block = buildBlock([...QA, ['Question endpoint', value]]);
-    decorate(block);
-    type(block.querySelector('input'), 'worksheet');
+    type(block.querySelector('input'), 'printable worksheet');
+    expect(block.querySelector('.faq__status')).toHaveTextContent('No answer matches your search.');
     expect(within(block).queryByRole('button', { name: 'Ask the Labs team' })).toBeNull();
-  });
-
-  it('ignores a late response from a closed session and keeps the new draft', async () => {
-    const { block, ask, dialog } = setup();
-    let resolveFirst;
-    global.fetch.mockReturnValueOnce(new Promise((r) => { resolveFirst = r; }));
-    ask.click();
-    const field = within(dialog).getByLabelText('Your question');
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
-    expect(field.readOnly).toBe(true);
-    dialog.close();
-    ask.click();
-    expect(field.readOnly).toBe(false);
-    field.value = 'A new draft';
-    resolveFirst(jsonResponse());
-    await flush();
-    expect(dialog.open).toBe(true);
-    expect(field).toHaveValue('A new draft');
-    expect(block.querySelector('.faq__confirmation')).toBeEmptyDOMElement();
-  });
-
-  it('does not POST the same question again after close/reopen while it is pending', async () => {
-    const { block, ask, dialog } = setup();
-    let finish;
-    global.fetch.mockReturnValueOnce(new Promise((r) => { finish = r; }));
-    ask.click();
-    const field = within(dialog).getByLabelText('Your question');
-    field.value = 'Same question';
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
-    dialog.close();
-    ask.click();
-    field.value = '  Same question ';
-    dialog.querySelector('.faq__send').click();
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-    expect(dialog.querySelector('.faq__form-status')).toHaveTextContent('Sending your question.');
-    expect(field.readOnly).toBe(true);
-    finish(jsonResponse());
-    await flush();
-    expect(dialog.open).toBe(false);
-    expect(block.querySelector('.faq__confirmation')).toHaveTextContent('Thanks for your question.');
-    ask.click();
-    field.value = 'Same question';
-    global.fetch.mockResolvedValueOnce(jsonResponse());
-    dialog.querySelector('.faq__send').click();
-    await flush();
-    expect(global.fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it('disables the question while the request is pending', async () => {
-    const { ask, dialog } = setup();
-    let finish;
-    global.fetch.mockReturnValueOnce(new Promise((r) => { finish = r; }));
-    ask.click();
-    const field = within(dialog).getByLabelText('Your question');
-    const send = within(dialog).getByRole('button', { name: 'Send question' });
-    send.click();
-    expect(field.readOnly).toBe(true);
-    expect(send).toHaveAttribute('aria-disabled', 'true');
-    send.click();
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-    finish(jsonResponse());
-    await flush();
-    expect(field.readOnly).toBe(false);
-  });
-
-  it('treats an HTML 200 as a failure', async () => {
-    const { block, ask, dialog } = setup();
-    global.fetch.mockResolvedValue(jsonResponse(null, { headers: { get: () => 'text/html' } }));
-    ask.click();
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
-    await flush();
-    expect(dialog.open).toBe(true);
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Your question wasn’t sent. Try again.');
-    expect(block.querySelector('.faq__confirmation')).toBeEmptyDOMElement();
-  });
-
-  it('reads the endpoint from page metadata', () => {
-    getMetadata.mockImplementation((name) => (name === 'faq-question-endpoint' ? ENDPOINT : ''));
-    const block = buildBlock(QA);
-    decorate(block);
-    type(block.querySelector('input'), 'worksheet');
-    expect(within(block).getByRole('button', { name: 'Ask the Labs team' })).toBeVisible();
-  });
-
-  it('opens the dialog with the search text prefilled and editable', () => {
-    const { ask, dialog } = setup();
-    ask.click();
-    expect(dialog.open).toBe(true);
-    const field = within(dialog).getByLabelText('Your question');
-    expect(field).toHaveValue('Printable worksheet?');
-    expect(field).not.toHaveAttribute('readonly');
-  });
-
-  it('confirms only after the service accepts, and returns focus to the button', async () => {
-    const { block, ask, dialog } = setup();
-    global.fetch.mockResolvedValue(jsonResponse());
-    ask.click();
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
-    await flush();
-    expect(global.fetch).toHaveBeenCalledWith(ENDPOINT, expect.objectContaining({ method: 'POST' }));
-    expect(JSON.parse(global.fetch.mock.calls[0][1].body).question).toBe('Printable worksheet?');
-    expect(dialog.open).toBe(false);
-    expect(document.activeElement).toBe(ask);
-    expect(block.querySelector('.faq__confirmation')).toHaveTextContent('Thanks for your question.');
-  });
-
-  it('keeps the question editable and offers a retry on failure', async () => {
-    const { block, ask, dialog } = setup();
-    global.fetch.mockResolvedValue(jsonResponse({ error: 'nope' }, { ok: false, status: 500 }));
-    ask.click();
-    const field = within(dialog).getByLabelText('Your question');
-    field.value = 'Edited question';
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
-    await flush();
-    expect(dialog.open).toBe(true);
-    expect(field).toHaveValue('Edited question');
-    expect(field).toHaveAttribute('aria-invalid', 'true');
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Your question wasn’t sent. Try again.');
-    expect(block.querySelector('.faq__confirmation')).toBeEmptyDOMElement();
-
-    dialog.close();
-    ask.click();
-    expect(field).toHaveValue('Edited question');
-
-    global.fetch.mockResolvedValue(jsonResponse());
-    within(dialog).getByRole('button', { name: 'Try again' }).click();
-    await flush();
-    expect(block.querySelector('.faq__confirmation')).toHaveTextContent('Thanks for your question.');
-  });
-
-  it('treats a network error as a failure', async () => {
-    const { ask, dialog } = setup();
-    global.fetch.mockRejectedValue(new Error('offline'));
-    ask.click();
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
-    await flush();
-    expect(dialog.open).toBe(true);
-    expect(within(dialog).getByRole('alert')).not.toBeEmptyDOMElement();
-  });
-
-  it('does not send an empty question', () => {
-    const { ask, dialog } = setup();
-    ask.click();
-    within(dialog).getByLabelText('Your question').value = '  ';
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
+    expect(block.querySelector('dialog')).toBeNull();
     expect(global.fetch).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a question.');
-  });
-
-  it('clears the confirmation when the search changes or the dialog reopens', async () => {
-    const {
-      block, input, ask, dialog,
-    } = setup();
-    global.fetch.mockResolvedValue(jsonResponse());
-    const confirmation = block.querySelector('.faq__confirmation');
-    ask.click();
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
-    await flush();
-    expect(confirmation).not.toBeEmptyDOMElement();
-    ask.click();
-    expect(confirmation).toBeEmptyDOMElement();
-    within(dialog).getByRole('button', { name: 'Send question' }).click();
-    await flush();
-    type(input, 'Printable worksheets?');
-    expect(confirmation).toBeEmptyDOMElement();
   });
 });

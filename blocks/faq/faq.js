@@ -1,9 +1,9 @@
 /**
  * Searchable FAQ. Authors add an `faq` table: one row per question with the
  * question in the first cell and the answer in the second. An optional first
- * row holding only a heading titles the block. An optional
- * `Question endpoint | <url>` row (or `faq-question-endpoint` page metadata)
- * turns on Ask the Labs team when no answer matches a search.
+ * row holding only a heading titles the block. Reader question submission
+ * remains disabled pending destination and privacy approval, even if an
+ * endpoint is authored.
  */
 import { toClassName } from '../../scripts/aem.js';
 import { getCellText } from '../../scripts/utils/utils.js';
@@ -11,7 +11,7 @@ import { getFaqQuestionEndpoint, sendFaqQuestion } from '../../scripts/services/
 
 const COPY = {
   searchLabel: 'Search the FAQ',
-  placeholder: 'Ask a question',
+  placeholder: 'Search questions',
   noMatch: 'No answer matches your search.',
   ask: 'Ask the Labs team',
   dialogNote: 'Ask the Labs team a question about this page.',
@@ -25,6 +25,7 @@ const COPY = {
   retry: 'Try again',
 };
 
+const FAQ_QUESTION_SUBMISSION_ENABLED = false;
 const STOP_WORDS = new Set('the and can how what where who does this for you are not with from its your'.split(' '));
 
 const PLUS_ICON = '<svg class="faq__icon" aria-hidden="true" focusable="false" viewBox="0 0 20 20"><path d="M10 3.5v13M3.5 10h13" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>';
@@ -134,7 +135,7 @@ function buildItem({ question, answer }) {
 
   const body = document.createElement('div');
   body.className = 'faq__answer';
-  body.append(...answer.childNodes);
+  body.append(...[...answer.childNodes].map((node) => node.cloneNode(true)));
   if (!body.firstElementChild && body.textContent.trim()) {
     const p = document.createElement('p');
     p.append(...body.childNodes);
@@ -173,6 +174,26 @@ function buildDialog(id) {
       <p class="faq__form-status visually-hidden" role="status"></p>
     </form>`;
   return dialog;
+}
+
+function addStructuredData(id, items) {
+  const script = document.createElement('script');
+  script.type = 'application/ld+json';
+  script.dataset.faqSchema = '';
+  script.textContent = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: items.map(({ question, answer }) => ({
+      '@type': 'Question',
+      name: question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: answer.textContent.replace(/\s+/g, ' ').trim(),
+      },
+    })),
+  }).replace(/</g, '\\u003c');
+  script.id = `${id}-structured-data`;
+  document.head.append(script);
 }
 
 /**
@@ -331,7 +352,7 @@ export default function decorate(block) {
   let askButton = null;
   let confirmation = null;
   let ask = null;
-  if (endpoint) {
+  if (FAQ_QUESTION_SUBMISSION_ENABLED && endpoint) {
     askButton = document.createElement('button');
     askButton.type = 'button';
     askButton.className = 'button faq__ask';
@@ -356,6 +377,7 @@ export default function decorate(block) {
     children.unshift(heading);
   }
   block.replaceChildren(...children);
+  addStructuredData(id, authored);
 
   if (askButton) {
     ask = setupAsk({
