@@ -76,6 +76,18 @@ describe('field-notes-digest', () => {
     expect(block.querySelector('.field-notes-digest__item-body, .description-list__item-body')).toBeNull();
   });
 
+  it('displays only month and day for dates from any year', async () => {
+    const block = createBlock(`${HEADING_ROW}
+      <div>
+        <div>Research · Update</div>
+        <div>2024-02-15</div>
+        <div><a href="/field-notes/older">An older note</a></div>
+      </div>`);
+    await decorate(block);
+
+    expect(block.querySelector('time').textContent).toBe('Feb 15');
+  });
+
   it('keeps the heading and intro on the left and puts See all notes after the list', async () => {
     const block = createBlock(HEADING_ROW + NOTE_ROWS + SEE_ALL_ROW);
     await decorate(block);
