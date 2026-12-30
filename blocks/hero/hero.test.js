@@ -603,15 +603,20 @@ describe('hero block', () => {
   describe('full-screen loading intro', () => {
     /** @type {jest.SpyInstance} */
     let vendor;
+    /** @type {jest.SpyInstance} */
+    let imageComplete;
 
     beforeEach(() => {
       document.body.classList.add('appear');
       // This Mac's jsdom reports the Apple vendor. Frost tests need a non-WebKit vendor.
       vendor = jest.spyOn(navigator, 'vendor', 'get').mockReturnValue('Google Inc.');
+      // jsdom never loads images, so treat them as loaded unless a test says otherwise.
+      imageComplete = jest.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
     });
 
     afterEach(() => {
       vendor.mockRestore();
+      imageComplete.mockRestore();
     });
 
     it('adds hero-intro immediately and hero-intro--body after paint', async () => {
@@ -678,6 +683,46 @@ describe('hero block', () => {
 
       expect(second.style.display).toBe('');
       expect(second.dataset.sectionStatus).toBe('initialized');
+      expect(document.documentElement).toHaveClass('hero-intro--body');
+    });
+
+    it('skips the intro when the hero section shows before its image loads', async () => {
+      imageComplete.mockReturnValue(false);
+      const block = createHeroBlock([
+        ['<a href="/article">Headline</a>'],
+        ['<picture><img src="hero.jpg" alt="hero"></picture>'],
+      ]);
+      block.classList.add('hero-full-screen');
+      mountInFirstSection(block);
+      const first = block.closest('.section');
+      first.style.display = 'none';
+
+      await decorate(block);
+      await flushPaintFrames();
+
+      expect(document.documentElement).toHaveClass('hero-intro');
+
+      first.style.display = '';
+      await flushPaintFrames();
+
+      const img = block.querySelector('.hero__media img');
+      expect(document.documentElement).not.toHaveClass('hero-intro');
+      expect(document.documentElement).not.toHaveClass('hero-intro--body');
+      expect(document.getElementById(HERO_INTRO_FROST_ID)).toBeNull();
+      expect(img.style.filter).toBe('');
+    });
+
+    it('plays the intro when the hero image has loaded', async () => {
+      const block = createHeroBlock([
+        ['<a href="/article">Headline</a>'],
+        ['<picture><img src="hero.jpg" alt="hero"></picture>'],
+      ]);
+      block.classList.add('hero-full-screen');
+      mountInFirstSection(block);
+
+      await decorate(block);
+      await flushPaintFrames();
+
       expect(document.documentElement).toHaveClass('hero-intro--body');
     });
 
