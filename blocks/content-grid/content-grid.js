@@ -393,13 +393,14 @@ function compareNewestFirst(a, b) {
 /**
  * Whether an index row can appear in a grid at all.
  * @param {ContentItem} item
- * @param {string} [excludePath] Extra path to omit (the current page, in related grids)
+ * @param {Set<string>} [excludePaths] Normalized paths to omit (the current page,
+ *   in related grids, and the block's `Exclude` row)
  * @returns {boolean}
  */
-function isListable(item, excludePath) {
+function isListable(item, excludePaths) {
   return !/noindex/i.test(String(item.robots || ''))
     && !isExcludedPath(item.path)
-    && (!excludePath || normalizePath(item.path) !== normalizePath(excludePath));
+    && !excludePaths?.has(normalizePath(item.path));
 }
 
 /**
@@ -408,14 +409,14 @@ function isListable(item, excludePath) {
  * @param {object} options
  * @param {string} [options.category]
  * @param {number} options.count
- * @param {string} [options.excludePath] Extra path to omit (the current page, in auto modes)
+ * @param {Set<string>} [options.excludePaths]
  * @returns {ContentItem[]}
  */
 function selectItems(data, {
-  category, count, excludePath,
+  category, count, excludePaths,
 }) {
   return data
-    .filter((item) => isListable(item, excludePath) && matchesCategory(item, category))
+    .filter((item) => isListable(item, excludePaths) && matchesCategory(item, category))
     .sort(compareNewestFirst)
     .slice(0, count);
 }
@@ -465,14 +466,15 @@ function getRelatedArticlePaths() {
 }
 
 /**
- * Paths from the block's `Articles` row, in authored order.
+ * Paths from a block row of links, in authored order.
  * A link counts by its href, not its text; plain-text paths work too.
  * @param {Element} block
+ * @param {string} name Row label slug, e.g. `articles` or `exclude`
  * @returns {string[]|null} null when the row is missing or blank; empty when
  *   it has content but nothing parses as an article path
  */
-function takeArticlePaths(block) {
-  const cell = takeConfigCell(block, 'articles');
+function takeLinkPaths(block, name) {
+  const cell = takeConfigCell(block, name);
   if (!cell) return null;
   const tokens = [];
   const walk = (node) => {
@@ -493,12 +495,12 @@ function takeArticlePaths(block) {
  * @param {string[]} paths
  * @param {object} options
  * @param {number} options.count
- * @param {string} [options.excludePath]
+ * @param {Set<string>} [options.excludePaths]
  * @returns {ContentItem[]}
  */
-function selectPinnedItems(data, paths, { count, excludePath }) {
+function selectPinnedItems(data, paths, { count, excludePaths }) {
   const byPath = new Map(data
-    .filter((item) => isListable(item, excludePath))
+    .filter((item) => isListable(item, excludePaths))
     .map((item) => [normalizePath(item.path), item]));
   return [...new Set(paths)]
     .map((path) => byPath.get(path))
@@ -513,7 +515,7 @@ function selectPinnedItems(data, paths, { count, excludePath }) {
  * @property {object} [section] Content type the grid belongs to
  * @property {string} endpoint Index to fetch
  * @property {string} [category]
- * @property {string} excludePath Path to omit, or ''
+ * @property {Set<string>} excludePaths Normalized paths to omit
  * @property {string[]|null} pinnedPaths Paths the author chose; null for automatic results
  */
 
@@ -521,9 +523,10 @@ function selectPinnedItems(data, paths, { count, excludePath }) {
  * Read a grid's source from its config, or from the current page in related mode.
  * @param {object} config Block config from {@link readBlockConfig}
  * @param {string[]|null} articlePaths Paths from the block's `Articles` row
+ * @param {string[]} excludedPaths Paths from the block's `Exclude` row
  * @returns {GridSource}
  */
-function getGridSource(config, articlePaths) {
+function getGridSource(config, articlePaths, excludedPaths) {
   const { allContent } = dataStore.commonEndpoints;
   const endpointFor = (section) => (section ? dataStore.commonEndpoints[section.slug] : allContent);
 
@@ -534,7 +537,7 @@ function getGridSource(config, articlePaths) {
       section,
       endpoint: articlePaths ? allContent : endpointFor(section),
       category: config.category,
-      excludePath: '',
+      excludePaths: new Set(excludedPaths),
       pinnedPaths: articlePaths,
     };
   }
@@ -549,7 +552,7 @@ function getGridSource(config, articlePaths) {
     // Picks can be any content type, so they resolve against the all-content index.
     endpoint: pinnedPaths ? allContent : endpointFor(section),
     category: getMetadata('category'),
-    excludePath: currentPath,
+    excludePaths: new Set([...excludedPaths, normalizePath(currentPath)]),
     pinnedPaths,
   };
 }
@@ -562,14 +565,14 @@ function getGridSource(config, articlePaths) {
  * @returns {ContentItem[]}
  */
 function selectGridItems(data, {
-  isRelated, category, excludePath, pinnedPaths,
+  isRelated, category, excludePaths, pinnedPaths,
 }, count) {
-  if (pinnedPaths) return selectPinnedItems(data, pinnedPaths, { count, excludePath });
+  if (pinnedPaths) return selectPinnedItems(data, pinnedPaths, { count, excludePaths });
 
-  const items = selectItems(data, { category, count, excludePath });
+  const items = selectItems(data, { category, count, excludePaths });
   if (items.length || !isRelated || !category) return items;
   // A related grid with no category match widens to its whole content type.
-  return selectItems(data, { category: '', count, excludePath });
+  return selectItems(data, { category: '', count, excludePaths });
 }
 
 /**
@@ -990,6 +993,9 @@ async function renderGrid(block, gridItems, header) {
  * Any other grid can choose its cards with an `Articles` row (links, any
  * content type). It then shows only those, in authored order, ignoring
  * Content Type and Category, and hides itself when none of them resolve.
+ * An `Exclude` row (links, same formats) omits those posts in every mode,
+ * e.g. the article already featured in the page hero. Later results fill
+ * the freed slots up to Count.
  * A page's `Related Heading` metadata (often set per folder in bulk metadata)
  * replaces the text of the related grid's intro heading.
  * @param {Element} block The content-grid block element
@@ -997,10 +1003,11 @@ async function renderGrid(block, gridItems, header) {
  */
 export default async function decorate(block) {
   const intro = takeIntro(block);
-  const articlePaths = takeArticlePaths(block);
+  const articlePaths = takeLinkPaths(block, 'articles');
+  const excludedPaths = takeLinkPaths(block, 'exclude') || [];
 
   const config = readBlockConfig(block);
-  const source = getGridSource(config, articlePaths);
+  const source = getGridSource(config, articlePaths, excludedPaths);
   const {
     isRelated, section, endpoint, category,
   } = source;
