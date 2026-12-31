@@ -526,6 +526,31 @@ describe('initSectionScroll', () => {
     window.history.pushState(null, '', previous);
   });
 
+  it('lands an in-page hash above the destination by its scroll-margin, like a native jump', async () => {
+    mockMatchMedia(true);
+    const main = mountMain(`
+      <div class="section section-rounded-blue">
+        <a href="#two">Next</a>
+      </div>
+      <div class="section section-rounded-default" id="two" style="scroll-margin-block-start: 80px"></div>
+    `);
+    const previous = `${window.location.pathname}${window.location.search}`;
+
+    await initSectionScroll();
+    const instance = Lenis.mock.results[0].value;
+    const dest = document.getElementById('two');
+    Object.defineProperty(main.children[0], 'offsetHeight', { configurable: true, value: 2400 });
+    Object.defineProperty(dest, 'offsetTop', { configurable: true, value: 1500 });
+    dest.getBoundingClientRect = () => ({
+      top: -640, bottom: 160, left: 0, right: 400, width: 400, height: 800, x: 0, y: -640,
+    });
+    expect(getComputedStyle(dest).scrollMarginBlockStart).toBe('80px');
+    main.querySelector('a').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+    expect(instance.scrollTo).toHaveBeenCalledWith(2400 - 80);
+    window.history.pushState(null, '', previous);
+  });
+
   it('scrolls a previous-section jump until the dim overlay is gone', async () => {
     mockMatchMedia(true);
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
