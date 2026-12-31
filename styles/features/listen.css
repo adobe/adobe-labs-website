@@ -1,0 +1,219 @@
+/*
+ * Listen (PRD spec-audio): narration player inside the bottom bar expansion.
+ * Loaded only when page metadata `labs-listen` is `on` (inside the
+ * `labs-bottom-bar` guard). See scripts/features/listen/listen.js.
+ */
+
+/* Listen hides while its own player is open (Figma 08 D2/M2); Close returns to it. */
+.bottom-bar__item[data-bottom-bar-action="listen"]:has(> [aria-expanded="true"]) {
+  display: none;
+}
+
+.listen {
+  --listen-track: var(--s2a-color-border-default);
+  --listen-fill: var(--s2a-color-content-default);
+  --listen-hover: var(--s2a-color-transparent-black-08);
+
+  display: grid;
+  box-sizing: border-box;
+
+  /* Wide enough for the controls even when Listen is the only bar action; never wider than a 320px viewport allows. */
+  inline-size: min(22rem, calc(100vw - 4rem));
+  max-inline-size: 100%;
+  color: var(--s2a-color-content-default);
+
+  [data-theme="dark"] & {
+    --listen-hover: var(--s2a-color-transparent-white-12);
+  }
+}
+
+.listen__controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s2a-spacing-2xs);
+}
+
+.listen__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--s2a-border-radius-round, 999px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--listen-hover);
+  }
+
+  &:focus-visible {
+    outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+    outline-offset: 2px;
+  }
+
+  svg {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+  }
+}
+
+.listen__play,
+.listen__play:hover {
+  background-color: var(--s2a-color-background-inverse);
+  color: var(--s2a-color-content-inverse);
+}
+
+.listen__rate {
+  padding-inline: var(--s2a-spacing-xs);
+  font-size: var(--s2a-typography-font-size-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.listen__meta {
+  display: grid;
+  min-inline-size: 0;
+  padding-inline: var(--s2a-spacing-2xs);
+  line-height: 1.2;
+}
+
+.listen__title {
+  overflow: hidden;
+  font-size: var(--s2a-typography-font-size-label);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.listen__time {
+  color: var(--s2a-color-content-subtle);
+  font-size: var(--s2a-typography-font-size-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Seek: a thin played/remaining track with a 24px-tall hit area (WCAG 2.5.8). */
+.listen__seek {
+  inline-size: 100%;
+  block-size: 1.5rem;
+  margin: var(--s2a-spacing-2xs) 0 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  &:focus-visible {
+    outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+    outline-offset: 2px;
+    border-radius: var(--s2a-border-radius-round, 999px);
+  }
+
+  &::-webkit-slider-runnable-track {
+    block-size: 0.25rem;
+    border-radius: var(--s2a-border-radius-round, 999px);
+    background: linear-gradient(to right, var(--listen-fill) var(--listen-progress, 0%), var(--listen-track) var(--listen-progress, 0%));
+  }
+
+  &::-moz-range-track {
+    block-size: 0.25rem;
+    border-radius: var(--s2a-border-radius-round, 999px);
+    background: var(--listen-track);
+  }
+
+  &::-moz-range-progress {
+    block-size: 0.25rem;
+    border-radius: var(--s2a-border-radius-round, 999px);
+    background: var(--listen-fill);
+  }
+
+  &::-webkit-slider-thumb {
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    margin-block-start: -0.25rem;
+    border: 0;
+    border-radius: 50%;
+    background: var(--listen-fill);
+    appearance: none;
+  }
+
+  &::-moz-range-thumb {
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    border: 0;
+    border-radius: 50%;
+    background: var(--listen-fill);
+  }
+
+  &:dir(rtl)::-webkit-slider-runnable-track {
+    background: linear-gradient(to left, var(--listen-fill) var(--listen-progress, 0%), var(--listen-track) var(--listen-progress, 0%));
+  }
+
+  @media (forced-colors: active) {
+    appearance: auto;
+  }
+}
+
+.listen__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2a-spacing-2xs) var(--s2a-spacing-sm);
+  font-size: var(--s2a-typography-font-size-caption);
+}
+
+/* Always mounted so it stays a live region; empty, it takes no space. */
+.listen__message {
+  margin: 0;
+}
+
+.listen__retry {
+  min-block-size: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--s2a-border-width-md) solid var(--s2a-color-focus-ring-default);
+    outline-offset: 2px;
+  }
+}
+
+.listen__transcript {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
+  margin-inline-start: auto;
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .listen__controls {
+    animation: listen-rise 0.15s ease-out;
+  }
+
+  .listen__button {
+    transition: background-color 0.13s ease;
+  }
+}
+
+@keyframes listen-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.25rem);
+  }
+}
