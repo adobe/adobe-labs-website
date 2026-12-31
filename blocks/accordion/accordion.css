@@ -1,0 +1,84 @@
+.accordion-wrapper {
+  @media (width >= 48rem) {
+    --article-content-max-inline-size: min(max(calc(8 / 12 * 100%), var(--article-default-content-max-inline-size, 100%)), 77.875rem);
+  }
+}
+
+.accordion {
+  --color-accordion-border: var(--s2a-color-border-subtle);
+  --color-accordion-label-hover: var(--s2a-color-transparent-black-08);
+  --accordion-inline-padding: var(--s2a-spacing-xs);
+  --accordion-chevron-size: 0.5rem;
+  --accordion-chevron-gap: var(--s2a-spacing-sm);
+
+  border-block-start: 1px solid var(--color-accordion-border);
+
+  .accordion__item {
+    border-block-end: 1px solid var(--color-accordion-border);
+  }
+
+  .accordion__label {
+    display: flex;
+    align-items: center;
+    gap: var(--accordion-chevron-gap);
+    padding-block: var(--s2a-spacing-lg);
+    padding-inline: var(--accordion-inline-padding);
+    list-style: none;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background-color: var(--color-accordion-label-hover);
+    }
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: '';
+      flex-shrink: 0;
+      inline-size: var(--accordion-chevron-size);
+      block-size: var(--accordion-chevron-size);
+      border-block-start: 2px solid currentcolor;
+      border-inline-end: 2px solid currentcolor;
+      transform: rotate(45deg);
+
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 0.15s ease;
+      }
+    }
+  }
+
+  .accordion__item[open] > .accordion__label::before {
+    transform: rotate(135deg);
+  }
+
+  .accordion__heading {
+    margin: 0;
+    text-wrap: wrap;
+    font-size: var(--s2a-typography-font-size-heading-5);
+    line-height: var(--s2a-typography-line-height-heading-5);
+    letter-spacing: var(--s2a-typography-letter-spacing-heading-5);
+  }
+
+  .accordion__body {
+    padding-block: var(--s2a-spacing-sm) var(--s2a-spacing-lg);
+    padding-inline: calc(var(--accordion-inline-padding) + var(--accordion-chevron-size) + var(--accordion-chevron-gap)) var(--accordion-inline-padding);
+    font-family: var(--serif-font-family);
+    font-size: var(--serif-body-font-size);
+    line-height: var(--serif-body-line-height);
+
+    & > * {
+      margin: 0;
+    }
+
+    & > * + * {
+      margin-block-start: var(--s2a-spacing-md);
+    }
+  }
+}
+
+:root[data-theme="dark"] .accordion {
+  --color-accordion-label-hover: var(--s2a-color-transparent-white-08);
+}
