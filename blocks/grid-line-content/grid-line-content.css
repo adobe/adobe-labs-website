@@ -115,11 +115,39 @@
 }
 
 @media (width >= 56.25rem) {
+  .grid-line-content .grid-line-content__text p {
+    margin-block: var(--s2a-spacing-4xl);
+  }
+}
+
+/* Tablet keeps the 90px offset; only desktop opens it up. */
+@media (width >= 64rem) {
   .grid-line-content {
     --grid-line-offset: 7.5rem;
+  }
+}
 
-    .grid-line-content__text p {
-      margin-block: var(--s2a-spacing-4xl);
-    }
+/* Words stay visible without JS or with reduced motion; JS adds --reveal only when it animates. */
+.grid-line-content__word {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Each line rises out of a blur; words share their line's delay so the line moves as one. */
+  .grid-line-content--reveal .grid-line-content__word {
+    opacity: 0;
+    filter: blur(0.75rem);
+    transform: translate3d(0, 0.6em, 0);
+    transition:
+      opacity 1.8s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 1.8s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 1.8s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: min(calc(var(--line-index, 0) * 400ms), 4s);
+  }
+
+  .grid-line-content--revealed .grid-line-content__word {
+    opacity: 1;
+    filter: none;
+    transform: none;
   }
 }
