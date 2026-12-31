@@ -335,6 +335,27 @@ async function loadLazy(doc) {
   loadCSS(`${window.hlx.codeBasePath}/styles/lazy-styles.css`);
   loadFonts();
 
+  // Bottom bar (PRD spec-dock): opt-in per page while the stacked actions land.
+  if (getMetadata('labs-bottom-bar').trim().toLowerCase() === 'on') {
+    Promise.all([
+      loadCSS(`${window.hlx.codeBasePath}/styles/features/bottom-bar.css`),
+      import('./features/bottom-bar/bottom-bar.js'),
+    ])
+      .then(([, mod]) => {
+        mod.default();
+        // Share and cite (PRD spec-share): opt-in per page.
+        if (getMetadata('labs-share').trim().toLowerCase() === 'on') {
+          loadCSS(`${window.hlx.codeBasePath}/styles/features/share.css`);
+          import('./features/share/share.js')
+            .then((share) => share.default())
+            // eslint-disable-next-line no-console
+            .catch((error) => console.error('Share failed to load:', error));
+        }
+      })
+      // eslint-disable-next-line no-console
+      .catch((error) => console.error('Bottom bar failed to load:', error));
+  }
+
   // Down state: include inline and block sizes for elements that use S2 calculated perspective.
   setCalculatedPerspective();
   const setCalcPerspectiveDebounced = debounce(setCalculatedPerspective);
