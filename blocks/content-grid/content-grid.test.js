@@ -2179,4 +2179,290 @@ describe('content-grid block', () => {
       expect(global.ResizeObserver).not.toHaveBeenCalled();
     });
   });
+
+  describe('Filters row (topic and year filters)', () => {
+    const SNEAKS = {
+      data: [
+        {
+          path: '/sneaks/deep-brush', title: 'Deep Brush', category: 'Sneaks', topics: 'Image', eventYear: '2027', publicationDate: '2027-03-01',
+        },
+        {
+          path: '/sneaks/screen-test', title: 'Screen Test', category: 'Sneaks', topics: '["Film"]', eventYear: 2027, publicationDate: '2027-02-01',
+        },
+        {
+          path: '/sneaks/sound-bender', title: 'Sound Bender', category: 'Sneaks', topics: ['Sound', 'Film'], eventYear: '2026', publicationDate: '2026-10-01',
+        },
+        {
+          path: '/sneaks/live-set', title: 'Live Set', category: 'Sneaks', topics: 'Film', eventYear: '2026', publicationDate: '2026-09-01',
+        },
+        {
+          path: '/sneaks/untagged', title: 'Untagged', category: 'Sneaks', publicationDate: '2025-09-01',
+        },
+      ],
+    };
+
+    function visibleTitles(block) {
+      return [...block.querySelectorAll('.content-grid__item')]
+        .filter((item) => !item.hidden)
+        .map((item) => item.querySelector('.grid-item__title').textContent);
+    }
+
+    function filterBlock(fields = {}) {
+      const block = createBlock({
+        'Content Type:': 'Sneaks',
+        'Filters:': 'Topic, Year',
+        ...fields,
+      });
+      document.body.append(block.parentElement);
+      return block;
+    }
+
+    beforeEach(() => {
+      dataStore.getData.mockResolvedValue(SNEAKS);
+      window.history.replaceState({}, '', '/sneaks');
+    });
+
+    afterEach(() => {
+      document.body.innerHTML = '';
+    });
+
+    it('leaves the grid unchanged without a Filters row', async () => {
+      const block = createBlock({ 'Content Type:': 'Sneaks' });
+      await decorate(block);
+
+      expect(block.querySelector('.content-grid__filters')).toBeNull();
+      expect(block.querySelector('.content-grid__empty')).toBeNull();
+      expect(block).not.toHaveClass('content-grid--filterable');
+      expect(within(block).queryByRole('group')).toBeNull();
+    });
+
+    it('offers All plus only the topics and years present, in separate groups', async () => {
+      const block = filterBlock();
+      await decorate(block);
+
+      const topics = within(block).getByRole('group', { name: 'Filter by topic' });
+      const years = within(block).getByRole('group', { name: 'Filter by year' });
+      expect(within(topics).getAllByRole('button').map((b) => b.textContent))
+        .toEqual(['All', 'Film', 'Image', 'Sound']);
+      expect(within(years).getAllByRole('button').map((b) => b.textContent))
+        .toEqual(['All years', '2027', '2026']);
+      expect(within(topics).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(years).getByRole('button', { name: 'All years' })).toHaveAttribute('aria-pressed', 'true');
+      expect(block).not.toHaveTextContent('Filters:');
+      expect(visibleTitles(block)).toHaveLength(5);
+    });
+
+    it('omits the year row when only Topic is authored', async () => {
+      const block = filterBlock({ 'Filters:': 'Topic' });
+      await decorate(block);
+
+      expect(within(block).getByRole('group', { name: 'Filter by topic' })).toBeInTheDocument();
+      expect(within(block).queryByRole('group', { name: 'Filter by year' })).toBeNull();
+    });
+
+    it('combines topic and year with AND and announces the count politely', async () => {
+      const block = filterBlock();
+      await decorate(block);
+      const status = within(block).getByRole('status');
+      expect(status).toHaveAttribute('aria-live', 'polite');
+      expect(status).toHaveTextContent('');
+
+      within(block).getByRole('button', { name: 'Film' }).click();
+      expect(visibleTitles(block)).toEqual(['Screen Test', 'Sound Bender', 'Live Set']);
+      expect(status).toHaveTextContent('Showing 3 results for Film.');
+
+      within(block).getByRole('button', { name: '2026' }).click();
+      expect(visibleTitles(block)).toEqual(['Sound Bender', 'Live Set']);
+      expect(within(block).getByRole('button', { name: 'Film' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(block).getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(block).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
+      expect(status).toHaveTextContent('Showing 2 results for Film, 2026.');
+      expect(window.location.search).toBe('?topic=film&year=2026');
+    });
+
+    it('shows an empty state that keeps the controls and resets with Show all', async () => {
+      const block = filterBlock();
+      await decorate(block);
+
+      within(block).getByRole('button', { name: 'Image' }).click();
+      within(block).getByRole('button', { name: '2026' }).click();
+
+      const list = block.querySelector('.content-grid__list');
+      const empty = block.querySelector('.content-grid__empty');
+      expect(list.hidden).toBe(true);
+      expect(empty.hidden).toBe(false);
+      expect(empty).toHaveTextContent('No results match these filters.');
+      expect(within(block).getByRole('status'))
+        .toHaveTextContent('No results match these filters. Change your filters or choose Show all.');
+      expect(within(block).getByRole('group', { name: 'Filter by topic' })).toBeVisible();
+
+      within(block).getByRole('button', { name: 'Show all' }).click();
+      expect(list.hidden).toBe(false);
+      expect(empty.hidden).toBe(true);
+      expect(visibleTitles(block)).toHaveLength(5);
+      expect(document.activeElement).toBe(within(block).getByRole('button', { name: 'All' }));
+      expect(window.location.search).toBe('');
+    });
+
+    it('restores the selection from a direct link and ignores unknown values', async () => {
+      window.history.replaceState({}, '', '/sneaks?topic=film&year=1999');
+      const block = filterBlock();
+      await decorate(block);
+
+      expect(within(block).getByRole('button', { name: 'Film' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(block).getByRole('button', { name: 'All years' })).toHaveAttribute('aria-pressed', 'true');
+      expect(visibleTitles(block)).toEqual(['Screen Test', 'Sound Bender', 'Live Set']);
+    });
+
+    it('follows browser Back and Forward', async () => {
+      const block = filterBlock();
+      await decorate(block);
+
+      within(block).getByRole('button', { name: 'Sound' }).click();
+      expect(visibleTitles(block)).toEqual(['Sound Bender']);
+
+      window.history.replaceState({}, '', '/sneaks');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(visibleTitles(block)).toHaveLength(5);
+      expect(within(block).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('moves focus within a row with arrow, Home, and End keys', async () => {
+      const block = filterBlock();
+      await decorate(block);
+      const [all, film, , sound] = within(within(block).getByRole('group', { name: 'Filter by topic' }))
+        .getAllByRole('button');
+
+      all.focus();
+      all.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      expect(document.activeElement).toBe(film);
+      film.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      expect(document.activeElement).toBe(sound);
+      sound.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      expect(document.activeElement).toBe(all);
+      // Moving focus does not change the selection.
+      expect(all).toHaveAttribute('aria-pressed', 'true');
+      expect(visibleTitles(block)).toHaveLength(5);
+    });
+
+    it('uses an authored Topics row as the governed list and order', async () => {
+      const block = filterBlock({ 'Filters:': 'Topic', 'Topics:': '<p>Sound</p><p>Film</p><p>3D</p>' });
+      await decorate(block);
+
+      const topics = within(block).getByRole('group', { name: 'Filter by topic' });
+      expect(within(topics).getAllByRole('button').map((b) => b.textContent))
+        .toEqual(['All', 'Sound', 'Film']);
+    });
+
+    it('places the controls in the intro when one is authored', async () => {
+      const block = filterBlock({ 'Intro:': '<h2>Explore Sneaks</h2>' });
+      await decorate(block);
+
+      expect(block.querySelector('.content-grid__intro .content-grid__filters')).not.toBeNull();
+      expect(block.querySelector('.content-grid__list').nextElementSibling)
+        .toHaveClass('content-grid__empty');
+    });
+
+    it('never falls back to category or publication date', async () => {
+      dataStore.getData.mockResolvedValue({
+        data: SNEAKS.data.map(({ topics, eventYear, ...rest }) => ({ ...rest, category: 'Image' })),
+      });
+      const block = filterBlock();
+      await decorate(block);
+
+      expect(block.querySelector('.content-grid__filters')).toBeNull();
+      expect(block).not.toHaveClass('content-grid--filterable');
+      expect(visibleTitles(block)).toHaveLength(5);
+    });
+
+    it('keeps cards without topics or event year under All only', async () => {
+      const block = filterBlock();
+      await decorate(block);
+
+      expect(visibleTitles(block)).toContain('Untagged');
+      within(block).getByRole('button', { name: 'Film' }).click();
+      expect(visibleTitles(block)).not.toContain('Untagged');
+      within(block).getByRole('button', { name: 'All' }).click();
+      within(block).getByRole('button', { name: '2026' }).click();
+      expect(visibleTitles(block)).not.toContain('Untagged');
+      expect(within(within(block).getByRole('group', { name: 'Filter by year' }))
+        .getAllByRole('button').map((b) => b.textContent)).toEqual(['All years', '2027', '2026']);
+    });
+
+    it('drops only the row with no governed values', async () => {
+      dataStore.getData.mockResolvedValue({
+        data: SNEAKS.data.map(({ eventYear, ...rest }) => rest),
+      });
+      const block = filterBlock();
+      await decorate(block);
+
+      expect(within(block).getByRole('group', { name: 'Filter by topic' })).toBeInTheDocument();
+      expect(within(block).queryByRole('group', { name: 'Filter by year' })).toBeNull();
+    });
+
+    it('gives each filtered grid its own URL parameters', async () => {
+      window.history.replaceState({}, '', '/sneaks?topic-2=sound');
+      const first = filterBlock();
+      const second = filterBlock();
+      const named = filterBlock({ 'Filter Id:': 'MAX' });
+      await decorate(second);
+      await decorate(first);
+      await decorate(named);
+
+      expect(visibleTitles(first)).toHaveLength(5);
+      expect(visibleTitles(second)).toEqual(['Sound Bender']);
+
+      within(first).getByRole('button', { name: 'Film' }).click();
+      within(named).getByRole('button', { name: '2027' }).click();
+      expect(window.location.search).toBe('?topic-2=sound&topic=film&max-year=2027');
+      expect(visibleTitles(second)).toEqual(['Sound Bender']);
+
+      window.history.replaceState({}, '', '/sneaks?topic=image&topic-2=film');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(visibleTitles(first)).toEqual(['Deep Brush']);
+      expect(visibleTitles(second)).toEqual(['Screen Test', 'Sound Bender', 'Live Set']);
+      expect(visibleTitles(named)).toHaveLength(5);
+    });
+
+    it('gives topics that slug alike distinct URL values and restores each one', async () => {
+      dataStore.getData.mockResolvedValue({
+        data: [
+          {
+            path: '/sneaks/a', title: 'Slash', topics: 'AI / Design', publicationDate: '2027-01-01',
+          },
+          {
+            path: '/sneaks/b', title: 'Plus', topics: 'AI + Design', publicationDate: '2027-01-02',
+          },
+        ],
+      });
+      const block = filterBlock({ 'Filters:': 'Topic' });
+      await decorate(block);
+
+      within(block).getByRole('button', { name: 'AI / Design' }).click();
+      expect(window.location.search).toBe('?topic=ai-design');
+      within(block).getByRole('button', { name: 'AI + Design' }).click();
+      expect(window.location.search).toBe('?topic=ai-design-2');
+
+      window.history.replaceState({}, '', '/sneaks?topic=ai-design');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(visibleTitles(block)).toEqual(['Slash']);
+      window.history.replaceState({}, '', '/sneaks?topic=ai-design-2');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(visibleTitles(block)).toEqual(['Plus']);
+
+      document.body.innerHTML = '';
+      const reloaded = filterBlock({ 'Filters:': 'Topic' });
+      await decorate(reloaded);
+      expect(within(reloaded).getByRole('button', { name: 'AI + Design' })).toHaveAttribute('aria-pressed', 'true');
+      expect(visibleTitles(reloaded)).toEqual(['Plus']);
+    });
+
+    it('ignores the Filters row on a related content grid', async () => {
+      const block = filterBlock({ 'Related content:': 'true' });
+      window.history.replaceState({}, '', '/sneaks/deep-brush');
+      await decorate(block);
+
+      expect(block.querySelector('.content-grid__filters')).toBeNull();
+    });
+  });
 });
