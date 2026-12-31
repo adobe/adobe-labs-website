@@ -136,6 +136,28 @@ Author the block as positional rows:
 
 Each section of the data page is one item: an image, copy, and a link. A section without an image is skipped. Video is ignored. Choosing an item opens a dialog with that image, copy, and link. Keyboard users tab through the items and open the same dialog. The entry animation is the scatter and arc from Adobe.com. Touch screens and small viewports use the barrel layout. The animation turns off when the visitor prefers reduced motion.
 
+### team
+
+Shows the people behind a project, such as the Team section of a Sneaks page. Put the section heading (for example "Team") above the block as normal text. The block does not add one.
+
+Author one row per person, with two cells:
+
+| team | |
+| --- | --- |
+| Photo | Name, then role, then intro |
+
+In the text cell, put each part on its own line:
+
+1. Name. Link it to show a profile link.
+2. Role. Optional.
+3. Intro. Optional. Any paragraphs after the role, and links and emphasis are kept.
+
+Parts are read in this order, so an intro without a role is read as the role. Name and role can be separated with Enter or Shift+Enter.
+
+- The photo shows as a circle. Use a square photo with the face centered. Set alt text in DA. Leave it empty if the photo adds nothing beyond the name.
+- A row without a photo shows only the text from the last cell. A row without a name is skipped.
+- Two or more people render as a list. One person does not.
+
 ### Hero (first section)
 
 Keep the hero in its own first section. That is what makes the hero image load quickly.
