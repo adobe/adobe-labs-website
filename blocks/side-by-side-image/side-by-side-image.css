@@ -32,6 +32,16 @@
   border-radius: var(--s2a-border-radius-xs);
 }
 
+.side-by-side-image.equal {
+  --side-by-side-image-ratio: 3 / 2;
+
+  .side-by-side-image__item img {
+    aspect-ratio: var(--side-by-side-image-ratio);
+    object-fit: cover;
+    object-position: center;
+  }
+}
+
 @media (width > 23.4375rem) {
   .side-by-side-image {
     grid-template-columns: 1fr 1fr;
