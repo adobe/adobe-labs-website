@@ -629,9 +629,11 @@ function toAspectClass(value) {
  * @param {boolean} [options.subheadDescription] Use description instead of the date subhead
  * @param {boolean} [options.showContentType] Include the content-type (section) label
  *   (off by default)
+ * @param {boolean} [options.peek] Add Learn more / Try now card actions
+ *   (`peek` variant); Try now reads the index `tryNow` column
  * @returns {HTMLDivElement}
  */
-function createGridItem(entry, { subheadDescription, showContentType } = {}) {
+function createGridItem(entry, { subheadDescription, showContentType, peek } = {}) {
   const section = getSectionFromPath(entry.path);
   const title = itemField(entry, 'title');
   const publicationDate = itemField(entry, 'publicationDate', 'date');
@@ -648,6 +650,11 @@ function createGridItem(entry, { subheadDescription, showContentType } = {}) {
     imageUrl: itemField(entry, 'image'),
     imageAlt: title ? '' : (description || 'Article'),
     isVideo: isVideoItem(entry),
+    ...(peek ? {
+      peek: true,
+      tryNowHref: itemField(entry, 'tryNow', 'try-now', 'trynow', 'tryUrl', 'launchUrl'),
+      status: itemField(entry, 'status'),
+    } : {}),
   });
   gridItem.classList.add(toAspectClass(itemField(entry, 'imageAspect', 'image-aspect', 'imageaspect')));
   return gridItem;
@@ -990,6 +997,9 @@ async function renderGrid(block, gridItems, header) {
  * Any other grid can choose its cards with an `Articles` row (links, any
  * content type). It then shows only those, in authored order, ignoring
  * Content Type and Category, and hides itself when none of them resolve.
+ * The `peek` variant adds Learn more and Try now actions to each card. Try now
+ * uses the index row's `tryNow` URL and is left out for an upcoming or
+ * unavailable `status`.
  * A page's `Related Heading` metadata (often set per folder in bulk metadata)
  * replaces the text of the related grid's intro heading.
  * @param {Element} block The content-grid block element
@@ -1007,6 +1017,7 @@ export default async function decorate(block) {
   const parsedCount = Number.parseInt(String(config.count || '').trim(), 10);
   const count = Number.isFinite(parsedCount) && parsedCount > 0 ? parsedCount : DEFAULT_COUNT;
   const subheadDescription = block.classList.contains('subhead-description');
+  const peek = block.classList.contains('peek');
 
   block.classList.toggle('content-grid--related', isRelated);
   if (isRelated) applyRelatedHeading(intro);
@@ -1035,7 +1046,7 @@ export default async function decorate(block) {
     || picksNeedContentType(items, source);
   await renderGrid(
     block,
-    items.map((entry) => createGridItem(entry, { subheadDescription, showContentType })),
+    items.map((entry) => createGridItem(entry, { subheadDescription, showContentType, peek })),
     intro,
   );
   wireStackedGridPagers(block);
