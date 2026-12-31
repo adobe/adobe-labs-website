@@ -2179,4 +2179,154 @@ describe('content-grid block', () => {
       expect(global.ResizeObserver).not.toHaveBeenCalled();
     });
   });
+  describe('related-reading variant', () => {
+    const READING_INDEX = {
+      data: [
+        { path: '/research/current', title: 'Current article', category: 'Future of Creative Work' },
+        { path: '/research/same-category', title: 'Same category', category: 'Future of Creative Work' },
+        { path: '/research/listed', title: 'Listed article', category: 'Other' },
+        { path: '/playground/listed', title: 'Listed experiment', category: 'Playground' },
+        { path: '/sneaks/listed', title: 'Listed sneak', category: 'Sneaks' },
+      ],
+    };
+
+    function createReadingBlock(fields = { 'Count:': '3' }) {
+      const block = createBlock(fields);
+      block.classList.add('related-reading');
+      return block;
+    }
+
+    // The variant renders after decorate returns; let that work finish.
+    async function decorateAndSettle(block) {
+      await decorate(block);
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    }
+
+    function mockMetadata(values) {
+      getMetadata.mockImplementation((name) => values[name] || '');
+    }
+
+    beforeEach(() => {
+      window.history.pushState({}, '', '/research/current');
+      dataStore.getData.mockResolvedValue(READING_INDEX);
+    });
+
+    it('hides without fetching when no picks are listed, with no category fallback', async () => {
+      mockMetadata({ category: 'Future of Creative Work' });
+      const block = createReadingBlock();
+
+      await decorateAndSettle(block);
+
+      expect(dataStore.getData).not.toHaveBeenCalled();
+      expect(buildGridItem).not.toHaveBeenCalled();
+      expect(block.parentElement.hidden).toBe(true);
+    });
+
+    it('hides when no listed pick resolves', async () => {
+      mockMetadata({ category: 'Future of Creative Work', 'related-articles': '/research/missing, /research/current' });
+      const block = createReadingBlock();
+
+      await decorateAndSettle(block);
+
+      expect(buildGridItem).not.toHaveBeenCalled();
+      expect(block.parentElement.hidden).toBe(true);
+    });
+
+    it('shows only listed picks, labelled by content type, under "Related reading" when mixed', async () => {
+      mockMetadata({
+        category: 'Future of Creative Work',
+        'related-articles': '/playground/listed, /research/listed, /sneaks/listed',
+        'related-heading': 'Ignored heading',
+      });
+      const block = createReadingBlock();
+
+      await decorateAndSettle(block);
+
+      expect(titlesFromCards()).toEqual(['Listed experiment', 'Listed article', 'Listed sneak']);
+      expect(buildGridItem.mock.calls.map(([data]) => data.contentType))
+        .toEqual(['Experiments', 'Articles', 'Sneaks']);
+      const heading = within(block).getByRole('heading', { level: 2 });
+      expect(heading).toHaveTextContent('Related reading');
+      expect(block.querySelector('nav').getAttribute('aria-labelledby')).toBe(heading.id);
+    });
+
+    it('names the single content type in the heading, keeping an authored heading level', async () => {
+      mockMetadata({ 'related-articles': '/playground/listed' });
+      const block = createReadingBlock({ 'Intro:': '<h3>Related Articles</h3>', 'Count:': '3' });
+
+      await decorateAndSettle(block);
+
+      expect(within(block).getByRole('heading', { level: 3 })).toHaveTextContent('Related Experiments');
+      expect(dataFromCall(0).contentType).toBe('Experiments');
+    });
+
+    it('prefers the block Articles row over page metadata', async () => {
+      mockMetadata({ 'related-articles': '/sneaks/listed' });
+      const block = createReadingBlock({ 'Articles:': '/research/listed', 'Count:': '3' });
+
+      await decorateAndSettle(block);
+
+      expect(titlesFromCards()).toEqual(['Listed article']);
+      expect(within(block).getByRole('heading')).toHaveTextContent('Related Articles');
+    });
+
+    it('returns before the index loads, hidden until its picks render', async () => {
+      mockMetadata({ 'related-articles': '/research/listed' });
+      let resolveIndex;
+      dataStore.getData.mockReturnValue(new Promise((resolve) => { resolveIndex = resolve; }));
+      const block = createReadingBlock();
+
+      await decorate(block);
+
+      expect(block.parentElement.hidden).toBe(true);
+      expect(buildGridItem).not.toHaveBeenCalled();
+
+      resolveIndex(READING_INDEX);
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+      expect(titlesFromCards()).toEqual(['Listed article']);
+      expect(block.parentElement.hidden).toBe(false);
+    });
+
+    it('hides when the index fails to load', async () => {
+      mockMetadata({ 'related-articles': '/research/listed' });
+      dataStore.getData.mockResolvedValue(null);
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const block = createReadingBlock();
+
+      await decorateAndSettle(block);
+
+      expect(block.parentElement.hidden).toBe(true);
+      expect(buildGridItem).not.toHaveBeenCalled();
+    });
+
+    it('keeps only picks that link to this site', async () => {
+      mockMetadata({
+        'related-articles': [
+          'https://evil.example.com/research/listed',
+          'https://main--other-repo--adobe.aem.page/sneaks/listed',
+          'https://da.live/edit#/someone/else/research/same-category',
+          'data:text/html,<p>x</p>',
+          'https://labs.adobe.com/research/listed',
+          'https://feature--adobe-labs-website--adobe.aem.live/playground/listed',
+          'https://da.live/edit#/adobe/adobe-labs-website/sneaks/listed',
+        ].join(', '),
+      });
+      const block = createReadingBlock();
+
+      await decorateAndSettle(block);
+
+      expect(titlesFromCards()).toEqual(['Listed article', 'Listed experiment', 'Listed sneak']);
+    });
+
+    it('hides when every pick is off-site', async () => {
+      mockMetadata({ 'related-articles': 'https://evil.example.com/research/listed' });
+      const block = createReadingBlock();
+
+      await decorateAndSettle(block);
+
+      expect(dataStore.getData).not.toHaveBeenCalled();
+      expect(block.parentElement.hidden).toBe(true);
+    });
+  });
 });
