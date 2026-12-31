@@ -207,3 +207,270 @@
     --grid-item-underline-transition-duration: 0s;
   }
 }
+
+/*
+ * Research landing peer cards: `Grid Item (coming-soon)` and `Grid Item (research-next)`.
+ * Text only (never artwork). Imperfect grid lines follow grid-line-content: a dashed rail,
+ * dashed row rules and 1px dots where they meet. Motion mirrors the FAQ draw-and-rise and
+ * only runs when the JS arms `.grid-item--reveal` (motion allowed, IntersectionObserver present).
+ */
+.grid-item.grid-item--research {
+  --grid-item-research-line: var(--s2a-color-border-subtle);
+  --grid-item-research-dash: repeating-linear-gradient(
+    to right, var(--grid-item-research-line) 0 4px, transparent 4px 6px
+  );
+  --grid-item-research-rail: repeating-linear-gradient(
+    to bottom, var(--grid-item-research-line) 0 4px, transparent 4px 6px
+  );
+  --grid-item-research-accent: var(--color-content-type-research);
+  --grid-item-research-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  display: block;
+  max-width: none;
+
+  :root[data-theme="dark"] & {
+    --grid-item-research-line: var(--s2a-color-gray-700);
+  }
+
+  .grid-item__research {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2a-spacing-lg);
+    padding-block-start: var(--s2a-spacing-sm);
+    border-block-start: 1px solid var(--grid-item-research-line);
+  }
+
+  /* Accent rule that draws across the top rule on reveal. */
+  .grid-item__research::before {
+    position: absolute;
+    inset-block-start: -1px;
+    inset-inline-start: 0;
+    block-size: 2px;
+    inline-size: 0;
+    background: var(--grid-item-research-accent);
+    content: "";
+  }
+
+  .grid-item__research-header > *,
+  .grid-item__research-term > *,
+  .grid-item__research-description > *,
+  .grid-item__research-body > * {
+    margin: 0;
+  }
+
+  .grid-item__research-header > * + *,
+  .grid-item__research-description > * + *,
+  .grid-item__research-body > * + * {
+    margin-block-start: var(--s2a-spacing-3xs);
+  }
+
+  .grid-item__research-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .grid-item__research-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2a-spacing-2xs);
+    padding-block: var(--s2a-spacing-xl);
+
+    & + .grid-item__research-item {
+      background: var(--grid-item-research-dash) top / 100% 1px no-repeat;
+    }
+  }
+
+  .grid-item__research-term :is(h1, h2, h3, h4, h5, h6) {
+    font-size: var(--s2a-typography-font-size-heading-5);
+    line-height: var(--s2a-typography-line-height-heading-5);
+    letter-spacing: var(--s2a-typography-letter-spacing-heading-5);
+  }
+
+  .grid-item__research-description {
+    color: var(--s2a-color-content-subtle);
+  }
+
+  /* Research-next: a distinct, quieter panel with its own action. */
+  .grid-item__research--research-next {
+    padding: var(--s2a-spacing-xl) var(--s2a-spacing-lg);
+    border-block-start: none;
+    border-radius: var(--s2a-border-radius-16);
+    background: var(--color-section-surface-default-variant);
+    overflow: hidden;
+
+    .grid-item__research-heading {
+      font-size: var(--s2a-typography-font-size-heading-4);
+      line-height: var(--s2a-typography-line-height-heading-4);
+      letter-spacing: var(--s2a-typography-letter-spacing-heading-4);
+    }
+
+    &::before {
+      inset-block-start: 0;
+    }
+  }
+
+  .grid-item__research-body {
+    color: var(--s2a-color-content-subtle);
+  }
+
+  .grid-item__research-action {
+    margin-block-start: var(--s2a-spacing-lg);
+  }
+
+  .grid-item__research-cta {
+    gap: var(--s2a-spacing-2xs);
+  }
+
+  .grid-item__research-cta-icon {
+    display: inline-block;
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    background: currentcolor;
+    mask: url("/icons/arrow-up-right.svg") center / contain no-repeat;
+  }
+
+  .grid-item__research-cta--anchor .grid-item__research-cta-icon {
+    mask-image: url("/icons/arrow-down.svg");
+  }
+
+  @media (width >= 48rem) {
+    .grid-item__research--coming-soon {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      align-items: start;
+      gap: 0 var(--s2a-spacing-xs);
+
+      .grid-item__research-header {
+        grid-column: span 4;
+        padding-inline-end: var(--s2a-spacing-lg);
+      }
+
+      .grid-item__research-list {
+        position: relative;
+        grid-column: span 8;
+        margin-block-start: calc(-1 * var(--s2a-spacing-sm));
+        padding-inline-start: var(--s2a-spacing-lg);
+        background: var(--grid-item-research-rail) left top / 1px 100% no-repeat;
+      }
+
+      .grid-item__research-item {
+        display: grid;
+        grid-template-columns: 1fr 2fr;
+        gap: var(--s2a-spacing-lg);
+
+        /* Dot where each row rule meets the rail. */
+        &::before {
+          position: absolute;
+          inset-block-start: -1px;
+          inset-inline-start: calc(-1 * var(--s2a-spacing-lg) - 1px);
+          inline-size: 3px;
+          block-size: 3px;
+          border-radius: 50%;
+          background: var(--s2a-color-content-default);
+          content: "";
+        }
+
+        & + .grid-item__research-item {
+          background-size: calc(100% + var(--s2a-spacing-lg)) 1px;
+          background-position: calc(-1 * var(--s2a-spacing-lg)) top;
+        }
+      }
+    }
+
+    .grid-item__research--research-next {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      align-items: start;
+      gap: var(--s2a-spacing-lg) var(--s2a-spacing-xs);
+      padding: var(--s2a-spacing-2xl) var(--s2a-spacing-xl);
+
+      .grid-item__research-header {
+        grid-column: span 4;
+      }
+
+      .grid-item__research-body {
+        grid-column: span 8;
+      }
+    }
+  }
+
+  :dir(rtl) & .grid-item__research--coming-soon .grid-item__research-list {
+    background-position: right top;
+  }
+
+  /* Pre-reveal state lives here only, so reduced motion and no-JS stay static and complete. */
+  @media (prefers-reduced-motion: no-preference) {
+    &.grid-item--reveal {
+      .grid-item__research::before {
+        transition: inline-size 480ms var(--grid-item-research-ease);
+      }
+
+      /* The CTA stays out of the fade so it is never focusable while invisible. */
+      .grid-item__research-item,
+      .grid-item__research-body > :not(.grid-item__research-action) {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+
+      &.is-revealed {
+        .grid-item__research::before {
+          inline-size: 100%;
+        }
+
+        .grid-item__research-item,
+        .grid-item__research-body > :not(.grid-item__research-action) {
+          animation: grid-item-research-in 240ms var(--grid-item-research-ease) forwards;
+          animation-delay: calc(var(--grid-item-research-index, 0) * 40ms + 120ms);
+        }
+      }
+
+      &:focus-within :is(.grid-item__research-item, .grid-item__research-body > *) {
+        opacity: 1;
+        transform: none;
+        animation: none;
+      }
+    }
+
+    .grid-item__research-cta-icon {
+      transition: transform 240ms var(--grid-item-research-ease);
+    }
+
+    .grid-item__research-cta:is(:hover, :focus-visible) .grid-item__research-cta-icon {
+      transform: translateY(2px);
+    }
+
+    .grid-item__research-cta:not(.grid-item__research-cta--anchor):is(:hover, :focus-visible) .grid-item__research-cta-icon {
+      transform: translate(2px, -2px);
+    }
+  }
+}
+
+/* Empty research cards hide their wrapper and, when nothing else is left, their section.
+   `main > .section { display: flex }` would otherwise override the hidden attribute. */
+main > .section[hidden]:has(.grid-item:is(.coming-soon, .research-next)),
+.grid-item-wrapper[hidden]:has(.grid-item:is(.coming-soon, .research-next)),
+.grid-item.grid-item--research .grid-item__research-action[hidden] {
+  display: none;
+}
+
+/* Peer cards in one section: research-next sits below Coming soon with breathing room. */
+.grid-item-wrapper:has(.grid-item.coming-soon) + .grid-item-wrapper:has(.grid-item.research-next) {
+  margin-block-start: var(--s2a-section-spacing-lg, var(--s2a-spacing-4xl));
+}
+
+@keyframes grid-item-research-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
