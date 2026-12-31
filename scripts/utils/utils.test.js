@@ -6,6 +6,7 @@ import {
   buildArticlePreFooter,
   buildAuthorByline,
   buildPlayIcon,
+  canShowAuthorCredits,
   ensureSkipLink,
   ensureArticleBackToTop,
   decorateArticleSections,
@@ -13,6 +14,7 @@ import {
   decorateVisuallyHiddenHeadings,
   formatCardDate,
   getAuthoredCells,
+  getAuthorCreditRows,
   getSection,
   getSectionFromPath,
   isArticleDetailPage,
@@ -1077,6 +1079,111 @@ describe('buildAuthorByline', () => {
 
     expect(buildAuthorByline()).not.toBe(buildAuthorByline());
   });
+
+  it('prefers words-by metadata over author', () => {
+    mockTemplate('article', { 'words-by': 'Avery Cole', author: 'Adobe Labs' });
+
+    expect(within(buildAuthorByline()).getByRole('link')).toHaveTextContent('Avery Cole');
+  });
+
+  it('shows only an authored portrait or initials for verified credits', () => {
+    mockTemplate('article', { 'words-by': 'Avery Cole, Jordan Finch' });
+    const block = document.createElement('div');
+    block.innerHTML = '<div><div>Avery Cole</div><div></div><div></div><div><img src="/media/avery.jpg"></div></div>';
+
+    const items = buildAuthorByline(block).querySelectorAll('.article-meta__author');
+
+    expect(items[0].querySelector('img')).toHaveAttribute('src', '/media/avery.jpg');
+    expect(items[1].querySelector('img')).toBeNull();
+    expect(items[1].querySelector('.article-meta__author-initials')).toHaveTextContent('JF');
+
+    mockTemplate('article', { author: 'Jordan Finch' });
+    expect(buildAuthorByline().querySelector('img'))
+      .toHaveAttribute('src', '/media/authors/jordan-finch.png');
+  });
+
+  it('links every verified credit and leaves legacy author names plain', () => {
+    mockTemplate('article', { 'words-by': 'Avery Cole, Jordan Finch' });
+
+    const links = within(buildAuthorByline()).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href')))
+      .toEqual(['#author-avery-cole', '#author-jordan-finch']);
+
+    mockTemplate('article', { author: 'Avery Cole' });
+    expect(within(buildAuthorByline()).queryByRole('link')).toBeNull();
+  });
+
+  it('gives names that slugify alike distinct fragment ids', () => {
+    mockTemplate('article', { 'words-by': 'Anne-Marie Lee, Anne Marie Lee, 李明' });
+
+    const links = within(buildAuthorByline()).getAllByRole('link');
+    expect(links.map((link) => link.dataset.authorCreditId))
+      .toEqual(['author-anne-marie-lee', 'author-anne-marie-lee-2', 'author-李明']);
+  });
+});
+
+describe('getAuthorCreditRows', () => {
+  function createCreditsBlock(rows) {
+    const block = document.createElement('div');
+    block.className = 'about-the-authors';
+    block.innerHTML = rows.map((cells) => `<div>${cells.map((c) => `<div>${c}</div>`).join('')}</div>`).join('');
+    return block;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('keeps only credited rows, in credit order, with the approved spelling', () => {
+    mockTemplate('article', { 'words-by': 'Jordan Finch, Avery Cole' });
+    const block = createCreditsBlock([
+      ['avery cole', 'Researcher'],
+      ['Unverified Person', 'Co-author'],
+      ['Jordan Finch', 'Design researcher'],
+    ]);
+
+    const rows = getAuthorCreditRows(block);
+
+    expect(rows.map(({ name, id }) => [name, id])).toEqual([
+      ['Jordan Finch', 'author-jordan-finch'],
+      ['Avery Cole', 'author-avery-cole'],
+    ]);
+  });
+
+  it('returns nothing without verified credits', () => {
+    mockTemplate('article', { author: 'Avery Cole' });
+
+    expect(getAuthorCreditRows(createCreditsBlock([['Avery Cole']]))).toEqual([]);
+  });
+
+  it('matches rows without collapsing distinct names', () => {
+    mockTemplate('article', { 'words-by': 'Anne Marie Lee, 李明' });
+    const block = createCreditsBlock([['Anne-Marie Lee', 'Hyphenated'], ['ANNE  MARIE LEE', 'Spaced']]);
+
+    const rows = getAuthorCreditRows(block);
+
+    expect(rows.map(({ name, cells }) => [name, cells[1]?.textContent])).toEqual([
+      ['Anne Marie Lee', 'Spaced'],
+      ['李明', undefined],
+    ]);
+  });
+});
+
+describe('canShowAuthorCredits', () => {
+  afterEach(() => window.history.replaceState({}, '', '/'));
+
+  it('allows article pages outside Sneaks and Playground', () => {
+    mockTemplate('article');
+    window.history.replaceState({}, '', '/research/sample');
+    expect(canShowAuthorCredits()).toBe(true);
+
+    window.history.replaceState({}, '', '/sneaks/sample');
+    expect(canShowAuthorCredits()).toBe(false);
+
+    mockTemplate('');
+    window.history.replaceState({}, '', '/research/sample');
+    expect(canShowAuthorCredits()).toBe(false);
+  });
 });
 
 describe('buildArticleAuthorMeta', () => {
@@ -1129,6 +1236,48 @@ describe('buildArticleAuthorMeta', () => {
     expect(body.firstElementChild).not.toHaveClass('article-meta');
     expect(body.firstElementChild.className).toBe('');
     expect(body.querySelector('.article-meta').tagName).toBe('ASIDE');
+  });
+
+  it('shows verified credits once and adds an About the authors block', () => {
+    mockTemplate('article', { 'words-by': 'Avery Cole, Jordan Finch' });
+    const main = document.createElement('main');
+    main.append(createSection());
+    document.body.append(main);
+
+    buildArticleAuthorMeta(main);
+
+    const metas = main.querySelectorAll('.article-meta');
+    expect(metas).toHaveLength(2);
+    expect(main.querySelectorAll('.article-meta__authors')).toHaveLength(1);
+    expect(within(metas[0]).getAllByRole('link')).toHaveLength(2);
+    expect(metas[1].querySelector('.article-meta__authors')).toBeNull();
+    const block = main.querySelector('.about-the-authors');
+    const order = [...main.querySelectorAll('.about-the-authors, .article-meta')];
+    expect(order).toEqual([metas[0], block, metas[1]]);
+
+    buildArticleMetaActions(main);
+    expect(metas[1].querySelector('.article-meta__actions')).not.toBeNull();
+  });
+
+  it('keeps an authored About the authors block and the legacy layout for author-only pages', () => {
+    mockTemplate('article', { 'words-by': 'Avery Cole', 'hide-metadata': 'top' });
+    const only = createSection();
+    only.innerHTML = '<div class="about-the-authors"></div>';
+    const main = document.createElement('main');
+    main.append(only);
+    document.body.append(main);
+
+    buildArticleAuthorMeta(main);
+    expect(main.querySelectorAll('.about-the-authors')).toHaveLength(1);
+    expect(main.querySelector('.article-meta--bottom')).not.toBeNull();
+
+    mockTemplate('article', { author: 'Avery Cole' });
+    const legacy = document.createElement('main');
+    legacy.append(createSection());
+    document.body.append(legacy);
+    buildArticleAuthorMeta(legacy);
+    expect(legacy.querySelectorAll('.article-meta')).toHaveLength(2);
+    expect(legacy.querySelector('.about-the-authors')).toBeNull();
   });
 
   it('places both the top and bottom meta in the only section when there is no hero', () => {
