@@ -57,6 +57,20 @@ function isScrolledToEnd(tableWrapper) {
   return tableWrapper.scrollLeft + tableWrapper.clientWidth >= tableWrapper.scrollWidth - 1;
 }
 
+function isScrolledToStart(tableWrapper) {
+  return Math.abs(tableWrapper.scrollLeft) < 1;
+}
+
+// Keeps focused or found content from scrolling under the pinned column.
+function setStickyScrollPadding(tableWrapper, table, scrollable) {
+  const firstCell = table.rows[0]?.cells[0];
+  if (scrollable && firstCell) {
+    tableWrapper.style.setProperty('--table-sticky-column-size', `${firstCell.offsetWidth}px`);
+  } else {
+    tableWrapper.style.removeProperty('--table-sticky-column-size');
+  }
+}
+
 // Safari won't Tab into a scroll box on its own.
 function setScrollerFocusable(tableWrapper, scrollable, label) {
   if (scrollable) {
@@ -75,6 +89,7 @@ function bindOverflowUi(block, caption) {
     ? block.parentElement
     : block;
   const label = scrollerLabel(caption, tableWrapper);
+  const stickyColumn = block.classList.contains('sticky-column');
 
   const updateOverflowUi = () => {
     const table = block.querySelector('table');
@@ -82,6 +97,10 @@ function bindOverflowUi(block, caption) {
     block.classList.toggle('table--scrollable', scrollable);
     setScrollerFocusable(tableWrapper, scrollable, label);
     block.classList.toggle('table--scrolled-end', isScrolledToEnd(tableWrapper));
+    if (stickyColumn) {
+      block.classList.toggle('table--scrolled-start', isScrolledToStart(tableWrapper));
+      setStickyScrollPadding(tableWrapper, table, scrollable);
+    }
   };
 
   tableWrapper.addEventListener('scroll', updateOverflowUi, { passive: true });
