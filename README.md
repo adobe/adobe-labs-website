@@ -87,7 +87,7 @@ The homepage **Latest Content** section uses `content-grid` with a key/value tab
 
 | Field | Meaning |
 | --- | --- |
-| Content Type | `All` (default) fetches `/content.json`. A section name — Research, Workflows, Sneaks, Playground — fetches that folder’s `content.json` |
+| Content Type | `All` (default) fetches `/content.json`. A section name — Research, Workflows, Sneaks, Playground, Field Notes — fetches that folder’s `content.json` |
 | Category | Optional. `All` or omitted means no filter. Otherwise matched against the index `category` field (array or comma-separated string) after trim + lowercase |
 | Count | How many cards to show (defaults to 8) |
 | Intro | Optional freeform first cell (heading, paragraph, links). Extra; does not count toward Count |
@@ -101,7 +101,7 @@ To choose exactly which articles a grid shows, add an **Articles** row with one 
 
 Leave the row out to keep the automatic, newest-first results. Content-type labels still follow `show-content-type`. A `Related content: true` grid ignores this row; articles choose their related content with the `Related Articles` metadata instead.
 
-The block fetches the Content Type endpoint via `dataStore`, filters by Category after the fetch, and renders each hit as a `grid-item`. If nothing matches, the block and its `.content-grid-wrapper` are hidden (including authored Intro). An Intro cell, when authored, sits in column 1 at four columns and stacks full-width above the cards at three columns and one. Card image frames follow the index `imageAspect` value (`1:1`, `4:5`, `3:2`, `2:3`; separators `:`, `/`, or `-` are fine). Missing or unknown values default to 1:1. Video cards get the play icon when the index has `isVideo` true, `contentType` is `video`, or the page lives under `/sneaks/` (Sneaks are video unless `isVideo` is explicitly false). Card content-type labels (when `show-content-type` is set) come from the first path segment (Research, Workflows, Sneaks, Playground)—not the topic Category metadata.
+The block fetches the Content Type endpoint via `dataStore`, filters by Category after the fetch, and renders each hit as a `grid-item`. If nothing matches, the block and its `.content-grid-wrapper` are hidden (including authored Intro). An Intro cell, when authored, sits in column 1 at four columns and stacks full-width above the cards at three columns and one. Card image frames follow the index `imageAspect` value (`1:1`, `4:5`, `3:2`, `2:3`; separators `:`, `/`, or `-` are fine). Missing or unknown values default to 1:1. Video cards get the play icon when the index has `isVideo` true, `contentType` is `video`, or the page lives under `/sneaks/` (Sneaks are video unless `isVideo` is explicitly false). Card content-type labels (when `show-content-type` is set) come from the first path segment (Research, Workflows, Sneaks, Playground, Field Notes)—not the topic Category metadata.
 
 Card subheads default to the publication date (`Oct 21` this year, `Oct 21, 2027` otherwise). Add `subhead-description` to the content-grid block header (`content-grid (subhead-description)`) to use the index description instead.
 
@@ -118,7 +118,7 @@ Cards stay empty until indexed article pages exist. Index config lives at [tools
 - Add `isVideo` from `meta[name="isvideo"]` so the play icon can follow page metadata outside `/sneaks/`
 - Add `imageAspect` from `meta[name="image-aspect"]` so card frames follow page metadata `Image Aspect`
 
-**On each Labs article in DA**, put the page under `/research`, `/workflows`, `/sneaks`, or `/playground`, and author description, `og:image`, publication date, and `Image Aspect` (`1:1`, `4:5`, `3:2`, or `2:3`). The block drops `noindex` pages and section index pages (`/research/`, `/workflows/index`, and the other known sections).
+**On each Labs article in DA**, put the page under `/research`, `/workflows`, `/sneaks`, `/playground`, or `/field-notes`, and author description, `og:image`, publication date, and `Image Aspect` (`1:1`, `4:5`, `3:2`, or `2:3`). The block drops `noindex` pages and section index pages (`/research/`, `/workflows/index`, and the other known sections).
 
 ### globe-gallery
 
@@ -370,6 +370,8 @@ The custom `content.json` indexes are used to render dynamic content, such as ar
   `/sneaks/content.json`
 - **Playground content**: Returns all workflow articles (excludes the index page).
   `/playground/content.json`
+- **Field Notes content**: Returns all Field Notes articles (excludes the index page).
+  `/field-notes/content.json`
 
 Important development notes:
 
@@ -383,7 +385,7 @@ excluded from the query index JSON, so these must be filtered on the frontend.
 Default metadata values are set via the root `/metadata` spreadsheet.
 See [AEM bulk metadata docs](https://www.aem.live/docs/bulk-metadata) for more info.
 
-Article detail pages (`/research/*`, `/workflows/*`, `/sneaks/*`, `/playground/*`) get `template: article` from that spreadsheet. The article pre-footer autoblock keys off this metadata, not a hardcoded path list. A page-level metadata block can still add or omit `article` for an exception.
+Article detail pages (`/research/*`, `/workflows/*`, `/sneaks/*`, `/playground/*`, `/field-notes/*`) get `template: article` from that spreadsheet. The article pre-footer autoblock keys off this metadata, not a hardcoded path list. A page-level metadata block can still add or omit `article` for an exception.
 
 The pre-footer's related content grid shows articles of the same content type, filtered by the page's `Category`. To choose them instead, add a `Related Articles` row to the article's metadata block with one or more links (site URLs, paths, or DA editor links) as a bulleted list or separated by commas. The grid then shows only those articles, up to its `Count`, with no automatic results added: listing two shows two cards. Picks can be any content type and appear in the order listed. Cards show their content-type label when a pick is from a different content type than the article. Picks must be published and indexable to appear, and any that aren't are skipped. If none of them can be shown, the whole section is hidden. Paste the URL or path itself: AEM keeps only a link's visible text in metadata, so a link with custom text (e.g. "Beyond the prompt") won't resolve and is skipped. Articles without the row keep the automatic results.
 

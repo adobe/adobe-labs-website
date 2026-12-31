@@ -86,6 +86,7 @@
   --color-content-type-workflows: #dc8f62;
   --color-content-type-sneaks: #a179ec;
   --color-content-type-playground: #64b180;
+  --color-content-type-field-notes: #7bdccf;
 
   /* section surface colors (most not in S2A) */
   --color-section-surface-default: var(--s2a-color-background-default);
@@ -104,6 +105,7 @@
   --color-section-surface-related-workflows: #faf4f0;
   --color-section-surface-related-sneaks: #F5F5F5;
   --color-section-surface-related-playground: #F5F5F5;
+  --color-section-surface-related-field-notes: #F5F5F5;
   --color-section-surface-related-category-future-of-creative-work: #EDF6FF;
   --color-section-surface-related-category-economic-impact: var(--color-section-surface-gray);
   --color-section-surface-related-category-human-side-of-ai: #fff;
@@ -155,6 +157,7 @@
     --color-section-surface-related-workflows: #312b27;
     --color-section-surface-related-sneaks: #1C1C1C;
     --color-section-surface-related-playground: #1C1C1C;
+    --color-section-surface-related-field-notes: #1C1C1C;
     --color-section-surface-related-category-future-of-creative-work: #163044;
     --color-section-surface-related-category-economic-impact: var(--color-section-surface-gray);
     --color-section-surface-related-category-human-side-of-ai: #131313;
@@ -1220,6 +1223,10 @@ main .section {
 
     &:has(.content-grid[data-content-type="playground"]) {
       background: var(--color-section-surface-related-playground);
+    }
+
+    &:has(.content-grid[data-content-type="field-notes"]) {
+      background: var(--color-section-surface-related-field-notes);
     }
 
     &:has(.content-grid[data-content-type="research"][data-category="future-of-creative-work"]) {

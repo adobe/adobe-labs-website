@@ -18,6 +18,7 @@ export const SECTIONS = {
   workflows: { label: 'Workflows', path: '/workflows/' },
   sneaks: { label: 'Sneaks', path: '/sneaks/' },
   playground: { label: 'Playground', path: '/playground/' },
+  'field-notes': { label: 'Field Notes', path: '/field-notes/' },
 };
 
 /**

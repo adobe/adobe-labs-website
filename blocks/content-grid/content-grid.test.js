@@ -35,6 +35,7 @@ jest.mock('../../scripts/utils/dataStore.js', () => ({
       workflows: '/workflows/content.json',
       sneaks: '/sneaks/content.json',
       playground: '/playground/content.json',
+      'field-notes': '/field-notes/content.json',
     },
   },
 }));
@@ -1412,6 +1413,7 @@ describe('content-grid block', () => {
       ['/workflows/clip', 'workflows'],
       ['/sneaks/clip', 'sneaks'],
       ['/playground/demo', 'playground'],
+      ['/field-notes/demo', 'field-notes'],
     ])('marks a related grid on %s as %s', async (path, slug) => {
       window.history.pushState({}, '', path);
       const block = createBlock({ 'Related content:': 'true', 'Count:': '8' });

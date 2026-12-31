@@ -38,6 +38,7 @@ const commonEndpoints = {
   workflows: '/workflows/content.json',
   sneaks: '/sneaks/content.json',
   playground: '/playground/content.json',
+  'field-notes': '/field-notes/content.json',
 };
 
 /**
