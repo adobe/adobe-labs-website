@@ -1,0 +1,42 @@
+# Adobe Labs
+
+> Adobe Labs is where Adobe shares what it is learning about AI and creative work: original research, early looks at emerging technology, and experiments people can try.
+
+Creativity is changing fast. Adobe Labs listens to the people living that change, shares what it learns, and builds in the open. It publishes research on how AI is reshaping creative careers, skills, and markets; Sneaks, early looks at projects from Adobe's research and engineering teams; Playground, experimental tools anyone can try and give feedback on; and Adobe's positions on AI policy.
+
+## Research
+
+- [Research on AI and creative work](https://labs.adobe.com/research/): Research on how AI is changing creative work, from roles and hiring to wages, markets, and the human experience of creating with AI.
+- [How AI is redistributing creative work](https://labs.adobe.com/research/ai-is-redistributing-creative-work): US job postings, a survey of 1,433 working creatives and 3,300 creatives in training, and 18 months of research on how AI is reshaping creative work.
+- [The economic state of creative professions](https://labs.adobe.com/research/economic-state-of-creative-professions): A reference for nine creative occupations, including wages, employment outlooks, and state-by-state variation, drawn from US Bureau of Labor Statistics data.
+- [How creatives are thinking about AI](https://labs.adobe.com/research/how-creatives-are-thinking-about-ai): A survey of nearly 2,000 creatives across the US, UK, and Japan on where AI belongs in their work.
+- [Why creative friction can lead to better outcomes](https://labs.adobe.com/research/why-creative-friction-can-lead-to-better-outcomes): Creative professionals' sense of ownership over AI-assisted work tracks closely with the effort and choices they put in.
+- [Beyond the prompt: Creative intent requires more than words](https://labs.adobe.com/research/beyond-the-prompt): Chat interfaces fall short on visual thinking; creative AI may work better with browsing, comparison, and direct manipulation.
+- ["Trust your own eyes": How an award-winning photojournalist proves her images are real](https://labs.adobe.com/research/how-an-award-winning-photojournalist-proves-her-images-are-real): Photojournalist Cheriss May uses Content Credentials to show her images are real.
+
+## Sneaks
+
+- [Sneaks: Early looks at Adobe innovations](https://labs.adobe.com/sneaks/): Early looks at research projects from Adobe's research and engineering teams: what each project does, who built it, and what it could be used for.
+- [Project Deep Brush](https://labs.adobe.com/sneaks/deep-brush): Brushstrokes that follow an image's shape, color, and lighting.
+- [Project Hands On](https://labs.adobe.com/sneaks/hands-on): On-canvas controls to reshape details by dragging instead of rewriting a prompt.
+- [Project Screen Test](https://labs.adobe.com/sneaks/screen-test): Direct an AI-generated character through conversation to shape how it performs on screen.
+- [Project Rinse Repeat](https://labs.adobe.com/sneaks/rinse-repeat): Copy and paste for edits that adapt to each new region.
+- [Project Link Up](https://labs.adobe.com/sneaks/link-up): Drag one design element onto another and it adapts perspective, scale, and style as editable vector artwork.
+- [Project Live Set](https://labs.adobe.com/sneaks/live-set): Turn videos into a live, directable canvas.
+- [Project On Cue](https://labs.adobe.com/sneaks/on-cue): An editable timing signal that sets the exact moment things move, flash, or hit the beat in video and audio.
+- [Project Sight Span](https://labs.adobe.com/sneaks/sight-span): Turn a single image into a navigable 3D environment.
+- [Project Scene Sweep](https://labs.adobe.com/sneaks/scene-sweep): Make an edit once and carry it consistently across related shots, cuts, and camera angles.
+- [Project Sound Bender](https://labs.adobe.com/sneaks/sound-bender): Pull any sound out of a mix with a text prompt, then reshape it in real time.
+
+## Playground
+
+- [Playground: Try experimental creative tools](https://labs.adobe.com/playground/): Try early, experimental creative tools from teams across Adobe, and share feedback as they evolve.
+- [Project Custom Filters](https://labs.adobe.com/playground/project-custom-filters): Describe a visual effect in plain language and get an adjustable, non-destructive filter you can refine, share, and remix.
+
+## Policy
+
+- [AI policy positions Adobe is driving](https://labs.adobe.com/policy/): Adobe's view on AI policy: balancing innovation and responsibility so AI expands human creativity instead of undermining it.
+
+## Optional
+
+- [Accessibility](https://labs.adobe.com/accessibility): How Adobe Labs approaches accessibility, known issues in our experiments, and how to report an accessibility barrier.
